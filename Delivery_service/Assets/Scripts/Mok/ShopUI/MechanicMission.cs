@@ -342,7 +342,7 @@ namespace DeliveryService.Mok
         {
             var lines = GetCurrentDialogueLines();
             if (lines == null || lines.Length == 0) return;
-            subtitle.text = lines[line] + "\n[F] 계속 · [Space] 대화 건너뛰기";
+            subtitle.text = lines[line] + "\nF [다음 대사] / Space [건너뛰기]";
         }
 
         // 레이서 NPC에게 말을 걸었을 때 기존 레이서 대화창(DialoguePanel)으로 대사 출력

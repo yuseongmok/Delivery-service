@@ -95,6 +95,38 @@ namespace DeliveryService.Mok
         private ParkEscapeCinematics cinematics;
         internal float Elapsed => Time.time - entered;
         private float Duration(string[] lines) => Mathf.Max(1, lines == null ? 0 : lines.Length) * Mathf.Max(2, lineSeconds);
+        // 컷신 공통 조작: F는 다음 대사(대사가 없거나 마지막 줄이면 다음 장면), Space는 이어지는 컷신을 모두 건너뛴다.
+        private bool skippingCutscene;
+        private bool Advance(string[] lines)
+        {
+            if (skippingCutscene)
+            {
+                return true;
+            }
+
+            if (StoryCutscene.SkipPressed())
+            {
+                skippingCutscene = true;
+                chapter.SkipCutscene();
+                return true;
+            }
+
+            if (!StoryCutscene.NextPressed())
+            {
+                return false;
+            }
+
+            float step = Mathf.Max(2, lineSeconds);
+            int index = (int)(Elapsed / step);
+            if (lines == null || lines.Length <= 1 || index >= lines.Length - 1)
+            {
+                return true;
+            }
+
+            entered -= (index + 1) * step - Elapsed;
+            return false;
+        }
+
         private string Line(string[] lines) => lines == null || lines.Length == 0 ? "" : lines[Mathf.Clamp((int)(Elapsed / Mathf.Max(2, lineSeconds)), 0, lines.Length - 1)];
         private void Awake()
         {
@@ -109,6 +141,10 @@ namespace DeliveryService.Mok
         {
             Current = beat;
             entered = Time.time;
+            if (!Cinematic)
+            {
+                skippingCutscene = false;
+            }
         }
 
         private void Mark(Transform at, string text)
@@ -447,7 +483,7 @@ namespace DeliveryService.Mok
         {
             combat.UpdateCover(false);
             cinematics.AimCamera(threat.position + Vector3.up);
-            if (Elapsed >= turnSeconds || PrologueKeyboard.Pressed(Key.Space))
+            if (Elapsed >= turnSeconds || Advance(null))
             {
                 ReturnControl();
                 Set(Beat.Fight);
@@ -529,7 +565,7 @@ namespace DeliveryService.Mok
         private void TickWounded()
         {
             cinematics.AimCamera(chapter.mingi.position + Vector3.up);
-            if (Elapsed >= 2.3f || PrologueKeyboard.Pressed(Key.Space))
+            if (Elapsed >= 2.3f || Advance(null))
             {
                 ReturnControl();
                 combat.UnfreezeEnemies();
@@ -561,7 +597,7 @@ namespace DeliveryService.Mok
             cinematics.FlashLights();
             M.cinema.transform.SetPositionAndRotation(arrivalCamera.position, arrivalCamera.rotation);
             M.cinema.transform.LookAt((Elapsed > 7 ? officer.position : policeCar.position) + Vector3.up);
-            if ((policeArrival ? policeArrival.Ready : Elapsed >= arrivalSeconds) || PrologueKeyboard.Pressed(Key.Space))
+            if ((policeArrival ? policeArrival.Ready : Elapsed >= arrivalSeconds) || Advance(null))
             {
                 if (policeArrival)
                 {
@@ -589,7 +625,7 @@ namespace DeliveryService.Mok
             M.subtitle.text = Line(callLines);
             cinematics.CloseOfficerCamera();
             cinematics.FlashLights();
-            if (Elapsed >= Duration(callLines) || PrologueKeyboard.Pressed(Key.Space))
+            if (Elapsed >= Duration(callLines) || Advance(callLines))
             {
                 BeginRelease();
             }
@@ -613,7 +649,7 @@ namespace DeliveryService.Mok
                 cinematics.CloseOfficerCamera();
             }
 
-            if (Elapsed >= Duration(releaseLines) || PrologueKeyboard.Pressed(Key.Space))
+            if (Elapsed >= Duration(releaseLines) || Advance(releaseLines))
             {
                 Set(Beat.Custody);
                 Player.GetComponent<PlayerWeapon>().Equip(WeaponKind.None);
@@ -642,7 +678,7 @@ namespace DeliveryService.Mok
             float duration = Duration(custodyLines);
             M.fade.gameObject.SetActive(Elapsed > duration - 1.5f);
             M.fade.color = new Color(0, 0, 0, Mathf.InverseLerp(duration - 1.5f, duration, Elapsed));
-            if (Elapsed >= duration || PrologueKeyboard.Pressed(Key.Space))
+            if (Elapsed >= duration || Advance(custodyLines))
             {
                 chapter.EnterPrison();
             }

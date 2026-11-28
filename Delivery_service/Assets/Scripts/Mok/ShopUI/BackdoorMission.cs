@@ -65,10 +65,12 @@ public sealed class BackdoorMission : MonoBehaviour {
   return !Physics.RaycastAll(origin,d.normalized,d.magnitude,~0,QueryTriggerInteraction.Ignore).Any(h=>!h.transform.IsChildOf(Player.transform)&&!h.transform.IsChildOf(root)&&!(inv&&inv.HoldPoint&&h.transform.IsChildOf(inv.HoldPoint)));
  }
  bool NearMingi()=>Player.CanAct&&Vector3.Distance(Player.transform.position,Mingi.position)<3.5f&&Clear(Mingi.position+Vector3.up*1.2f,Mingi);
- void ShowLine(){var lines=State==Phase.Briefing?briefing:debrief;subtitle.text=lines[line]+"\n[F] 계속 · [Space] 대화 건너뛰기";}
+ void ShowLine(){var lines=State==Phase.Briefing?briefing:debrief;subtitle.text=lines[line]+"\nF [다음 대사] / Space [건너뛰기]";}
  public bool Talk(){if(State!=Phase.Return||Alerted||!NearMingi())return false;State=Phase.Debrief;line=0;ShowLine();return true;}
  public void AdvanceDialogue(bool skip=false){
-  if(!InDialogue||!NearMingi())return;var lines=State==Phase.Briefing?briefing:debrief;line++;
+  // 브리핑은 휴대폰으로 어디서든 시작하므로 거리와 상관없이 넘긴다(민기는 가게로 옮겨져 있어 가까이 있지 않을 수 있다).
+  // 보고 대화는 민기에게 다가가 [F]로 시작하는 대화라 계속 가까이 있어야 한다.
+  if(!InDialogue||State==Phase.Debrief&&!NearMingi())return;var lines=State==Phase.Briefing?briefing:debrief;line++;
   if(!skip&&line<lines.Length){ShowLine();return;}
   if(State==Phase.Briefing){State=ConfirmedCount>=surveyTargets.Length?Phase.Return:Phase.Survey;activeGuards=guards.Select(g=>Instantiate(g,transform)).ToArray();foreach(var g in activeGuards)g.Activate();Notice("주황색 표식을 따라 행사장 주변을 조사하세요. 오토바이는 접근할 때 이용하고, 조사는 내려서 진행하세요.");}
   else{State=Phase.Complete;StopGuards();RestoreMingi();Notice("도시의 뒷문 · 준비 완료\n서비스 출입구와 탈출 경로 확보");StoryPhoneInbox.Current?.Send("현장 조사 완료",completionMessage,true);}

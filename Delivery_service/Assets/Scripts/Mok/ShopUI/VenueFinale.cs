@@ -384,6 +384,102 @@ namespace DeliveryService.Mok
             presentation.Notice("나: 여기 두고 가자. 이 차의 흔적을 가게까지 끌고 갈 순 없어.");
         }
 
+        // 도주 차량이 조직원에게 둘러싸여 움직일 수 없을 때: '미션 실패' 표시 → 암전 → 행사장에서 막 빠져나온 시점부터 다시 시작한다.
+        private bool boxedInRestarting;
+        private bool skipRequested;
+        private string DebriefLineAt(float elapsed) => elapsed < 1.3f || closing == null || closing.Length == 0 ? "" : closing[Mathf.Min(closing.Length - 1, Mathf.FloorToInt((elapsed - 1.3f) / 4.8f))];
+        public bool BoxedInRestarting => boxedInRestarting;
+
+        public void FailBoxedIn()
+        {
+            if (State != Phase.Driving || boxedInRestarting)
+            {
+                return;
+            }
+
+            StartCoroutine(RestartFromStreetEscape());
+        }
+
+        private System.Collections.IEnumerator RestartFromStreetEscape()
+        {
+            boxedInRestarting = true;
+            getaway.Stop();
+            var label = FailureBanner("미션 실패");
+            fade.gameObject.SetActive(true);
+            for (float t = 0; t < 1.4f; t += Time.unscaledDeltaTime)
+            {
+                fade.color = new Color(0, 0, 0, Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.4f, 1.4f, t)));
+                yield return null;
+            }
+
+            fade.color = Color.black;
+            Clean();
+            cinematic.Release();
+            car.SetPositionAndRotation(carOrigin, carRotation);
+            door.localRotation = Quaternion.identity;
+            passenger.gameObject.SetActive(false);
+            insideVenue = false;
+            turned = false;
+            alleyStep = 0;
+            enemyRoster.ResetSpawnCount();
+            getaway.SuppressTraffic();
+            PlacePlayer(streetArrival ? streetArrival : entry);
+            Set(Phase.StreetEscape);
+            if (streetPursuit)
+            {
+                streetPursuit.Begin();
+            }
+            else
+            {
+                Spawn(streetPosts, 2);
+            }
+
+            yield return new WaitForSecondsRealtime(.6f);
+            if (label)
+            {
+                Destroy(label.transform.root.gameObject);
+            }
+
+            for (float t = 0; t < 1; t += Time.unscaledDeltaTime)
+            {
+                fade.color = new Color(0, 0, 0, 1 - t);
+                yield return null;
+            }
+
+            fade.gameObject.SetActive(false);
+            presentation.Notice("민기: 다시 가자. 이번엔 골목에서 막히지 않게 큰길로 빠져.");
+            boxedInRestarting = false;
+        }
+
+        // 화면 가운데보다 조금 위에 큰 글씨로 띄우고 암전보다 앞에 그린다.
+        private static Text FailureBanner(string message)
+        {
+            var go = new GameObject("미션 실패 표시");
+            var canvas = go.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 32000;
+            var scaler = go.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920, 1080);
+            scaler.matchWidthOrHeight = 1;
+            var text = new GameObject("Label", typeof(RectTransform), typeof(Text)).GetComponent<Text>();
+            text.transform.SetParent(go.transform, false);
+            var rect = text.rectTransform;
+            rect.anchorMin = rect.anchorMax = new Vector2(.5f, .5f);
+            rect.sizeDelta = new Vector2(1200, 160);
+            rect.anchoredPosition = new Vector2(0, 120);
+            text.font = MokUIFont.Font;
+            text.fontSize = 96;
+            text.alignment = TextAnchor.MiddleCenter;
+            text.color = new Color(1, .3f, .25f);
+            text.raycastTarget = false;
+            text.text = message;
+            var outline = text.gameObject.AddComponent<UnityEngine.UI.Outline>();
+            outline.effectColor = new Color(0, 0, 0, .8f);
+            outline.effectDistance = new Vector2(3, -3);
+            return text;
+        }
+
         public bool CanObserve()
         {
             if (State != Phase.Observe || !Player.CanAct || (stealth && !stealth.CanListen))
@@ -418,7 +514,7 @@ namespace DeliveryService.Mok
 
         private void ShowConversation()
         {
-            subtitle.text = overheard[line] + "\n[F] 계속 · [Space] 대화 건너뛰기";
+            subtitle.text = overheard[line] + "\nF [다음 대사] / Space [건너뛰기]";
         }
 
         public void AdvanceConversation(bool skip = false)
@@ -815,6 +911,12 @@ namespace DeliveryService.Mok
                 return;
             }
 
+            // 갇힘 실패 후 다시 시작하는 동안에는 다른 실패 판정이나 운전 처리를 하지 않는다.
+            if (boxedInRestarting)
+            {
+                return;
+            }
+
             if (!Running)
             {
                 presentation.RefreshIdle();
@@ -835,6 +937,7 @@ namespace DeliveryService.Mok
                     return;
                 }
 
+                skipRequested = false;
                 aftermath.Tick();
                 return;
             }
@@ -848,6 +951,7 @@ namespace DeliveryService.Mok
             if (State == Phase.Driving)
             {
                 presentation.HideExpiredSubtitle();
+                skipRequested = false;
                 getaway.Tick();
                 return;
             }
@@ -857,7 +961,22 @@ namespace DeliveryService.Mok
                 float elapsed = Time.time - entered;
                 cinematic.Tick(elapsed);
                 float duration = State == Phase.Ejected ? 1.1f : State == Phase.Opening ? openingSeconds : State == Phase.Admission ? 2.5f : State == Phase.Exposed ? revealSeconds : State == Phase.Boarding ? boardingSeconds : State == Phase.Abandoning ? 2.5f : State == Phase.Debrief ? 1.3f + closing.Length * 4.8f : 7;
-                if (PrologueKeyboard.Pressed(Key.Space) || elapsed >= duration)
+                // 컷신 공통 조작: Space는 이 컷신 건너뛰기, F는 다음 대사(대사가 한 장면뿐이면 장면 넘기기).
+                if (StoryCutscene.SkipPressed())
+                {
+                    skipRequested = true;
+                }
+
+                bool next = !skipRequested && StoryCutscene.NextPressed();
+                if (next && State == Phase.Debrief && closing != null && elapsed < 1.3f + (closing.Length - 1) * 4.8f)
+                {
+                    float jump = StoryCutscene.NextLineTime(DebriefLineAt, elapsed, duration);
+                    entered -= jump - elapsed;
+                    next = false;
+                }
+
+                // Space로 건너뛰면 이어지는 컷신(차에서 내리기 → 귀가 대화)까지 조작이 돌아올 때 한꺼번에 넘긴다.
+                if (skipRequested || next || elapsed >= duration)
                 {
                     FinishCinematic();
                 }
@@ -867,6 +986,7 @@ namespace DeliveryService.Mok
                 return;
             }
 
+            skipRequested = false;
             UpdateGameplay();
         }
 

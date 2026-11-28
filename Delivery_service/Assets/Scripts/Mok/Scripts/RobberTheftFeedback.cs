@@ -40,7 +40,7 @@ public sealed class RobberTheftFeedback : MonoBehaviour {
         warningUntil=Time.unscaledTime+4f;AlertCount++;source.PlayOneShot(alarm);
     }
     void OnGUI(){
-        if(Time.timeScale<=0||Cursor.lockState!=CursorLockMode.Locked)return;
+        if(StoryCutscene.Active||Time.timeScale<=0||Cursor.lockState!=CursorLockMode.Locked)return;
         var previous=GUI.color;
         if(WarningVisible){
             float alpha=Mathf.Clamp01(warningUntil-Time.unscaledTime);

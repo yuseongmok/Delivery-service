@@ -1,4 +1,5 @@
 using System.Collections;
+using UnityEngine.InputSystem;
 using UnityEngine;
 namespace DeliveryService.Mok {
 // 본편 매장과 같은 외형을 사용하는 프롤로그 전용 연출. 실제 경제는 건드리지 않는다.
@@ -32,12 +33,15 @@ public sealed class PrologueShopArrival:MonoBehaviour {
         if(paused==director.Paused)return;paused=director.Paused;if(paused)sound.Pause();else sound.UnPause();
     }
     IEnumerator Wait(float duration){for(float t=0;t<duration&&!director.CinematicSkipRequested;t+=Time.deltaTime)yield return null;}
-    IEnumerator Lines(PrologueLine[] lines){if(lines==null)yield break;foreach(var line in lines){if(director.CinematicSkipRequested)break;director.subtitle.text=line.text;yield return Wait(Mathf.Max(.1f,line.seconds));}}
+    // 대사는 시간이 지나거나 F를 누르면 다음으로 넘어간다. 같은 F 입력이 두 줄을 넘기지 않게 잠깐 막는다.
+    IEnumerator LineWait(float duration){float shownAt=Time.unscaledTime;for(float t=0;t<duration&&!director.CinematicSkipRequested;t+=Time.deltaTime){if(Time.unscaledTime-shownAt>.15f&&!director.Paused&&director.AcceptInput&&PrologueKeyboard.Pressed(Key.F))yield break;yield return null;}}
+    IEnumerator Lines(PrologueLine[] lines){if(lines==null)yield break;foreach(var line in lines){if(director.CinematicSkipRequested)break;director.subtitle.text=line.text;yield return LineWait(Mathf.Max(.1f,line.seconds));}}
     void DialogueShot(string text){if(!conversationPlayer||!mingiShot||!playerShot){CameraAt(wideShot);return;}var facing=conversationPlayer.position-actor.position;facing.y=0;if(facing.sqrMagnitude>.01f)actor.rotation=Quaternion.LookRotation(facing);conversationPlayer.LookAt(new Vector3(actor.position.x,conversationPlayer.position.y,actor.position.z));CameraAt(text.TrimStart().StartsWith("나:")?playerShot:mingiShot);}
     void CameraAt(Transform shot){director.filmCamera.transform.SetPositionAndRotation(shot.position,shot.rotation);}
     void Open(float p){opening=p;for(int i=0;i<slats.Length;i++)slats[i].localPosition=new Vector3(3.22f,Mathf.Min(3.07f,.09f+i*.16f+p*3.15f),3.15f);}
     public IEnumerator Play(){
         var d=director;var car=d.getawayCar;
+        d.prompt.text="F [다음 대사] / Space [건너뛰기]";
         if(d.accomplice)d.accomplice.gameObject.SetActive(false);
         carBody=car.GetComponent<Rigidbody>();if(carBody){carBody.interpolation=RigidbodyInterpolation.None;carBody.position=car.position;carBody.rotation=car.rotation;}
         Completed=false;Opened=false;if(conversationPlayer)conversationPlayer.gameObject.SetActive(false);Stage=1;carTravel=0;if(cabinLight)cabinLight.enabled=true;
@@ -59,7 +63,7 @@ public sealed class PrologueShopArrival:MonoBehaviour {
         animator.applyRootMotion=false;animator.speed=1;animator.SetFloat("MoveSpeed",direction.magnitude/1.7f);
         for(float t=0;t<1.7f&&!d.CinematicSkipRequested;t+=Time.deltaTime){actor.position=Vector3.Lerp(from,to,t/1.7f);yield return null;}
         actor.position=to;animator.SetFloat("MoveSpeed",0);
-        if(d.story.shopConversation.Length>0){d.subtitle.text=d.story.shopConversation[0].text;DialogueShot(d.subtitle.text);yield return Wait(d.story.shopConversation[0].seconds);}
+        if(d.story.shopConversation.Length>0){d.subtitle.text=d.story.shopConversation[0].text;DialogueShot(d.subtitle.text);yield return LineWait(d.story.shopConversation[0].seconds);}
         actor.rotation=shop.rotation*Quaternion.Euler(0,180,0);CameraAt(doorShot);Stage=3;handWeight=1;handTarget=shop.TransformPoint(new Vector3(3.22f,.8f,3.3f));
         sound.loop=true;sound.volume=.45f*SuppliedAudio.Volume;if(!d.CinematicSkipRequested)sound.Play();
         for(float t=0;t<2.8f&&!d.CinematicSkipRequested;t+=Time.deltaTime){
@@ -69,7 +73,7 @@ public sealed class PrologueShopArrival:MonoBehaviour {
         }
         Open(1);Opened=true;Stage=4;handWeight=0;sound.Stop();CameraAt(wideShot);
         var facing=(conversationPlayer?conversationPlayer.position:wideShot.position)-actor.position;facing.y=0;actor.rotation=Quaternion.LookRotation(facing);
-        for(int i=1;i<d.story.shopConversation.Length&&!d.CinematicSkipRequested;i++){d.subtitle.text=d.story.shopConversation[i].text;DialogueShot(d.subtitle.text);yield return Wait(d.story.shopConversation[i].seconds);}
+        for(int i=1;i<d.story.shopConversation.Length&&!d.CinematicSkipRequested;i++){d.subtitle.text=d.story.shopConversation[i].text;DialogueShot(d.subtitle.text);yield return LineWait(d.story.shopConversation[i].seconds);}
         d.subtitle.text="";Completed=true;
     }
     void LateUpdate(){

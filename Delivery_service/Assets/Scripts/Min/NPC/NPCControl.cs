@@ -18,6 +18,8 @@ public class NPCControl : MonoBehaviour
     [SerializeField] private float maxWanderDistance = 25f;
     [Tooltip("일반 바닥(차도 포함) 이동 비용. 클수록 인도로 돌아가고 차도는 짧게 건넌다.")]
     [SerializeField] private float walkableAreaCost = 3f;
+    [Tooltip("차도(Road) 이동 비용. 차도와 인도 비용이 같으면 동쪽 구역처럼 NPC가 차도를 따라 걸어 차에 계속 치인다.")]
+    [SerializeField] private float roadAreaCost = 8f;
     public bool isCrossing = false;
 
     [Header("죽었을 때")]
@@ -116,12 +118,20 @@ public class NPCControl : MonoBehaviour
 
     private void Start()
     {
-        if (agent != null && agent.isActiveAndEnabled) agent.SetAreaCost(0, Mathf.Max(1f, walkableAreaCost));
+        if (agent != null && agent.isActiveAndEnabled)
+        {
+            defaultAreaMask = agent.areaMask; areaMaskCaptured = true;
+            agent.SetAreaCost(0, Mathf.Max(1f, walkableAreaCost));
+            int road = NavMesh.GetAreaFromName("Road");
+            if (road >= 0) agent.SetAreaCost(road, Mathf.Max(1f, roadAreaCost));
+        }
         SetNewRandomDestination();
     }
 
     private void Update()
     {
+        // 다른 스크립트가 조종할 때는 원래 이동 영역으로 돌려준다(차도를 건너야 하는 연출·추격).
+        if (ExternalControl && areaMaskCaptured && agent != null && agent.areaMask != defaultAreaMask) agent.areaMask = defaultAreaMask;
         if (isDead || IsKnockedDown || ExternalControl) return;
 
         UpdateAnimation();
@@ -154,6 +164,13 @@ public class NPCControl : MonoBehaviour
     private Vector3 lastSafePosition;
     private bool hasSafePosition;
     public int TeleportCorrections { get; private set; }
+    // 마지막으로 되돌린 비정상 이동 위치(점검용).
+    public Vector3 LastRejectedPosition { get; private set; }
+    private int rejectedInRow;
+    private NavMeshPath offRoadPath;
+    // 차도를 빼고 걷는 동안에는 길 다듬기(코너 생략)가 차도로 지름길을 내지 않도록 에이전트 영역도 좁힌다.
+    private int defaultAreaMask = NavMesh.AllAreas;
+    private bool areaMaskCaptured;
 
     private void LateUpdate()
     {
@@ -170,7 +187,16 @@ public class NPCControl : MonoBehaviour
             float allowed = Mathf.Max(1.5f, agent.speed * Time.deltaTime * 4f + .5f);
             if (!agent.isOnNavMesh || (current - lastSafePosition).sqrMagnitude > allowed * allowed)
             {
+                // 같은 자리에서 매 프레임 되돌림이 반복되면 기준점이 NavMesh가 허용하지 않는 곳이다.
+                // 그때는 NavMesh가 옮긴 위치를 받아들여 NPC가 제자리에 묶이지 않게 한다.
+                if (agent.isOnNavMesh && ++rejectedInRow >= 4)
+                {
+                    rejectedInRow = 0;
+                    lastSafePosition = current;
+                    return;
+                }
                 TeleportCorrections++;
+                LastRejectedPosition = current;
                 agent.Warp(lastSafePosition);
                 if (agent.isOnNavMesh)
                 {
@@ -184,6 +210,7 @@ public class NPCControl : MonoBehaviour
         // 정상적으로 NavMesh 위에서 걸은 위치만 기준점으로 삼는다.
         if (agent.isOnNavMesh)
         {
+            rejectedInRow = 0;
             lastSafePosition = current;
             hasSafePosition = true;
         }
@@ -246,20 +273,41 @@ public class NPCControl : MonoBehaviour
         float reach = Mathf.Max(minDistance + 1f, Mathf.Min(wanderRadius, maxWanderDistance));
         int sideWalk = NavMesh.GetAreaFromName("SideWalk");
         int sideWalkMask = sideWalk >= 0 ? 1 << sideWalk : 0;
+        int roadArea = NavMesh.GetAreaFromName("Road");
+        int baseMask = areaMaskCaptured ? defaultAreaMask : agent.areaMask;
+        int offRoadMask = roadArea >= 0 ? baseMask & ~(1 << roadArea) : baseMask;
+        bool offRoadFound = false;
+        // 지금 차도 위에 서 있으면 차도 제외 경로를 쓰지 않는다(시작점이 옆 인도로 스냅돼 매 프레임 끌려간다).
+        bool standingOffRoad = roadArea >= 0 && NavMesh.SamplePosition(transform.position, out NavMeshHit here, .4f, baseMask) && (here.mask & (1 << roadArea)) == 0;
+        if (offRoadPath == null) offRoadPath = new NavMeshPath();
 
         // 가까운 범위에서만 목적지를 고르고, 뽑은 점 바로 근처(2.5m)의 NavMesh만 인정한다.
         // 예전처럼 반경 전체로 스냅하면 바다·건물 안에서 뽑은 점이 맵 가장자리 몇 곳으로 몰려
         // NPC들이 같은 길로 줄지어 맵을 가로질렀다. 앞의 절반은 인도만, 나머지는 걸을 수 있는 곳 전체.
-        for (int i = 0; i < 30; i++)
+        // 차도 위(차에 치여 밀려났거나 인도 조각에서 벗어난 경우)라면 먼저 가장 가까운 인도로 올라간다.
+        if (roadArea >= 0 && !standingOffRoad && sideWalkMask != 0 && NavMesh.SamplePosition(transform.position, out NavMeshHit curb, 8f, sideWalkMask))
+        {
+            targetPoint = curb.position;
+            foundValidPoint = true;
+        }
+        for (int i = 0; i < 30 && !foundValidPoint; i++)
         {
             Vector2 direction = UnityEngine.Random.insideUnitCircle.normalized;
             Vector3 candidate = transform.position + new Vector3(direction.x, 0f, direction.y) * UnityEngine.Random.Range(minDistance, reach);
-            int mask = i < 15 && sideWalkMask != 0 ? sideWalkMask : agent.areaMask;
+            // 앞의 절반은 인도, 그다음은 차도를 뺀 곳, 마지막에만 전체에서 고른다(차도 한가운데를 목적지로 잡지 않게).
+            int mask = i < 15 && sideWalkMask != 0 ? sideWalkMask : i < 25 ? offRoadMask : baseMask;
 
             if (NavMesh.SamplePosition(candidate, out NavMeshHit hit, 2.5f, mask))
             {
                 if (Vector3.Distance(transform.position, hit.position) >= minDistance)
                 {
+                    // 앞의 20번은 차도를 밟지 않고 갈 수 있는 곳만 고른다. 동쪽 구역처럼 인도가 블록마다 끊긴 곳에서
+                    // 다른 블록의 인도를 목적지로 잡으면 차도를 따라 한참 걸어 차에 계속 치였다.
+                    if (i < 20 && standingOffRoad)
+                    {
+                        if (!NavMesh.CalculatePath(transform.position, hit.position, offRoadMask, offRoadPath) || offRoadPath.status != NavMeshPathStatus.PathComplete) continue;
+                        offRoadFound = true;
+                    }
                     targetPoint = hit.position;
                     foundValidPoint = true;
                     break;
@@ -271,7 +319,8 @@ public class NPCControl : MonoBehaviour
         {
             float randomSpeed = UnityEngine.Random.Range(minSpeed, maxSpeed);
             agent.speed = randomSpeed;
-            agent.SetDestination(targetPoint);
+            agent.areaMask = offRoadFound ? offRoadMask : baseMask;
+            if (!offRoadFound || !agent.SetPath(offRoadPath)) { agent.areaMask = baseMask; agent.SetDestination(targetPoint); }
         }
 
         currentWaitTime = UnityEngine.Random.Range(minWaitTime, maxWaitTime);

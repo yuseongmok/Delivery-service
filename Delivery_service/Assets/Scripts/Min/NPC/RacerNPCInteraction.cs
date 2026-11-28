@@ -344,7 +344,7 @@ public class RacerNPCInteraction : MonoBehaviour
     {
         if (dialogueText != null && missionDialogueLines != null && missionDialogueIndex < missionDialogueLines.Length)
         {
-            dialogueText.text = missionDialogueLines[missionDialogueIndex] + "\n\n[F] 계속  ·  [Space] 건너뛰기";
+            dialogueText.text = missionDialogueLines[missionDialogueIndex] + "\n\nF [다음 대사] / Space [건너뛰기]";
         }
     }
 

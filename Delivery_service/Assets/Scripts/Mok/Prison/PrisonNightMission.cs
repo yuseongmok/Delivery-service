@@ -91,9 +91,11 @@ namespace DeliveryService.Mok
             // 플레이어와 너무 멀어지면 추적을 우선한다. 민기만 노출되어 실패하지 않는다.
             agent.isStopped = (crossing&&Vector3.Distance(Friend.transform.position,Player.transform.position)<5)||Vector3.Distance(Friend.transform.position,Player.transform.position)<1.6f;
         }
+        // 저녁 전환 컷신: F 다음 대사, Space 남은 컷신 건너뛰기
+        readonly StoryCutscene.LineSkip skip=new StoryCutscene.LineSkip();
         IEnumerator Begin()
         {
-            State = Stage.Evening; Lock();
+            State = Stage.Evening; Lock(); skip.Skipping=false; StoryCutscene.Enter(this);
             // 저녁 전환 전에는 플레이어가 서 있는 자리에서 민기를 바라본다.
             film.transform.SetPositionAndRotation(Player.View.transform.position,Player.View.transform.rotation);
             Player.View.enabled=false;film.enabled=true;
@@ -105,19 +107,19 @@ namespace DeliveryService.Mok
             var to=Quaternion.LookRotation(target-film.transform.position);
             for(float t=0;t<.7f;t+=Time.deltaTime){film.transform.rotation=Quaternion.Slerp(from,to,Mathf.SmoothStep(0,1,t/.7f));yield return null;}
             Say(dialogue.waiting);
-            for(float t=0;t<dialogue.lineSeconds;t+=Time.deltaTime){ if(head)film.transform.rotation=Quaternion.Slerp(film.transform.rotation,Quaternion.LookRotation(head.position-film.transform.position),Time.deltaTime*8); yield return null; }
+            for(float t=0;t<dialogue.lineSeconds;t+=Time.deltaTime){ if(t>.15f){if(StoryCutscene.SkipPressed()){skip.Skipping=true;break;}if(StoryCutscene.NextPressed())break;} if(head)film.transform.rotation=Quaternion.Slerp(film.transform.rotation,Quaternion.LookRotation(head.position-film.transform.position),Time.deltaTime*8); yield return null; }
             yield return Fade(1); SetEvening(); PlaceAtStart();
-            Card = dialogue.timeCard; yield return new WaitForSeconds(dialogue.lineSeconds);
+            Card = dialogue.timeCard; yield return StoryCutscene.WaitLine(dialogue.lineSeconds,skip);
             Card = "";
             film.transform.position=Player.View.transform.position;
             film.transform.LookAt(searchlights[0].transform.position);
             foreach(var light in searchlights)light.SetRunning(false);
             Player.View.enabled = false; film.enabled = true;
             yield return Fade(0);
-            foreach(var light in searchlights){light.SetRunning(true);yield return new WaitForSeconds(.6f);}
+            foreach(var light in searchlights){light.SetRunning(true);if(!skip.Skipping)yield return StoryCutscene.WaitLine(.6f,skip);}
             StartMusic();
-            foreach (var line in dialogue.introduction) { Say(line); yield return new WaitForSeconds(dialogue.lineSeconds); }
-            yield return Fade(1); RestoreView(); yield return Fade(0); Unlock();
+            foreach (var line in dialogue.introduction) { Say(line); yield return StoryCutscene.WaitLine(dialogue.lineSeconds,skip); }
+            yield return Fade(1); RestoreView(); yield return Fade(0); Unlock(); StoryCutscene.Exit(this); skip.Skipping=false;
             State = Stage.Sneak; graceUntil=Time.time+3;Say(dialogue.retry);
         }
         void SetEvening()

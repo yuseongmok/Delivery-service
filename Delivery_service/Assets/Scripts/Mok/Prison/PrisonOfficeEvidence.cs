@@ -30,6 +30,8 @@ namespace DeliveryService.Mok
         bool friendFollowing, friendTravel;
         readonly List<Renderer> hiddenPlayer = new List<Renderer>();
         int reading = -1;
+        // 컷신 공통 조작: F 다음 대사, Space 남은 대사 건너뛰기
+        readonly StoryCutscene.LineSkip skip = new StoryCutscene.LineSkip();
         Vector3 phonePosition, phoneLiftStart; Quaternion phoneRotation;
 
         void Update()
@@ -97,16 +99,16 @@ namespace DeliveryService.Mok
                 foreach(var line in plan.interrogation){
                     var attention=guard.GetComponent<PrisonWardenAttention>();bool hesitation=line.Contains("옷 벗")||line.Contains("이익");
                     if(attention)attention.Hesitating=hesitation;Subtitle=plan.Format(line);
-                    yield return new WaitForSeconds(plan.lineSeconds+(hesitation?1.2f:0));
+                    yield return StoryCutscene.WaitLine(plan.lineSeconds+(hesitation?1.2f:0),skip);
                     if(attention)attention.Hesitating=false;
                 }
-                foreach(var line in plan.restraint){Subtitle=plan.Format(line);yield return new WaitForSeconds(plan.lineSeconds);}
+                foreach(var line in plan.restraint){Subtitle=plan.Format(line);yield return StoryCutscene.WaitLine(plan.lineSeconds,skip);}
                 yield return FadeTo(1);office.cctv.restraint.Bind();
                 // 책상 모니터를 피해 의자와 얼굴이 함께 보이는 측면 구도.
                 var seat=office.cctv.restraint.seat;
                 Film.transform.position=seat.position+seat.right*1.8f+seat.forward*.8f+Vector3.up*1.8f;
                 Film.transform.LookAt(guard.GetComponentInChildren<Animator>().GetBoneTransform(HumanBodyBones.Head));
-                yield return FadeTo(0);Subtitle=plan.secured;yield return new WaitForSeconds(plan.lineSeconds);
+                yield return FadeTo(0);Subtitle=plan.secured;yield return StoryCutscene.WaitLine(plan.lineSeconds,skip);
                 Authorized=true;Mingi.ScriptedTravel=friendTravel;Mingi.Following=friendFollowing;
                 yield return ReturnView();Unlock();Busy=false;office.Say(plan.secured);yield break;
             }
@@ -152,7 +154,7 @@ namespace DeliveryService.Mok
             arm.rotation=Quaternion.FromToRotation(elbow.position-arm.position,elbowTarget-arm.position)*arm.rotation;
             elbow.rotation=Quaternion.FromToRotation(hand.position-elbow.position,target-elbow.position)*elbow.rotation;
         }
-        IEnumerator Lines(string[] lines) { foreach (var line in lines) { Subtitle=line; yield return new WaitForSeconds(dialogue.lineSeconds); } }
+        IEnumerator Lines(string[] lines) { foreach (var line in lines) { Subtitle=line; yield return StoryCutscene.WaitLine(dialogue.lineSeconds,skip); } }
         IEnumerator Aim(Vector3 target,float duration)
         {
             var from=Film.transform.rotation; var to=Quaternion.LookRotation(target-Film.transform.position);
@@ -168,7 +170,7 @@ namespace DeliveryService.Mok
         void Lock()
         {
             var move=Player.GetComponent<PlayerMove>();var look=Player.GetComponentInChildren<CameraMove>();var interaction=Player.GetComponent<PlayerInteraction>();
-            moveEnabled=move.isControllable;lookEnabled=look.isControllable;combatEnabled=Player.enabled;interactionEnabled=interaction.enabled;locked=true;
+            moveEnabled=move.isControllable;lookEnabled=look.isControllable;combatEnabled=Player.enabled;interactionEnabled=interaction.enabled;locked=true;skip.Skipping=false;StoryCutscene.Enter(this);
             move.isControllable=false;look.isControllable=false;Player.enabled=false;interaction.enabled=false;
             Film.transform.SetPositionAndRotation(Player.View.transform.position,Player.View.transform.rotation);
             foreach(var r in Player.GetComponentsInChildren<Renderer>(true))if(r.enabled){hiddenPlayer.Add(r);r.enabled=false;}
@@ -176,7 +178,7 @@ namespace DeliveryService.Mok
         }
         void Unlock()
         {
-            if(!locked)return;locked=false;
+            if(!locked)return;locked=false;StoryCutscene.Exit(this);
             foreach(var r in hiddenPlayer)if(r)r.enabled=true;hiddenPlayer.Clear();
             Player.GetComponent<PlayerMove>().isControllable=moveEnabled;
             var look=Player.GetComponentInChildren<CameraMove>();look.SyncViewFromTransform();look.isControllable=lookEnabled;

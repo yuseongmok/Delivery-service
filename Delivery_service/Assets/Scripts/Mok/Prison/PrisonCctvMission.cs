@@ -81,7 +81,7 @@ namespace DeliveryService.Mok
         IEnumerator WireRetry(){State=Stage.Retry;Attempts++;Say(wirePanel.dialogue.failed);yield return Black(1);wirePanel.ResetPanel();Place(Player,wirePanel.checkpoint);Suspicion=Progress=0;Channels=0;CamerasDisabled=false;foreach(var monitor in monitors)monitor.SetDisabled(false);watch.ResetWatch();watch.enabled=false;yield return Black(0);State=Stage.Disable;EndWireInteraction();Say(wirePanel.dialogue.retry,10);}
         IEnumerator Change(){Busy=true;Lock();yield return Black(1);legacyEscape.ApplyDisguise();yield return Black(0);Unlock();Busy=false;State=Stage.Infiltrate;watch.gameObject.SetActive(true);var npc=watch.GetComponent<NPCControl>();npc.ExternalControl=true;watch.enabled=false;Say(dialogue.changed,9);}
         IEnumerator Greet(){
-            greeted=true;Busy=true;Lock();Friend.Following=false;
+            greeted=true;Busy=true;Lock();Friend.Following=false;greetSkip.Skipping=false;StoryCutscene.Enter(this);
             if(Friend.agent.enabled&&Friend.agent.isOnNavMesh)Friend.agent.ResetPath();
             var view=Player.View.transform;var initial=view.rotation;
             var facing=watch.transform.position+Vector3.up*1.55f;
@@ -89,9 +89,12 @@ namespace DeliveryService.Mok
             var direction=Player.transform.position-watch.transform.position;direction.y=0;
             if(direction.sqrMagnitude>.01f)watch.transform.rotation=Quaternion.LookRotation(direction);
             for(float t=0;t<.55f;t+=Time.deltaTime){view.rotation=Quaternion.Slerp(initial,desired,Mathf.SmoothStep(0,1,t/.55f));yield return null;}
-            foreach(var line in dialogue.disguiseGreeting){Say(line,dialogue.lineSeconds);yield return new WaitForSeconds(dialogue.lineSeconds);}
+            foreach(var line in dialogue.disguiseGreeting){Say(line,dialogue.lineSeconds);yield return StoryCutscene.WaitLine(dialogue.lineSeconds,greetSkip);}
+            if(greetSkip.Skipping)Say("",0);StoryCutscene.Exit(this);
             Friend.ResumeFollowing();Unlock();Busy=false;
         }
+        // 간수 대화: F 다음 대사, Space 남은 대사 건너뛰기
+        readonly StoryCutscene.LineSkip greetSkip=new StoryCutscene.LineSkip();
         IEnumerator Open(){if(!greeted){yield return Greet();}Busy=true;for(float t=0;t<.9f;t+=Time.deltaTime){door.localRotation=closed*Quaternion.Euler(0,-95*Mathf.SmoothStep(0,1,t/.9f),0);yield return null;}door.localRotation=closed*Quaternion.Euler(0,-95,0);State=Stage.Disable;Busy=false;Say(dialogue.opened);}
         IEnumerator Retry(){Busy=true;State=Stage.Retry;Attempts++;Progress=0;Say(dialogue.caught);Lock();yield return new WaitForSeconds(1.4f);yield return Black(1);Place(Player,checkpoint);if(Friend.agent.enabled&&Friend.agent.isOnNavMesh)Friend.agent.Warp(mingiWait.position);Friend.ScriptedTravel=false;Friend.Following=true;watch.ResetWatch();watch.enabled=false;door.localRotation=closed;Suspicion=0;Channels=0;CamerasDisabled=false;if(wirePanel)wirePanel.ResetPanel();foreach(var monitor in monitors)monitor.SetDisabled(false);yield return Black(0);Unlock();Busy=false;State=Stage.Infiltrate;Say(dialogue.retry);}
         static void Place(PlayerCombat p,Transform at){var body=p.GetComponent<CharacterController>();body.enabled=false;p.transform.SetPositionAndRotation(at.position+Vector3.up*1.1f,at.rotation);body.enabled=true;p.View.transform.localRotation=Quaternion.identity;p.GetComponentInChildren<CameraMove>().SyncViewFromTransform();Physics.SyncTransforms();}

@@ -54,7 +54,7 @@ public class MotorcycleAccident : MonoBehaviour
                 // No automatic collision fee in the story campaign.
 
                 // 70% 확률 검사 후 경찰 출동
-                if (Random.value <= policeSpawnChance)
+                if (DeliveryService.Mok.TrafficKnockout.ReportsAccident(npc) && Random.value <= policeSpawnChance)
                 {
                     PoliceManager policeManager = FindObjectOfType<PoliceManager>();
                     if (policeManager != null)

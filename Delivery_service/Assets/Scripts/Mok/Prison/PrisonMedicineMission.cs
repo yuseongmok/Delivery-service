@@ -101,7 +101,9 @@ namespace DeliveryService.Mok
         }
         IEnumerator Lines(string[] lines,float seconds=-1)
         {
-            foreach(var line in lines){Subtitle=line;for(float t=0;t<(seconds>0?seconds:dialogue.lineSeconds);t+=Time.deltaTime){if(Time.timeScale>0&&Keyboard.current!=null&&Keyboard.current.spaceKey.wasPressedThisFrame)break;yield return null;}}
+            // 대사: F 다음 줄, Space 남은 대사 건너뛰기(StoryCutscene 공통 조작)
+            var skip=new StoryCutscene.LineSkip();
+            foreach(var line in lines){if(skip.Skipping)break;Subtitle=line;yield return StoryCutscene.WaitLine(seconds>0?seconds:dialogue.lineSeconds,skip);}
             Subtitle="";
         }
         public IEnumerator DuelFade(float value){yield return Blackout(value);}

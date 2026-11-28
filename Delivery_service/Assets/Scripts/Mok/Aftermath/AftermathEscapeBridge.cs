@@ -24,7 +24,7 @@ namespace DeliveryService.Mok
             for(int i=0;i<lines.Length && !film.SkipRequested;i++)
             {
                 var line=lines[i];float duration=Mathf.Max(1,line.seconds);
-                film.voice.Stop();if(line.voice){film.voice.clip=line.voice;film.voice.Play();}
+                film.TakeNext(0);film.voice.Stop();if(line.voice){film.voice.clip=line.voice;film.voice.Play();}
                 for(float t=0;t<duration && !film.SkipRequested;)
                 {
                     if(!film.Paused)
@@ -48,6 +48,7 @@ namespace DeliveryService.Mok
                         film.film.transform.rotation=Quaternion.Slerp(originalView,look,settle);
                         float fade=i==lines.Length-1?Mathf.Clamp01((t-duration+.85f)/.85f):0;
                         film.curtain.color=new Color(0,0,0,fade);
+                        if(film.TakeNext(t))break;
                         t+=delta;elapsed+=delta;
                     }
                     yield return null;

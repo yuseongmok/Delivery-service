@@ -56,7 +56,7 @@ namespace DeliveryService.Mok
             GUI.Label(rect, line, text);
             text.fontSize = 20; text.normal.textColor = new Color(1, 1, 1, .7f);
             if (result || racer.MissionDialogue)
-                GUI.Label(new Rect(510, 972, 900, 42), result ? "[F] 계속" : "[F] 계속   ·   [Space] 건너뛰기", text);
+                GUI.Label(new Rect(510, 972, 900, 42), result ? "[F] 계속" : "F [다음 대사] / Space [건너뛰기]", text);
             else
             {
                 var button = new GUIStyle(GUI.skin.button) { font = MokUIFont.Font, fontSize = 25 };

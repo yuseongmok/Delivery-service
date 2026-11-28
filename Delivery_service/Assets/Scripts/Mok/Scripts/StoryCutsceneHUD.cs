@@ -50,7 +50,8 @@ namespace DeliveryService.Mok
             if(PrisonFeaturePolicy.Cooking||RaceStartPresentation.Active||(RacerConversationPresentation.Active || RaceDialogueOverlay.Active))return true;
             if(prologue&&prologue.IsCinematic)return true;
             var finale=VenueFinale.Current;
-            if(finale&&(finale.Cinematic||finale.State==VenueFinale.Phase.Conversation||finale.State==VenueFinale.Phase.Scheduling))return true;
+            // 직접 운전(Driving)은 Cinematic으로 잡히지만 조작 구간이므로 경로·차량 폐기 표시를 숨기지 않는다.
+            if(finale&&((finale.Cinematic&&finale.State!=VenueFinale.Phase.Driving)||finale.State==VenueFinale.Phase.Conversation||finale.State==VenueFinale.Phase.Scheduling))return true;
             var broker=BrokerMission.Current;
             if(broker&&(broker.State==BrokerMission.Phase.Conversation||broker.State==BrokerMission.Phase.Debrief))return true;
             if(SpecialOrderMission.Current&&SpecialOrderMission.Current.InDialogue)return true;

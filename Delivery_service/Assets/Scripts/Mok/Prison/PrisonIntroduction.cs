@@ -35,7 +35,8 @@ namespace DeliveryService.Mok
         Quaternion mugshotFront;
         PrisonEvening lighting;
         PrisonBedtimePresentation bedtimeView;
-        bool Skip => Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame;
+        // 컷신 공통 조작: F 다음 대사, Space 남은 컷신 건너뛰기(StoryCutscene)
+        readonly StoryCutscene.LineSkip skip = new StoryCutscene.LineSkip();
 
         IEnumerator Start()
         {
@@ -185,11 +186,12 @@ namespace DeliveryService.Mok
         }
         IEnumerator Wait(float seconds)
         {
-            for(float t=0;t<seconds;t+=Time.deltaTime){if(Time.timeScale>0&&Skip)break;yield return null;}
+            if(Cinematic){yield return StoryCutscene.WaitLine(seconds,skip);yield break;}
+            for(float t=0;t<seconds;t+=Time.deltaTime)yield return null;
         }
         IEnumerator FadeTo(float value)
         {
-            float from=Fade;for(float t=0;t<.65f;t+=Time.deltaTime){Fade=Mathf.Lerp(from,value,t/.65f);yield return null;}Fade=value;
+            float from=Fade;for(float t=0;t<.65f&&!skip.Skipping;t+=Time.deltaTime){Fade=Mathf.Lerp(from,value,t/.65f);yield return null;}Fade=value;
         }
         public void DeveloperComplete()
         {
@@ -210,6 +212,7 @@ namespace DeliveryService.Mok
         {
             if(Cinematic==value)return;
             Cinematic=value;
+            StoryCutscene.Set(this,value);if(!value)skip.Skipping=false;
             if(value){moveControl=move.isControllable;lookControl=look&&look.isControllable;interactionEnabled=interaction.enabled;phoneEnabled=phone&&phone.enabled;originalFov=mission.player.View.fieldOfView;}
             move.isControllable=value?false:moveControl;
             if(look)look.isControllable=value?false:lookControl;

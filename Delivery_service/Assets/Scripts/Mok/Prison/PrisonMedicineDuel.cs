@@ -56,7 +56,7 @@ namespace DeliveryService.Mok
             hidden=p.GetComponentsInChildren<Renderer>().Where(r=>r.enabled).ToArray();foreach(var r in hidden)r.enabled=false;
             mission.camera.transform.SetPositionAndRotation(wideShot.position,wideShot.rotation);
             presentation.Begin();if(introduction)introduction.Arena();yield return mission.DuelFade(0);
-            foreach(var line in settings.arena){mission.DuelSay(line);yield return WaitLine();}
+            lineSkip.Skipping=false;foreach(var line in settings.arena){if(lineSkip.Skipping)break;mission.DuelSay(line);yield return WaitLine();}lineSkip.Skipping=false;
             if(introduction)yield return introduction.ClearRing();
             Vector3 from=mission.camera.transform.position;Quaternion rotation=mission.camera.transform.rotation;
             for(float t=0;t<1;t+=Time.deltaTime){float f=Mathf.SmoothStep(0,1,t);mission.camera.transform.SetPositionAndRotation(Vector3.Lerp(from,playerSpot.position+Vector3.up*1.6f,f),Quaternion.Slerp(rotation,playerSpot.rotation,f));if(introduction&&Vector3.Distance(mission.camera.transform.position,playerSpot.position+Vector3.up*1.6f)<1.3f)introduction.playerActor.gameObject.SetActive(false);yield return null;}
@@ -68,11 +68,13 @@ namespace DeliveryService.Mok
                 yield return null;
             }
             RestoreSpeed();yield return new WaitForSeconds(.35f);if(ragdoll)ragdoll.Launch(playerSpot.forward);yield return new WaitForSeconds(1.8f);boss.gameObject.SetActive(false);
-            mission.DuelSay(settings.won);yield return WaitLine();
+            lineSkip.Skipping=false;mission.DuelSay(settings.won);yield return WaitLine();
             mission.medicine.position=bossSpot.position+bossSpot.forward*.75f+Vector3.up*.12f;
             FinishControls();mission.DuelSay("");
         }
-        IEnumerator WaitLine(){for(float t=0;t<settings.lineSeconds;t+=Time.deltaTime){if(Time.timeScale>0&&Keyboard.current!=null&&Keyboard.current.spaceKey.wasPressedThisFrame)break;yield return null;}}
+        // 대사: F 다음 줄, Space 남은 대사 건너뛰기(StoryCutscene 공통 조작)
+        readonly StoryCutscene.LineSkip lineSkip=new StoryCutscene.LineSkip();
+        IEnumerator WaitLine(){yield return StoryCutscene.WaitLine(settings.lineSeconds,lineSkip);}
         void ResetRound(){BossHealth=settings.bossHealth;PlayerHealth=settings.playerHealth;Round=0;DodgeSide=0;attempted=dodged=Perfect=false;HurtFlash=Punch=0;Feedback=settings.tutorial;Current=Phase.Ready;Age=0;presentation.ResetPose();}
         void NextAttack()
         {

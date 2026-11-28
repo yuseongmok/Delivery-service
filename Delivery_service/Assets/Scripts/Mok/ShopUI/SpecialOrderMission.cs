@@ -53,7 +53,7 @@ public sealed class SpecialOrderMission : MonoBehaviour {
  void Set(Phase phase){State=phase;line=0;entered=Time.time;}
  void Notice(string text){subtitle.text=text;noticeUntil=Time.time+7;}
  string[] Lines=>State==Phase.Briefing?briefing:State==Phase.Approval?approval:ending;
- void ShowLine(){var lines=Lines;subtitle.text=(lines!=null&&line<lines.Length?lines[line]:"")+"\n[F] 계속 · [Space] 대화 건너뛰기";}
+ void ShowLine(){var lines=Lines;subtitle.text=(lines!=null&&line<lines.Length?lines[line]:"")+"\nF [다음 대사] / Space [건너뛰기]";}
  bool Near(Transform target){
   var p=broker.player;if(!p.CanAct||Vector3.Distance(p.transform.position,target.position)>interactionRange)return false;
   Vector3 from=p.View.transform.position,to=target.position+Vector3.up*1.1f;

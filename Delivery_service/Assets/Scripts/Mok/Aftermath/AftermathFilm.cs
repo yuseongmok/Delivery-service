@@ -55,7 +55,9 @@ namespace DeliveryService.Mok
         public bool Finished { get; private set; }
         public bool Paused { get; private set; }
         public bool Loading { get; private set; }
-        bool skip;
+        bool skip, next;
+        // 컷신 공통 조작: F 다음 대사, Space(또는 Enter) 건너뛰기. 줄이 바뀐 직후의 입력은 무시해 두 줄을 넘기지 않는다.
+        public bool TakeNext(float shownSeconds){if(!next)return false;next=false;return shownSeconds>.15f;}
         public bool SkipRequested => skip;
         float originalTimeScale;
         CursorLockMode oldLock;
@@ -68,6 +70,9 @@ namespace DeliveryService.Mok
             Time.timeScale = 1;
             oldLock = Cursor.lockState; oldCursor = Cursor.visible;
             Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false;
+            StoryCutscene.Enter(this);
+            // 오른쪽 아래는 공통 'F [다음 대사] / Space [건너뛰기]' 안내 자리이므로 일시 정지 안내는 왼쪽 아래로 옮긴다.
+            if (hint) { var r = hint.rectTransform; r.anchorMin = new Vector2(.03f, r.anchorMin.y); r.anchorMax = new Vector2(.5f, r.anchorMax.y); hint.alignment = TextAnchor.MiddleLeft; }
             if (autoStart) StartCoroutine(Play());
         }
 
@@ -76,8 +81,10 @@ namespace DeliveryService.Mok
             if (Finished || Loading) return;
             var k = Keyboard.current;
             if (k != null && k.escapeKey.wasPressedThisFrame) SetPaused(!Paused);
-            if (k != null && k.enterKey.wasPressedThisFrame) RequestSkip();
-            hint.text = Paused ? "일시 정지 · ESC 계속 / ENTER 건너뛰기" : "ESC 일시 정지   ·   ENTER 건너뛰기";
+            if (!Paused && StoryCutscene.NextPressed()) next = true;
+            if (StoryCutscene.SkipPressed() || (k != null && k.enterKey.wasPressedThisFrame)) RequestSkip();
+            // 건너뛰기 안내는 공통 레터박스(StoryCutsceneOverlay)가 표시한다. 여기에는 일시 정지 안내만 남긴다.
+            hint.text = Paused ? "일시 정지 · ESC 계속 / Space 건너뛰기" : "ESC 일시 정지";
             sound.volume = .5f * SuppliedAudio.Volume;
             voice.volume = SuppliedAudio.Volume;
             ambience.volume = .14f * SuppliedAudio.Volume;
@@ -115,7 +122,7 @@ namespace DeliveryService.Mok
                 subtitle.text = "";
                 title.text = shot.nightCard ? dialogue.nightCard : shot.timeCard ? dialogue.timeCard : shot.chapterCard ? dialogue.chapterTitle : "";
                 if (shot.effect) sound.PlayOneShot(shot.effect);
-                voice.Stop(); bool voiceStarted = false;
+                voice.Stop(); bool voiceStarted = false; next = false;
                 for (float t = 0; t < duration && !skip;)
                 {
                     if (!Paused)
@@ -136,6 +143,7 @@ namespace DeliveryService.Mok
                         }
                         if (shot.fadeOut) a = Mathf.Max(a, Mathf.Clamp01((t - duration + .85f) / .85f));
                         curtain.color = new Color(0, 0, 0, a);
+                        if (TakeNext(t)) break;
                         t += FrameDelta;
                     }
                     yield return null;
@@ -198,7 +206,7 @@ namespace DeliveryService.Mok
 
         IEnumerator EndFilm()
         {
-            Loading = true; subtitle.text = ""; title.text = dialogue.chapterTitle; hint.text = "";
+            Loading = true; StoryCutscene.Exit(this); subtitle.text = ""; title.text = dialogue.chapterTitle; hint.text = "";
             voice.Stop(); sound.Stop();
             for (float t = 0; t < 1; t += FrameDelta)
             { curtain.color = new Color(0, 0, 0, t); yield return null; }

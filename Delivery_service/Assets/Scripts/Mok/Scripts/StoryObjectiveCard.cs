@@ -37,14 +37,14 @@ namespace DeliveryService.Mok
 
         private void Build()
         {
-            card = Rect(source.transform.parent, "Story objective card", 0, 0, 540, 126);
+            card = Rect(source.transform.parent, "Story objective card", 0, 0, 650, 126);
             card.anchoredPosition = new Vector2(32, -32);
             var background = card.gameObject.AddComponent<HudShape>();
             background.Kind = -1; background.color = new Color(.035f,.065f,.09f,.88f);
             var accent = Rect(card, "Accent", 0, 18, 4, 38).gameObject.AddComponent<Image>();
             accent.color = new Color(1,.48f,.16f); accent.raycastTarget = false;
             title = Label(card,"Mission",24,16,488,28,22,new Color(1,.58f,.25f));
-            goal = Label(card,"Goal",24,53,488,100,27,new Color(1,.96f,.87f));
+            goal = Label(card,"Goal",24,53,768,100,27,new Color(1,.96f,.87f));
             card.gameObject.SetActive(false);
         }
 
@@ -62,8 +62,8 @@ namespace DeliveryService.Mok
             instruction = StoryInteractionCue.WithoutDuplicate(source, instruction);
             title.text = caption; goal.text = instruction;
             float height = string.IsNullOrWhiteSpace(instruction)?0:Mathf.Clamp(goal.preferredHeight, 36, 200);
-            goal.rectTransform.sizeDelta = new Vector2(488,height);
-            card.sizeDelta = new Vector2(540, 53 + height + 20);
+            goal.rectTransform.sizeDelta = new Vector2(768,height);
+            card.sizeDelta = new Vector2(650, 53 + height + 20);
         }
 
         public static void Split(string raw, string fallback, out string caption, out string instruction)

@@ -8,6 +8,8 @@ public sealed class TrafficKnockout:MonoBehaviour {
  public bool Protected=>npc&&(npc.IsKnockedDown||Time.time<immuneUntil);
  public int HitCount{get;private set;}
  void Awake(){npc=GetComponent<NPCControl>();}
+ // 조직원 등 미션 적을 치는 건 신고 대상이 아니다. 일반 시민을 쳤을 때만 경찰이 출동한다.
+ public static bool ReportsAccident(NPCControl target){if(!target)return false;var combat=target.GetComponent<CitizenCombat>();return !(combat&&combat.missionEnemy)&&!target.GetComponent<RobberAI>()&&!target.GetComponent<SlumRobberCombat>()&&!target.GetComponent<PoliceControl>();}
  public static bool TryHit(NPCControl target,Vector3 direction,float speed,Transform vehicle){
   if(!target||target.IsDead||speed<1)return false;
   var effect=target.GetComponent<TrafficKnockout>()??target.gameObject.AddComponent<TrafficKnockout>();

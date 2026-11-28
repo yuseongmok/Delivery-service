@@ -88,6 +88,33 @@ namespace DeliveryService.Mok
         private float broadcastUntil;
         public float ArrestDuration => Mathf.Max(arrestSeconds, ReleaseEnd + Mathf.Max(1, Count(corruptCustodyLines)) * Mathf.Max(1, dialogueLineSeconds));
         public float TransferDuration => Mathf.Max(transferSeconds, Mathf.Max(1, Count(corruptPrisonLines)) * Mathf.Max(1, dialogueLineSeconds));
+        // 컷신 공통 조작: Space를 누르면 감옥 도착 전까지 이어지는 컷신을 모두 건너뛴다.
+        private bool skippingCutscene;
+        public void SkipCutscene() => skippingCutscene = true;
+        private string ArrestLineAt(float t) => t < WoundedEnd ? LineAt(woundedLines, t, WoundedEnd) : t < CallEnd ? LineAt(corruptCallLines, t - WoundedEnd, CallEnd - WoundedEnd) : t < ReleaseEnd ? LineAt(releaseGangLines, t - CallEnd, ReleaseEnd - CallEnd) : LineAt(corruptCustodyLines, t - ReleaseEnd, ArrestDuration - ReleaseEnd);
+        private bool AdvanceTimed(ref float t, float duration, System.Func<float, string> lineAt)
+        {
+            if (skippingCutscene)
+            {
+                return true;
+            }
+
+            if (StoryCutscene.SkipPressed())
+            {
+                skippingCutscene = true;
+                return true;
+            }
+
+            if (StoryCutscene.NextPressed())
+            {
+                float next = StoryCutscene.NextLineTime(lineAt, t, duration);
+                entered -= next - t;
+                t = next;
+            }
+
+            return t >= duration;
+        }
+
         private static string LineAt(string[] lines, float t, float duration)
         {
             return lines == null || lines.Length == 0 ? "" : lines[Mathf.Clamp((int)(t / Mathf.Max(.01f, duration) * lines.Length), 0, lines.Length - 1)];
@@ -659,7 +686,7 @@ namespace DeliveryService.Mok
 
             mission.fade.gameObject.SetActive(t > duration - 2);
             mission.fade.color = new Color(0, 0, 0, Mathf.InverseLerp(duration - 2, duration, t));
-            if (t >= duration || PrologueKeyboard.Pressed(Key.Space))
+            if (AdvanceTimed(ref t, duration, ArrestLineAt))
             {
                 EnterPrison();
             }
@@ -674,8 +701,9 @@ namespace DeliveryService.Mok
             mission.subtitle.text = LineAt(corruptPrisonLines, t, TransferDuration);
             mission.fade.gameObject.SetActive(t < 2.5f);
             mission.fade.color = new Color(0, 0, 0, 1 - Mathf.InverseLerp(1, 2.5f, t));
-            if (t >= TransferDuration || PrologueKeyboard.Pressed(Key.Space))
+            if (AdvanceTimed(ref t, TransferDuration, x => LineAt(corruptPrisonLines, x, TransferDuration)))
             {
+                skippingCutscene = false;
                 Set(Stage.Prison);
                 if (PrisonPreviewTransition.Begin())
                 {

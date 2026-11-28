@@ -107,7 +107,8 @@ namespace DeliveryService.Mok {
    State=Stage.Conversation;carrying.SetActive(false);if(defense)defense.ResetDefense();prison.introduction.mingi.Following=false;
    Lock(true,prison.introduction.portraitCamera);
    var meeting=prison.introduction.meetingPresentation;if(meeting){meeting.Begin(camera);yield return new WaitForSeconds(1.2f);}
-   foreach(var line in dialogue.delivery){Subtitle=line;if(meeting)meeting.ShowLine(line);for(float t=0;t<dialogue.lineSeconds;t+=Time.deltaTime){if(Time.timeScale>0&&Keyboard.current!=null&&Keyboard.current.spaceKey.wasPressedThisFrame)break;yield return null;}}
+   var skip=new StoryCutscene.LineSkip();
+   foreach(var line in dialogue.delivery){if(skip.Skipping)break;Subtitle=line;if(meeting)meeting.ShowLine(line);yield return StoryCutscene.WaitLine(dialogue.lineSeconds,skip);}
    if(meeting)meeting.End();
    Subtitle="";Lock(false,null);State=Stage.Complete;prison.introduction.mingi.Following=true;
   }

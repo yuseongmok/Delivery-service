@@ -55,18 +55,23 @@ namespace DeliveryService.Mok
             try
             {
                 yield return new WaitForSeconds(.45f);
+                var skip = new StoryCutscene.LineSkip();
+                StoryCutscene.Enter(this);
                 foreach (var line in intro.dialogue.informantEntrance)
                 {
+                    if (skip.Skipping) break;
                     intro.PresentLine(line);
                     hostSpeaking = line.TrimStart().StartsWith("최형욱:");
                     for (lineTime = 0; lineTime < entranceLineSeconds; lineTime += Time.deltaTime)
                     {
-                        if (lineTime > .3f && PrologueKeyboard.Pressed(UnityEngine.InputSystem.Key.Space)) break;
+                        if (lineTime > .3f && StoryCutscene.SkipPressed()) { skip.Skipping = true; break; }
+                        if (lineTime > .3f && StoryCutscene.NextPressed()) break;
                         BowAmount = hostSpeaking ? 0 : Mathf.SmoothStep(0, 1, lineTime / .65f) * (1 - Mathf.SmoothStep(0, 1, (lineTime - 1.25f) / .7f));
                         yield return null;
                     }
                 }
                 BowAmount = 0; hostSpeaking = false; intro.PresentLine("");
+                StoryCutscene.Exit(this);
                 if (agent && agent.enabled && agent.isOnNavMesh && exitPoint)
                 {
                     var path = new NavMeshPath();

@@ -49,7 +49,7 @@ public sealed class BrokerMission : MonoBehaviour {
   SetPhase(Phase.Conversation);ShowLine();return true;
  }
  bool VisibleBroker(){var from=player.View.transform.position;var to=broker.position+Vector3.up*1.2f;return !Physics.RaycastAll(from,(to-from).normalized,Vector3.Distance(from,to),~0,QueryTriggerInteraction.Ignore).Any(h=>!h.transform.IsChildOf(player.transform)&&!h.transform.IsChildOf(broker));}
- void ShowLine(){var lines=State==Phase.Conversation?meetingLines:endingLines;subtitle.text=lines!=null&&line<lines.Length?lines[line]+"\n[F] 계속 · [Space] 대화 건너뛰기":"";}
+ void ShowLine(){var lines=State==Phase.Conversation?meetingLines:endingLines;subtitle.text=lines!=null&&line<lines.Length?lines[line]+"\nF [다음 대사] / Space [건너뛰기]":"";}
  public void AdvanceDialogue(bool skip=false){
   if(State!=Phase.Conversation&&State!=Phase.Debrief)return;if(Vector3.Distance(player.transform.position,broker.position)>5)return;
   var lines=State==Phase.Conversation?meetingLines:endingLines;line++;
