@@ -55801,6 +55801,7 @@ MonoBehaviour:
   maxWaitTime: 3
   maxWanderDistance: 25
   walkableAreaCost: 3
+  roadAreaCost: 8
   isCrossing: 0
   mainBone: {fileID: 1680914648}
 --- !u!195 &88625019
@@ -456533,6 +456534,7 @@ MonoBehaviour:
   maxWaitTime: 3
   maxWanderDistance: 25
   walkableAreaCost: 3
+  roadAreaCost: 8
   isCrossing: 0
   mainBone: {fileID: 1173921605}
 --- !u!195 &700039033
@@ -591999,6 +592001,7 @@ MonoBehaviour:
   maxWaitTime: 3
   maxWanderDistance: 25
   walkableAreaCost: 3
+  roadAreaCost: 8
   isCrossing: 0
   mainBone: {fileID: 69789790}
 --- !u!195 &897446737
@@ -791904,6 +791907,7 @@ MonoBehaviour:
   maxWaitTime: 3
   maxWanderDistance: 25
   walkableAreaCost: 3
+  roadAreaCost: 8
   isCrossing: 0
   mainBone: {fileID: 1226545589}
 --- !u!195 &1214825244
@@ -865214,7 +865218,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &1329969059
 Transform:
   m_ObjectHideFlags: 0
@@ -1255708,6 +1255712,7 @@ MonoBehaviour:
   maxWaitTime: 3
   maxWanderDistance: 25
   walkableAreaCost: 3
+  roadAreaCost: 8
   isCrossing: 0
   mainBone: {fileID: 610278551}
 --- !u!195 &1920770348
