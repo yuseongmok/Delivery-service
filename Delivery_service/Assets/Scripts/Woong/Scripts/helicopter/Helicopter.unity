@@ -54940,6 +54940,7 @@ MonoBehaviour:
   maxWaitTime: 3
   maxWanderDistance: 25
   walkableAreaCost: 3
+  roadAreaCost: 8
   isCrossing: 0
   mainBone: {fileID: 1680914648}
 --- !u!195 &88625019
@@ -422482,6 +422483,7 @@ MonoBehaviour:
   steering: 110
   eye: {x: -0.38, y: 1.22, z: 0.16}
   ExternalInput: 0
+  boxedInSeconds: 2.5
 --- !u!114 &658887765
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -448916,6 +448918,7 @@ MonoBehaviour:
   maxWaitTime: 3
   maxWanderDistance: 25
   walkableAreaCost: 3
+  roadAreaCost: 8
   isCrossing: 0
   mainBone: {fileID: 1173921605}
 --- !u!195 &700039033
@@ -583059,6 +583062,7 @@ MonoBehaviour:
   maxWaitTime: 3
   maxWanderDistance: 25
   walkableAreaCost: 3
+  roadAreaCost: 8
   isCrossing: 0
   mainBone: {fileID: 69789790}
 --- !u!195 &897446737
@@ -780309,6 +780313,7 @@ MonoBehaviour:
   maxWaitTime: 3
   maxWanderDistance: 25
   walkableAreaCost: 3
+  roadAreaCost: 8
   isCrossing: 0
   mainBone: {fileID: 1226545589}
 --- !u!195 &1214825244
@@ -1238043,6 +1238048,7 @@ MonoBehaviour:
   maxWaitTime: 3
   maxWanderDistance: 25
   walkableAreaCost: 3
+  roadAreaCost: 8
   isCrossing: 0
   mainBone: {fileID: 610278551}
 --- !u!195 &1920770348
