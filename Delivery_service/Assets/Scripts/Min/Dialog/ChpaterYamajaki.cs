@@ -1012,6 +1012,8 @@ public class ChpaterYamajaki : MonoBehaviour
             case WeaponKind.Bat: return new Vector3(0f, .1f, 0f);
             case WeaponKind.Tuna: return new Vector3(0f, .08f, 0f);
             case WeaponKind.Pistol: return new Vector3(0f, .17f, .04f);
+            // 게틀링건(YunGatlingModel)은 몸통 윗부분 손잡이를 쥔다. 모델은 +Z가 총열, 바닥이 y=0이다.
+            case WeaponKind.Gatling: return new Vector3(0f, .30f, -.18f);
             default: return Vector3.zero;
         }
     }
@@ -1024,9 +1026,13 @@ public class ChpaterYamajaki : MonoBehaviour
             case WeaponKind.Bat:
             case WeaponKind.Tuna: return Quaternion.Euler(165f, 0f, 0f);
             case WeaponKind.Pistol: return Quaternion.Euler(70f, 0f, 0f);
+            case WeaponKind.Gatling: return Quaternion.Euler(15f, 0f, 0f); // 손 아래로 늘어뜨린 채 총열을 앞으로
             default: return Quaternion.identity;
         }
     }
+
+    // 보관 자리에서 무기별로 띄우는 높이. 권총은 기존 자리 그대로 두고, 게틀링건은 쥐는 점(바닥에서 약 0.3m 위)만큼 올려 바닥을 뚫지 않게 한다.
+    static float ShelfLift(WeaponKind kind) => kind == WeaponKind.Gatling ? .31f : 0f;
 
     // 보관 자리에 눕혀 둔 회전
     static Quaternion ShelfRest(WeaponKind kind)
@@ -1036,6 +1042,7 @@ public class ChpaterYamajaki : MonoBehaviour
             case WeaponKind.Bat:
             case WeaponKind.Tuna: return Quaternion.Euler(0f, 0f, 90f);
             case WeaponKind.Pistol: return Quaternion.Euler(0f, 90f, 90f);
+            case WeaponKind.Gatling: return Quaternion.Euler(0f, 90f, 0f); // 바닥면을 아래로 세워 둔다
             default: return Quaternion.identity;
         }
     }
@@ -1061,7 +1068,7 @@ public class ChpaterYamajaki : MonoBehaviour
         if (!cutsceneWeapon || !cutscenePlayer) return;
         var hand = cutscenePlayer.isHuman ? cutscenePlayer.GetBoneTransform(HumanBodyBones.RightHand) : null;
 
-        Vector3 shelfPos = weaponSlot ? weaponSlot.position : cutsceneWeapon.position;
+        Vector3 shelfPos = weaponSlot ? weaponSlot.position + weaponSlot.up * ShelfLift(shownWeapon) : cutsceneWeapon.position;
         Quaternion shelfRot = (weaponSlot ? weaponSlot.rotation : Quaternion.identity) * ShelfRest(shownWeapon);
 
         // 팔을 보관 자리 쪽으로 뻗는다 (간단한 2본 IK).

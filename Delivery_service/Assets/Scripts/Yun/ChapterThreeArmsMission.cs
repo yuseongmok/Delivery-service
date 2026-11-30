@@ -139,7 +139,7 @@ namespace DeliveryService.Yun
         {
             ClearPuzzle();
             restartingChapter = false;
-            unlocked = false; progress = Stage.Meet; credit = 0; granted = false;
+            unlocked = false; progress = Stage.Meet; credit = 0; granted = false; purchasedWeapon = null;
             SceneManager.sceneLoaded -= SceneLoaded;
             SceneManager.sceneLoaded += SceneLoaded;
         }
@@ -148,18 +148,18 @@ namespace DeliveryService.Yun
             if (restartingChapter && scene.name == "NewHarborCity")
             {
                 ClearPuzzle();
-                unlocked = false; progress = Stage.Meet; credit = 0; granted = false;
+                unlocked = false; progress = Stage.Meet; credit = 0; granted = false; purchasedWeapon = null;
                 restartingChapter = false;
             }
             if (scene.name != "Lobby" && scene.name != "BankPrologue") return;
             ClearPuzzle();
-            unlocked = false; progress = Stage.Meet; credit = 0; granted = false;
+            unlocked = false; progress = Stage.Meet; credit = 0; granted = false; purchasedWeapon = null;
         }
         public static void PrepareChapterRestart()
         {
             ClearPuzzle();
             restartingChapter = true;
-            unlocked = false; progress = Stage.Meet; credit = 0; granted = false;
+            unlocked = false; progress = Stage.Meet; credit = 0; granted = false; purchasedWeapon = null;
         }
         static void ClearPuzzle() { searchedMask = fragmentMask = clearedBlockers = 0; carriedIndex = -1; assembled = false; }
         void ObserveIntroduction()
@@ -191,10 +191,10 @@ namespace DeliveryService.Yun
         {
             player = FindFirstObjectByType<PlayerCombat>();
             // The story reward survives the existing single-scene tunnel travel in this session.
-            if (granted && player)
+            if ((granted || progress == Stage.GatlingComplete) && player)
             {
                 var weapon = player.GetComponent<PlayerWeapon>();
-                if (weapon && !weapon.HasWeapon) weapon.Equip(WeaponKind.Pistol);
+                if (weapon && !weapon.HasWeapon) weapon.Equip(progress == Stage.GatlingComplete ? WeaponKind.Gatling : WeaponKind.Pistol);
             }
             if (handoffOnly) { ObserveIntroduction(); return; }
             RefreshAvailability();
@@ -525,6 +525,10 @@ namespace DeliveryService.Yun
                 yield return null;
             }
             RestoreCarried(); progress = Stage.GatlingComplete; handingOver = false;
+            // 권총 구매와 같은 방식으로 보상 무기를 손에 쥐여 준다. 다음 챕터 컷신은 들고 있던 무기를 보여 준다.
+            var gatlingWeapon = player ? player.GetComponent<PlayerWeapon>() : null;
+            if (gatlingWeapon && WeaponCatalog.Model(WeaponKind.Gatling)) gatlingWeapon.Equip(WeaponKind.Gatling);
+            purchasedWeapon = WeaponKind.Gatling;
             Talk(new[] { "무기상: 맞아. 잘못 배달됐던 물건이야.", "무기상: 일한 값이랑 게틀링건 값은 이걸로 정산하자.", "플레이어: 됐어. 가게 장부에 쓸 일도 아니고." },
                 () => { Close(); StorySceneFade.FadeOutAndLoad("YamajakiChapter"); });
         }
@@ -586,7 +590,7 @@ namespace DeliveryService.Yun
             var weapon = player ? player.GetComponent<PlayerWeapon>() : null;
             if (!weapon || !WeaponCatalog.Model(WeaponKind.Pistol)) { purchaseSummary.text = "권총 지급 연결을 확인해야 합니다. 정산 대금은 보존됩니다."; return; }
             // Escrow: the earned fee pays for exactly one weapon, without touching daily sales.
-            weapon.Equip(WeaponKind.Pistol);
+            weapon.Equip(WeaponKind.Pistol); purchasedWeapon = WeaponKind.Pistol;
             credit -= pistolPrice; granted = true; progress = Stage.Complete;
             Talk(settlement, () => { Close(); StorySceneFade.FadeOutAndLoad("YamajakiChapter"); });
         }

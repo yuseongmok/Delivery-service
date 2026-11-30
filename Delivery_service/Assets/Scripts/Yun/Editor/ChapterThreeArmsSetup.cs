@@ -828,7 +828,8 @@ namespace DeliveryService.Yun.Editor
                 AssetDatabase.ImportAsset(iconPath);
                 var importer = (TextureImporter)AssetImporter.GetAtPath(iconPath); importer.textureType = TextureImporterType.Sprite; importer.SaveAndReimport();
                 foreach (Transform t in root.GetComponentsInChildren<Transform>()) t.gameObject.layer = 0;
-                string prefabPath = Art + "/YunGatlingModel.prefab";
+                // 다른 씬(YamajakiChapter 컷신, 플레이어 무기)에서도 불러오도록 Resources 폴더에 둔다.
+                string prefabPath = "Assets/Scripts/Yun/Resources/YunGatlingModel.prefab";
                 PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
                 UnityEngine.Object.DestroyImmediate(root);
                 var parent = m.transform.parent;

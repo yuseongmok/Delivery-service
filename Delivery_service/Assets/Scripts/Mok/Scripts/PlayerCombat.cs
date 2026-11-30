@@ -29,7 +29,9 @@ namespace DeliveryService.Mok
         public Camera View => RiddenBike && RiddenBike.bikeCamera ? RiddenBike.bikeCamera.GetComponentInChildren<Camera>() : view;
         void Awake() { gameObject.AddComponent<PlayerDazeFeedback>(); Health = maximumHealth; view = GetComponent<PlayerInteraction>().InteractionCamera; if (avatar != null && view != null) view.nearClipPlane = Mathf.Min(view.nearClipPlane, .05f); move = GetComponent<PlayerMove>(); controller = GetComponent<CharacterController>(); }
         void Start() { phone = FindFirstObjectByType<PhoneController>(); bikes = FindObjectsByType<MotorcycleController>(FindObjectsSortMode.None); font = MokUIFont.Font; if (kickVisual != null) kickVisual.gameObject.SetActive(false); }
-        void Update() { if (CanAct && Input.GetMouseButtonDown(0) && (GetComponent<PlayerWeapon>() == null || !GetComponent<PlayerWeapon>().HasInHand)) TryKick(); }
+        // 손이 묶인 장면 등에서 이동·웅크리기는 두고 맨손 공격만 막는다.
+        public bool AttacksLocked { get; set; }
+        void Update() { if (CanAct && !AttacksLocked && Input.GetMouseButtonDown(0) && (GetComponent<PlayerWeapon>() == null || !GetComponent<PlayerWeapon>().HasInHand)) TryKick(); }
 
         public CitizenCombat FocusCitizen(float distance = 2.5f)
         {

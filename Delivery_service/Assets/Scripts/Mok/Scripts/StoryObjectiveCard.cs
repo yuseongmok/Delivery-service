@@ -101,6 +101,29 @@ namespace DeliveryService.Mok
         }
     }
 
+    // MissionManager의 목표 문구 원본. 문구 자체는 MissionManager가 매 프레임 쓰고, 완료 문구는 잠깐만 보여 준다.
+    public sealed class MissionObjectiveSource : MonoBehaviour
+    {
+        private MissionManager mission; private float completedAt=-1;
+        public static void Ensure(MissionManager mission)
+        {
+            if(!mission||mission.objective||!mission.marker||!mission.marker.canvas)return;
+            var root=mission.marker.canvas.rootCanvas.transform;
+            var obj=new GameObject("Mission objective (story card)",typeof(RectTransform));obj.transform.SetParent(root,false);
+            var rect=(RectTransform)obj.transform;rect.anchorMin=rect.anchorMax=rect.pivot=new Vector2(0,1);rect.anchoredPosition=new Vector2(32,-32);rect.sizeDelta=new Vector2(650,126);
+            var text=obj.AddComponent<Text>();text.font=MokUIFont.Font;text.fontSize=27;text.raycastTarget=false;text.enabled=false;
+            mission.objective=text;obj.AddComponent<MissionObjectiveSource>().mission=mission;
+        }
+        private void LateUpdate()
+        {
+            if(!mission)return;
+            if(mission.State!=MissionManager.MissionState.Completed){completedAt=-1;return;}
+            if(completedAt<0)completedAt=Time.time;
+            // 완료 문구가 화면에 계속 남지 않도록 4초 뒤 비운다(MissionManager는 상태가 바뀔 때 다시 쓴다).
+            if(Time.time-completedAt>4f&&mission.objective)mission.objective.text="";
+        }
+    }
+
     public sealed class StoryHudInstaller : MonoBehaviour
     {
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -129,6 +152,9 @@ namespace DeliveryService.Mok
             foreach(var x in FindObjectsByType<MechanicMission>(FindObjectsInactive.Include,FindObjectsSortMode.None)){StoryObjectiveCard.Bind(x.objective,"빚진 정비사");StoryInteractionCue.Bind(x.marker,x.objective);}
             foreach(var x in FindObjectsByType<VenueFinale>(FindObjectsInactive.Include,FindObjectsSortMode.None)){StoryObjectiveCard.Bind(x.objective,"마지막 배달");StoryInteractionCue.Bind(x.marker,x.objective);}
             foreach(var x in FindObjectsByType<PrisonSharedPresentation>(FindObjectsInactive.Include,FindObjectsSortMode.None)){StoryObjectiveCard.Bind(x.objective,"감옥에서 탈출");StoryInteractionCue.Bind(x.marker,x.objective);}
+            // NewHarborCity 배달 미션(MissionManager)은 목표 문구 Text가 씬에 연결돼 있지 않아 아무것도 보이지 않았다.
+            // 표시 위치 표시(marker)와 같은 Canvas에 목표 문구를 만들어 연결하고, JJinCity와 같은 카드로 보여 준다.
+            foreach(var x in FindObjectsByType<MissionManager>(FindObjectsInactive.Include,FindObjectsSortMode.None)){MissionObjectiveSource.Ensure(x);StoryObjectiveCard.Bind(x.objective,"항구 도시 배달");StoryInteractionCue.Bind(x.marker,x.objective);}
         }
     }
 }

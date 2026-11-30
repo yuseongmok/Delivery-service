@@ -24,7 +24,7 @@ public sealed class KickImpactFeedback : MonoBehaviour {
  public static void PlaySilent(PlayerCombat player){var effect=player.GetComponent<KickImpactFeedback>()??player.gameObject.AddComponent<KickImpactFeedback>();if(!effect.silentClip){const int rate=22050;var data=new float[(int)(rate*.18f)];var random=new System.Random(71);float noise=0;for(int i=0;i<data.Length;i++){float t=i/(float)rate;noise=Mathf.Lerp(noise,(float)(random.NextDouble()*2-1),.08f);data[i]=(Mathf.Sin(t*2*Mathf.PI*75)*.65f+noise*.35f)*Mathf.Exp(-t*32)*Mathf.Min(1,t/.004f);}effect.silentClip=AudioClip.Create("조용한 후방 제압",data.Length,1,rate,false);effect.silentClip.SetData(data,0);}effect.view=player.View;effect.began=Time.time;effect.HitCount++;effect.source.PlayOneShot(effect.silentClip,.4f);}
  public static void Play(PlayerCombat player){Play(player,WeaponKind.None);}
  public static void Play(PlayerCombat player,WeaponKind weapon){
-  if(weapon==WeaponKind.Pistol)return;
+  if(WeaponCatalog.IsFirearm(weapon))return;
   var effect=player.GetComponent<KickImpactFeedback>()??player.gameObject.AddComponent<KickImpactFeedback>();effect.view=player.View;effect.began=Time.time;effect.HitCount++;effect.LastWeapon=weapon;
   effect.source.PlayOneShot(weapon==WeaponKind.None?effect.clip:effect.WeaponClip(weapon));
  }

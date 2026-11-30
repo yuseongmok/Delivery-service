@@ -10,7 +10,7 @@ public sealed class PlayerWeapon : MonoBehaviour {
  public PlayerCombat Combat {get;private set;}
  PlayerTacticalStance stance;
  int attackVersion;bool heavySwing=true,reverseSwing;
- Vector3 pistolSight,pistolMuzzle; float shotAt=-100;
+ Vector3 pistolSight,pistolMuzzle,gatlingMuzzle; float shotAt=-100;
  Transform held; float nextAttack,animationEnd,animationStart; Quaternion restRotation; Vector3 restPosition;
  void Awake(){Combat=GetComponent<PlayerCombat>();}
  void Start(){stance=GetComponent<PlayerTacticalStance>();}
@@ -22,18 +22,29 @@ public sealed class PlayerWeapon : MonoBehaviour {
  public bool BuyAmmo(){if(Equipped!=WeaponKind.Pistol||Ammo>989||MoneyManager.Instance==null||!MoneyManager.Instance.SpendMoney(3000))return false;Ammo+=10;return true;}
  public void Equip(WeaponKind kind){attackVersion++;animationEnd=0;if(Thrown!=null)Destroy(Thrown.gameObject);Thrown=null;if(held!=null)Destroy(held.gameObject);Equipped=kind;Ammo=0;nextAttack=Time.time+.25f;
   shotAt=-100;if(kind==WeaponKind.None)return;var prefab=WeaponCatalog.Model(kind);if(prefab==null)return;
-  held=Instantiate(prefab,Combat.View.transform).transform;held.gameObject.name="Held "+kind;restPosition=kind==WeaponKind.Pistol?new Vector3(.23f,-.33f,.45f):new Vector3(.32f,-.35f,.65f);restRotation=kind==WeaponKind.Pistol?Quaternion.Euler(0,-4,0):Quaternion.Euler(15,0,-18);held.localPosition=restPosition;held.localRotation=restRotation;
+  held=Instantiate(prefab,Combat.View.transform).transform;held.gameObject.name="Held "+kind;restPosition=kind==WeaponKind.Pistol?new Vector3(.23f,-.33f,.45f):kind==WeaponKind.Gatling?new Vector3(.30f,-.46f,.30f):new Vector3(.32f,-.35f,.65f);restRotation=kind==WeaponKind.Pistol?Quaternion.Euler(0,-4,0):kind==WeaponKind.Gatling?Quaternion.Euler(-2,-6,0):Quaternion.Euler(15,0,-18);held.localPosition=restPosition;held.localRotation=restRotation;
   if(kind==WeaponKind.Pistol){
    // 슬라이드의 실제 상단과 총구를 카메라 기준으로 맞춘다. 프리팹 원점은 손잡이 아래에 있다.
    var slide=held.GetComponentsInChildren<Renderer>().FirstOrDefault(r=>r.name=="Slide");
    if(slide){var b=slide.localBounds;var center=held.InverseTransformPoint(slide.transform.TransformPoint(b.center));var max=held.InverseTransformPoint(slide.transform.TransformPoint(b.max));var min=held.InverseTransformPoint(slide.transform.TransformPoint(b.min));pistolSight=new Vector3(center.x,Mathf.Max(max.y,min.y),Mathf.Min(max.z,min.z));pistolMuzzle=new Vector3(center.x,center.y,Mathf.Max(max.z,min.z));}
    else{pistolSight=new Vector3(0,.33f,0);pistolMuzzle=new Vector3(0,.30f,.25f);}
   }
+  if(kind==WeaponKind.Gatling){
+   // YunGatlingModel은 +Z 쪽이 총열 끝이다. 전체 외형의 앞쪽 끝을 총구로 쓴다.
+   bool first=true;var b=new Bounds();foreach(var r in held.GetComponentsInChildren<Renderer>()){var lb=r.localBounds;for(int n=0;n<8;n++){var v=lb.center+Vector3.Scale(lb.extents,new Vector3((n&1)==0?-1:1,(n&2)==0?-1:1,(n&4)==0?-1:1));var p=held.InverseTransformPoint(r.transform.TransformPoint(v));if(first){b=new Bounds(p,Vector3.zero);first=false;}else b.Encapsulate(p);}}
+   gatlingMuzzle=first?new Vector3(0,.21f,.52f):new Vector3(b.center.x,Mathf.Lerp(b.min.y,b.max.y,.42f),b.max.z);
+  }
   foreach(var c in held.GetComponentsInChildren<Collider>())Destroy(c);foreach(var t in held.GetComponentsInChildren<Transform>())t.gameObject.layer=2;}
  void Update(){UpdateHeldPose();
-  if(!Combat.CanAct||!HasInHand)return;if(Input.GetMouseButtonDown(0))Attack(false);else if(Equipped!=WeaponKind.Pistol&&Input.GetMouseButtonDown(1))Attack(true);}
+  if(!Combat.CanAct||!HasInHand)return;if(Equipped==WeaponKind.Gatling){if(Input.GetMouseButton(0))Attack(false);return;}
+  if(Input.GetMouseButtonDown(0))Attack(false);else if(Equipped!=WeaponKind.Pistol&&Input.GetMouseButtonDown(1))Attack(true);}
  // 긴 무기의 끝이 카메라 뒤로 돌아가지 않도록 전방에서 준비·타격·회수를 나눈다.
  public void UpdateHeldPose(){if(!held)return;held.gameObject.SetActive(HasInHand&&Combat.CanAct);float p=animationEnd>Time.time?Mathf.Clamp01((Time.time-animationStart)/(animationEnd-animationStart)):1;
+ if(Equipped==WeaponKind.Gatling){float aim=stance?stance.AimAmount:0;float age=Time.time-shotAt;bool firing=age<.14f;
+  // 허리 높이로 받쳐 들고, 조준하면 화면 가운데 쪽으로 조금 올린다. 연사 중에는 잘게 떨린다.
+  var jitter=firing?new Vector3(Mathf.Sin(Time.time*93)*.006f,Mathf.Sin(Time.time*71)*.006f,-.018f):Vector3.zero;
+  held.localPosition=Vector3.Lerp(restPosition,new Vector3(.16f,-.40f,.30f),aim)+jitter;
+  held.localRotation=Quaternion.Slerp(restRotation,Quaternion.Euler(0,-2,0),aim)*Quaternion.Euler(firing?-1.2f:0,0,0);if(!firing)ApplyWalkSway(1);return;}
  if(Equipped==WeaponKind.Pistol){float aim=stance?stance.AimAmount:0;float age=Time.time-shotAt;
   float kick=age<.22f?Mathf.Sin(Mathf.Clamp01(age/.22f)*Mathf.PI)*Mathf.Exp(-age*5):0;
   var aligned=new Vector3(0,-.008f,.38f)-pistolSight;
@@ -48,7 +59,8 @@ public sealed class PlayerWeapon : MonoBehaviour {
  phase=Mathf.Clamp01(phase);if(phase<.25f){float t=Mathf.SmoothStep(0,1,phase/.25f);position=Vector3.Lerp(rest,wind,t);rotation=Quaternion.Slerp(r0,r1,t);}else if(phase<.52f){float t=Mathf.SmoothStep(0,1,(phase-.25f)/.27f);position=Vector3.Lerp(wind,hit,t);rotation=Quaternion.Slerp(r1,r2,t);}else if(phase<.68f){float t=Mathf.SmoothStep(0,1,(phase-.52f)/.16f);position=Vector3.Lerp(hit,follow,t);rotation=Quaternion.Slerp(r2,r3,t);}else{float t=Mathf.SmoothStep(0,1,(phase-.68f)/.32f);position=Vector3.Lerp(follow,rest,t);rotation=Quaternion.Slerp(r3,r0,t);}
  }
  public bool Attack(bool throwing){if(!Combat.CanAct||!HasInHand||Combat.IsKicking||Time.time<nextAttack)return false;int i=(int)Equipped;
-  if(Equipped==WeaponKind.Pistol){if(throwing||Ammo<=0){DeliveryRequestNotice.Show("탄약은 무기점에서 구매하세요.");return false;}Ammo--;nextAttack=Time.time+.35f;GunshotSound.Play(gameObject,false);Shoot();shotAt=Time.time;return true;}
+  if(Equipped==WeaponKind.Gatling){if(throwing)return false;nextAttack=Time.time+WeaponCatalog.Cooldown[i];GunshotSound.Play(gameObject,false);Shoot(gatlingMuzzle,WeaponCatalog.Damage[i],.022f);shotAt=Time.time;return true;}
+  if(Equipped==WeaponKind.Pistol){if(throwing||Ammo<=0){DeliveryRequestNotice.Show("탄약은 무기점에서 구매하세요.");return false;}Ammo--;nextAttack=Time.time+.35f;GunshotSound.Play(gameObject,false);Shoot(pistolMuzzle,55,0);shotAt=Time.time;return true;}
   heavySwing=WeaponCatalog.UsesHeavySecondary(Equipped)&&throwing;if(Equipped==WeaponKind.Bat&&!heavySwing)reverseSwing=!reverseSwing;
   float cooldown=Equipped==WeaponKind.Bat?(heavySwing?1.05f:.72f):WeaponCatalog.Cooldown[i];
   nextAttack=Time.time+cooldown;animationStart=Time.time;animationEnd=Time.time+(Equipped==WeaponKind.Bat?(heavySwing?.8f:.62f):cooldown*.65f);
@@ -67,11 +79,11 @@ public sealed class PlayerWeapon : MonoBehaviour {
   return count;}
  public bool Hit(Collider collider,Vector3 direction,int damage){var police=collider.GetComponentInParent<PoliceCombat>();if(police!=null)return police.ReceiveHit(Combat,direction,damage);var citizen=collider.GetComponentInParent<CitizenCombat>();var robber=collider.GetComponentInParent<RobberAI>();
   if(citizen!=null){if(robber!=null)robber.DropLoot();return citizen.ReceiveKick(Combat,direction,damage);}return robber!=null&&robber.ReceiveKick(direction);}
- void Shoot(){var cam=Combat.View;var direction=FirearmBallistics.Direction(cam,stance?stance.AimAmount:0);var end=cam.transform.position+direction*45;var start=held.TransformPoint(pistolMuzzle);
+ void Shoot(Vector3 muzzle,int damage,float spread){var cam=Combat.View;var direction=FirearmBallistics.Direction(cam,stance?stance.AimAmount:0);if(spread>0)direction=(direction+Random.insideUnitSphere*spread).normalized;var end=cam.transform.position+direction*45;var start=held.TransformPoint(muzzle);
   bool found=FirearmBallistics.Cast(cam.transform.position,direction,45,transform,out var hit);if(found)end=hit.point;
   if(FirearmBallistics.Cast(start,(end-start).normalized,Vector3.Distance(start,end),transform,out var wall)){hit=wall;end=wall.point;found=true;}
-  if(found){int damage=FirearmBallistics.Headshot(hit)?110:55;var citizen=hit.collider.GetComponentInParent<CitizenCombat>();if(citizen){var robber=citizen.GetComponent<RobberAI>();if(robber)robber.DropLoot();citizen.ReceiveBullet(Combat,direction,damage);}else Hit(hit.collider,direction,damage);BulletImpactFeedback.Play(hit);}
-  PrologueTracer.Spawn(start,end,new Color(1,.8f,.3f));GunShotFeedback.Fire(held,pistolMuzzle,cam);
+  if(found){if(FirearmBallistics.Headshot(hit))damage*=2;var citizen=hit.collider.GetComponentInParent<CitizenCombat>();if(citizen){var robber=citizen.GetComponent<RobberAI>();if(robber)robber.DropLoot();citizen.ReceiveBullet(Combat,direction,damage);}else Hit(hit.collider,direction,damage);BulletImpactFeedback.Play(hit);}
+  PrologueTracer.Spawn(start,end,new Color(1,.8f,.3f));GunShotFeedback.Fire(held,muzzle,cam);
  }
 
  void Throw(){var cam=Combat.View;var pos=cam.transform.position;
@@ -93,6 +105,6 @@ public sealed class PlayerWeapon : MonoBehaviour {
   if(held!=null)held.gameObject.SetActive(false);
  }
  public bool Recover(ThrownBrick brick){if(brick==null||brick!=Thrown||brick.kind!=Equipped)return false;Thrown=null;Destroy(brick.gameObject);return true;}
- void OnGUI(){if(!HasWeapon||!Combat.CanAct)return;var s=new GUIStyle(GUI.skin.label){font=MokUIFont.Font,fontSize=18,alignment=TextAnchor.MiddleRight};GUI.Label(new Rect(Screen.width-320,Screen.height-85,290,35),WeaponCatalog.Names[(int)Equipped]+(Thrown!=null?" · 회수 필요":Equipped==WeaponKind.Pistol?$"  {Ammo}발":""),s);}
+ void OnGUI(){if(!HasWeapon||!Combat.CanAct)return;var s=new GUIStyle(GUI.skin.label){font=MokUIFont.Font,fontSize=18,alignment=TextAnchor.MiddleRight};GUI.Label(new Rect(Screen.width-320,Screen.height-85,290,35),WeaponCatalog.Names[(int)Equipped]+(Thrown!=null?" · 회수 필요":Equipped==WeaponKind.Pistol?$"  {Ammo}발":Equipped==WeaponKind.Gatling?"  좌클릭 유지 연사":""),s);}
 }
 }
