@@ -750,6 +750,8 @@ namespace DeliveryService.Yun.Editor
         }
         static Sprite Icon(int kind)
         {
+            if (kind == 1 && AssetDatabase.LoadAssetAtPath<Sprite>(Art + "/Gatling-model.png"))
+                return AssetDatabase.LoadAssetAtPath<Sprite>(Art + "/Gatling-model.png");
             string path = Art + "/" + new[] { "Pistol", "Gatling", "SMG" }[kind] + "-placeholder.png";
             var tex = new Texture2D(256, 128, TextureFormat.RGBA32, false); var pixels = new Color[256 * 128];
             void Fill(int x, int y, int w, int h) { for (int py = y; py < y + h; py++) for (int px = x; px < x + w; px++) pixels[py * 256 + px] = new Color(.74f, .86f, .88f); }
@@ -759,6 +761,91 @@ namespace DeliveryService.Yun.Editor
             tex.SetPixels(pixels); tex.Apply(); File.WriteAllBytes(path, tex.EncodeToPNG()); UnityEngine.Object.DestroyImmediate(tex); AssetDatabase.ImportAsset(path);
             var importer = (TextureImporter)AssetImporter.GetAtPath(path); importer.textureType = TextureImporterType.Sprite; importer.spriteImportMode = SpriteImportMode.Single; importer.alphaIsTransparency = true; importer.SaveAndReimport();
             return AssetDatabase.LoadAssetAtPath<Sprite>(path);
+        }
+        public static void RemoveGatlingDisplayBatch()
+        {
+            try
+            {
+                const string scenePath = "Assets/Scenes/JJinCity.unity";
+                Directory.CreateDirectory(BackupRoot);
+                File.Copy(scenePath, Path.Combine(BackupRoot, "JJinCity-before-remove-gatling-display-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".unity"));
+                var scene = EditorSceneManager.OpenScene(scenePath);
+                var displays = scene.GetRootGameObjects().SelectMany(g => g.GetComponentsInChildren<Transform>(true))
+                    .Where(t => t.name == "Yun Gatling Display").ToArray();
+                foreach (var display in displays) UnityEngine.Object.DestroyImmediate(display.gameObject);
+                EditorSceneManager.MarkSceneDirty(scene); EditorSceneManager.SaveScene(scene);
+                Debug.Log("YUN_GATLING_DISPLAY_REMOVED: " + displays.Length);
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex) { Debug.LogException(ex); EditorApplication.Exit(1); }
+        }
+        public static void ApplyGatlingModelBatch()
+        {
+            try
+            {
+                const string scenePath = "Assets/Scenes/JJinCity.unity";
+                Directory.CreateDirectory(BackupRoot);
+                File.Copy(scenePath, Path.Combine(BackupRoot, "JJinCity-before-gatling-model-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".unity"));
+                var scene = EditorSceneManager.OpenScene(scenePath);
+                var m = UnityEngine.Object.FindObjectsByType<ChapterThreeArmsMission>(FindObjectsInactive.Include, FindObjectsSortMode.None).Single(v => !v.handoffOnly);
+                var source = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Blasters_RG/Unity FBX/SM_Minigun_A_SW.fbx");
+                if (!source) throw new InvalidOperationException("Minigun model missing");
+                var root = new GameObject("Yun Gatling Model");
+                var model = (GameObject)PrefabUtility.InstantiatePrefab(source, root.transform);
+                model.transform.localRotation = Quaternion.identity;
+                var material = AssetDatabase.LoadAssetAtPath<Material>(Art + "/GatlingModel.mat");
+                if (!material)
+                {
+                    material = new Material(Shader.Find("Universal Render Pipeline/Unlit"));
+                    material.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Blasters_RG/Textures/T_Atlas_1.png"));
+                    AssetDatabase.CreateAsset(material, Art + "/GatlingModel.mat");
+                }
+                var renderers = model.GetComponentsInChildren<Renderer>();
+                if (renderers.Length == 0) throw new InvalidOperationException("Model has no renderer");
+                Bounds BoundsOf() { var b = renderers[0].bounds; foreach (var r in renderers) b.Encapsulate(r.bounds); return b; }
+                foreach (var r in renderers) r.sharedMaterials = r.sharedMaterials.Select(_ => material).ToArray();
+                var bounds = BoundsOf();
+                model.transform.localScale *= 1.05f / Mathf.Max(bounds.size.x, bounds.size.y, bounds.size.z);
+                bounds = BoundsOf(); model.transform.position -= new Vector3(bounds.center.x, bounds.min.y, bounds.center.z);
+                bounds = BoundsOf();
+                // Render the actual imported model for the saved selection card.
+                foreach (Transform t in root.GetComponentsInChildren<Transform>()) t.gameObject.layer = 30;
+                var cameraObject = new GameObject("Temporary model preview", typeof(Camera));
+                var camera = cameraObject.GetComponent<Camera>();
+                camera.cullingMask = 1 << 30; camera.clearFlags = CameraClearFlags.SolidColor;
+                camera.backgroundColor = new Color(.1f, .17f, .23f); camera.orthographic = true;
+                camera.orthographicSize = .72f; camera.nearClipPlane = .01f; camera.farClipPlane = 10;
+                camera.transform.position = bounds.center + new Vector3(1.4f, .85f, 1.6f);
+                camera.transform.LookAt(bounds.center);
+                var rt = new RenderTexture(768, 512, 24); camera.targetTexture = rt; camera.Render();
+                var previous = RenderTexture.active; RenderTexture.active = rt;
+                var texture = new Texture2D(768, 512, TextureFormat.RGB24, false);
+                texture.ReadPixels(new Rect(0, 0, 768, 512), 0, 0); texture.Apply();
+                string iconPath = Art + "/Gatling-model.png";
+                File.WriteAllBytes(iconPath, texture.EncodeToPNG());
+                RenderTexture.active = previous; camera.targetTexture = null;
+                UnityEngine.Object.DestroyImmediate(texture); UnityEngine.Object.DestroyImmediate(rt); UnityEngine.Object.DestroyImmediate(cameraObject);
+                AssetDatabase.ImportAsset(iconPath);
+                var importer = (TextureImporter)AssetImporter.GetAtPath(iconPath); importer.textureType = TextureImporterType.Sprite; importer.SaveAndReimport();
+                foreach (Transform t in root.GetComponentsInChildren<Transform>()) t.gameObject.layer = 0;
+                string prefabPath = Art + "/YunGatlingModel.prefab";
+                PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+                UnityEngine.Object.DestroyImmediate(root);
+                var parent = m.transform.parent;
+                var old = parent.Find("Yun Gatling Display"); if (old) UnityEngine.Object.DestroyImmediate(old.gameObject);
+                var display = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath), parent);
+                display.name = "Yun Gatling Display";
+                var counter = parent.Find("Countertop");
+                display.transform.localPosition = new Vector3(-.65f, counter.localPosition.y + counter.localScale.y * .5f + .02f, -.35f);
+                display.transform.localRotation = Quaternion.Euler(0, 90, 0);
+                var image = m.gatlingButton.transform.parent.Find("Placeholder image").GetComponent<Image>();
+                image.sprite = AssetDatabase.LoadAssetAtPath<Sprite>(iconPath); image.color = Color.white; image.preserveAspect = true;
+                EditorUtility.SetDirty(image); AssetDatabase.SaveAssets();
+                EditorSceneManager.MarkSceneDirty(scene); EditorSceneManager.SaveScene(scene);
+                Debug.Log("YUN_GATLING_MODEL_PASS: saved display, prefab and selection sprite; bounds=" + bounds.size);
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex) { Debug.LogException(ex); EditorApplication.Exit(1); }
         }
     }
 }
