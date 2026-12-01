@@ -75,6 +75,7 @@ namespace DeliveryService.Yun.Editor
                 Stand(m.weaponPoint); yield return .2f; m.InteractCurrent(); yield return .8f;
                 Require(m.State == ChapterThreeSiege.Phase.Call && m.dialogueRoot.activeSelf && !move.isControllable, "Phone dialogue has saved letterbox and locked controls");
                 ScreenCapture.CaptureScreenshot("Logs/siege-call-" + kind + ".png");
+                yield return .2f;
                 ((StoryCutscene.LineSkip)typeof(ChapterThreeSiege).GetField("skip", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(m)).Skipping = true;
                 yield return .7f;
                 Require(m.State == ChapterThreeSiege.Phase.Defending && m.openingEnemies.All(e => e.IsAggressive), "Skipping call starts two attackers");
@@ -163,6 +164,13 @@ namespace DeliveryService.Yun.Editor
         }
         static void Decorate(ChapterThreeSiege m)
         {
+            if (!m.conversationCamera)
+            {
+                var camera = new GameObject("Siege conversation camera", typeof(Camera)).GetComponent<Camera>();
+                camera.transform.SetParent(m.transform); camera.depth = 120; camera.fieldOfView = 52;
+                camera.nearClipPlane = .05f; camera.cullingMask = ~(1 << 2); camera.enabled = false;
+                m.conversationCamera = camera;
+            }
             var actor = m.previous.chapter.mingiActor;
             if (!actor || !actor.animator || !actor.animator.isHuman) throw new Exception("Mingi humanoid missing");
             if (!m.phoneContact)

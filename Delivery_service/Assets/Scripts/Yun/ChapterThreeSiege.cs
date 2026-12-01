@@ -22,6 +22,7 @@ namespace DeliveryService.Yun
         public GameObject pistolDisplay, gatlingDisplay;
         public GameObject mingiPhone, mingiPistol;
         public Transform phoneContact;
+        public Camera conversationCamera;
         public CitizenCombat[] openingEnemies;
         public GameObject dialogueRoot;
         public Text subtitle, objective, prompt;
@@ -119,6 +120,8 @@ namespace DeliveryService.Yun
             visual.SetActive(false); visual.transform.position = start;
             var weapon = player.GetComponent<PlayerWeapon>(); weapon.Equip(selected); weapon.GrantMissionAmmo(90);
             var mingi = previous.chapter.mingiActor;
+            if (mingiPistol) mingiPistol.SetActive(false);
+            if (mingiPhone) mingiPhone.transform.localRotation = Quaternion.Euler(90, 0, 0);
             if (mingiPhone) mingiPhone.SetActive(true);
             if (mingi) { mingi.rightContact = phoneContact; mingi.leftContact = null; mingi.reach = 1; }
             State = Phase.Call; yield return Dialogue(callLines);
@@ -131,9 +134,33 @@ namespace DeliveryService.Yun
         }
         IEnumerator Dialogue(string[] lines)
         {
-            Lock(); skip.Skipping = false; dialogueRoot.SetActive(true); StoryCutscene.Enter(this);
-            foreach (var line in lines) { if (skip.Skipping) break; subtitle.text = line; yield return StoryCutscene.WaitLine(lineSeconds, skip); }
-            subtitle.text = ""; dialogueRoot.SetActive(false); StoryCutscene.Exit(this); yield return Release();
+            Lock(); skip.Skipping = false; dialogueRoot.SetActive(true); objective.gameObject.SetActive(false); prompt.text = "";
+            if (conversationCamera && previous.chapter.mingiActor)
+            {
+                var actor = previous.chapter.mingiActor.transform;
+                conversationCamera.transform.position = actor.position + actor.forward * 2.3f + actor.right * .6f + Vector3.up * 1.55f;
+                conversationCamera.transform.LookAt(actor.position + Vector3.up * 1.4f);
+                conversationCamera.enabled = true;
+            }
+            foreach (var line in lines)
+            {
+                if (skip.Skipping) break;
+                subtitle.text = line;
+                // Saved UI owns the bars/hint here; invoking the global overlay as well
+                // would draw a second hint over it. Preserve the same input semantics.
+                for (float t = 0; t < lineSeconds; t += Time.deltaTime)
+                {
+                    if (skip.Skipping) break;
+                    if (Time.timeScale > 0 && t > .15f && Keyboard.current != null)
+                    {
+                        if (Keyboard.current.spaceKey.wasPressedThisFrame) { skip.Skipping = true; break; }
+                        if (Keyboard.current.fKey.wasPressedThisFrame) break;
+                    }
+                    yield return null;
+                }
+            }
+            if (conversationCamera) conversationCamera.enabled = false;
+            subtitle.text = ""; dialogueRoot.SetActive(false); objective.gameObject.SetActive(true); yield return Release();
         }
         void SetObjective(string text) { objective.gameObject.SetActive(true); objective.text = text; }
         void Lock()
@@ -160,6 +187,7 @@ namespace DeliveryService.Yun
         void OnDisable()
         {
             StopAllCoroutines(); StoryCutscene.Exit(this); Unlock();
+            if (conversationCamera) conversationCamera.enabled = false;
             if (dialogueRoot) dialogueRoot.SetActive(false);
             if (prompt) prompt.text = "";
             foreach (var enemy in openingEnemies ?? new CitizenCombat[0]) if (enemy && enemy.isActiveAndEnabled) enemy.EndFight();
