@@ -10,6 +10,7 @@ using UnityEngine.UI;
 namespace DeliveryService.Yun
 {
     // First finale beat only: captivity handoff, shutters, stored weapon, call, opening defense.
+    [DefaultExecutionOrder(20000)]
     public sealed class ChapterThreeSiege : MonoBehaviour
     {
         public enum Phase { Idle, Intro, Shutter, Weapon, Call, Defending, OpeningSecured }
@@ -18,6 +19,13 @@ namespace DeliveryService.Yun
         public PlayerCombat player;
         public Transform shutterSwitch, weaponPoint;
         public Transform[] shutterPanels;
+        [Header("Saved front entrance rolling shutter")]
+        public Transform entranceShutter, entranceBottom;
+        public Transform[] entranceSlats;
+        public BoxCollider entranceBlocker;
+        public UnityEngine.AI.NavMeshObstacle entranceObstacle;
+        public float entranceHeight = 3f, entranceWidth = 2.8f, shutterCloseSeconds = 2.5f;
+        float[] slatClosedY;
         public float shutterRise = 2.8f, interactionReach = 2.5f, lineSeconds = 4f;
         public GameObject pistolDisplay, gatlingDisplay;
         public GameObject mingiPhone, mingiPistol;
@@ -26,6 +34,11 @@ namespace DeliveryService.Yun
         public CitizenCombat[] openingEnemies;
         public GameObject dialogueRoot;
         public Text subtitle, objective, prompt;
+        public GameObject objectiveCard;
+        public Text objectiveTitle, objectiveBody, dialogueHint;
+        CanvasGroup fallbackCard;
+        float fallbackAlpha;
+        bool hintCaptured, originalHintEnabled;
         public UnityEvent onDefenseStarted, onOpeningSecured;
         [TextArea] public string[] openingLines = {
             "플레이어: 앞도 뒤도 막혔어.. 지금 나가면 바로 보여.",
@@ -45,6 +58,27 @@ namespace DeliveryService.Yun
         Vector3[] closedPositions;
         WeaponKind selected;
         readonly StoryCutscene.LineSkip skip = new StoryCutscene.LineSkip();
+        void Awake()
+        {
+            if (entranceSlats != null) slatClosedY = entranceSlats.Select(t => t.localPosition.y).ToArray();
+            SetEntranceClosed(0);
+        }
+        void SetEntranceClosed(float amount)
+        {
+            if (!entranceShutter || slatClosedY == null) return;
+            float height = entranceHeight * Mathf.Clamp01(amount);
+            for (int i = 0; i < entranceSlats.Length; i++)
+            {
+                var p = entranceSlats[i].localPosition;
+                p.y = Mathf.Min(0, slatClosedY[i] + entranceHeight - height);
+                entranceSlats[i].localPosition = p;
+            }
+            if (entranceBottom) entranceBottom.localPosition = new Vector3(0, -height, 0);
+            var center = new Vector3(0, -height * .5f, 0);
+            var size = new Vector3(entranceWidth, Mathf.Max(.01f, height), .16f);
+            if (entranceBlocker) { entranceBlocker.center = center; entranceBlocker.size = size; entranceBlocker.enabled = height > .05f; }
+            if (entranceObstacle) { entranceObstacle.center = center; entranceObstacle.size = size; entranceObstacle.enabled = amount >= .99f; }
+        }
         public void BeginSiege()
         {
             if (State != Phase.Idle || busy) return;
@@ -60,8 +94,9 @@ namespace DeliveryService.Yun
             yield return null;
             selected = ChapterThreeArmsMission.PurchasedWeapon ?? previous.chapter.fallbackWeapon;
             if (selected != WeaponKind.Gatling) selected = WeaponKind.Pistol;
-            closedPositions = shutterPanels.Select(t => t.localPosition).ToArray();
-            foreach (var panel in shutterPanels) panel.localPosition += Vector3.up * shutterRise;
+            if (closedPositions == null) closedPositions = shutterPanels.Select(t => t.localPosition).ToArray();
+            for (int i = 0; i < shutterPanels.Length; i++) shutterPanels[i].localPosition = closedPositions[i] + Vector3.up * shutterRise;
+            SetEntranceClosed(0);
             pistolDisplay.SetActive(selected == WeaponKind.Pistol); gatlingDisplay.SetActive(selected == WeaponKind.Gatling);
             foreach (Transform t in previous.chapter.transform)
                 if (t.name.StartsWith("컷신 무기 · ")) t.gameObject.SetActive(false);
@@ -104,9 +139,14 @@ namespace DeliveryService.Yun
         IEnumerator CloseShutters()
         {
             busy = true; Lock();
-            for (float t = 0; t < 1; t += Time.deltaTime)
-            { for (int i = 0; i < shutterPanels.Length; i++) shutterPanels[i].localPosition = closedPositions[i] + Vector3.up * shutterRise * (1 - Mathf.SmoothStep(0, 1, t)); yield return null; }
+            for (float t = 0; t < Mathf.Max(.1f, shutterCloseSeconds); t += Time.deltaTime)
+            {
+                float amount = Mathf.SmoothStep(0, 1, t / Mathf.Max(.1f, shutterCloseSeconds));
+                for (int i = 0; i < shutterPanels.Length; i++) shutterPanels[i].localPosition = closedPositions[i] + Vector3.up * shutterRise * (1 - amount);
+                SetEntranceClosed(amount); yield return null;
+            }
             for (int i = 0; i < shutterPanels.Length; i++) shutterPanels[i].localPosition = closedPositions[i];
+            SetEntranceClosed(1);
             State = Phase.Weapon; SetObjective("매장 방어 · 보관함에서 " + WeaponCatalog.Names[(int)selected] + " 꺼내기");
             yield return Release(); busy = false;
         }
@@ -163,6 +203,46 @@ namespace DeliveryService.Yun
             subtitle.text = ""; dialogueRoot.SetActive(false); objective.gameObject.SetActive(true); yield return Release();
         }
         void SetObjective(string text) { objective.gameObject.SetActive(true); objective.text = text; }
+        void LateUpdate()
+        {
+            // The shared white overlay already owns the hint during captivity.
+            // Chapter-local hints must not be drawn over it.
+            var legacyHint = previous ? previous.chapter.skipHint : null;
+            if (legacyHint)
+            {
+                if (!hintCaptured) { originalHintEnabled = legacyHint.enabled; hintCaptured = true; }
+                legacyHint.enabled = originalHintEnabled && !StoryCutscene.Active;
+                legacyHint.color = Color.white;
+            }
+            if (dialogueHint) { dialogueHint.enabled = !StoryCutscene.Active; dialogueHint.color = Color.white; }
+            if (objectiveCard)
+            {
+                objective.enabled = false;
+                bool show = State != Phase.Idle && !busy && !dialogueRoot.activeSelf;
+                objectiveCard.SetActive(show);
+                if (show)
+                {
+                    var plain = System.Text.RegularExpressions.Regex.Replace(objective.text, "<[^>]+>", "");
+                    StoryObjectiveCard.Split(plain, "매장 방어", out var title, out var body);
+                    objectiveTitle.text = title; objectiveBody.text = body;
+                }
+            }
+            if (State == Phase.Idle) return;
+            foreach (var bar in previous.chapter.letterbox)
+                if (bar) bar.gameObject.SetActive(false);
+            if (!fallbackCard)
+            {
+                var hud = FindFirstObjectByType<CompactHUD>();
+                var order = hud ? hud.transform.Find("Order") : null;
+                if (order)
+                {
+                    fallbackCard = order.GetComponent<CanvasGroup>();
+                    if (!fallbackCard) fallbackCard = order.gameObject.AddComponent<CanvasGroup>();
+                    fallbackAlpha = fallbackCard.alpha;
+                }
+            }
+            if (fallbackCard) fallbackCard.alpha = 0;
+        }
         void Lock()
         {
             if (locked) return; locked = true; move = player.GetComponent<PlayerMove>(); control = move.isControllable; move.isControllable = false;
@@ -190,6 +270,9 @@ namespace DeliveryService.Yun
             if (conversationCamera) conversationCamera.enabled = false;
             if (dialogueRoot) dialogueRoot.SetActive(false);
             if (prompt) prompt.text = "";
+            if (objectiveCard) objectiveCard.SetActive(false);
+            if (fallbackCard) fallbackCard.alpha = fallbackAlpha;
+            if (hintCaptured && previous && previous.chapter.skipHint) previous.chapter.skipHint.enabled = originalHintEnabled;
             foreach (var enemy in openingEnemies ?? new CitizenCombat[0]) if (enemy && enemy.isActiveAndEnabled) enemy.EndFight();
         }
     }

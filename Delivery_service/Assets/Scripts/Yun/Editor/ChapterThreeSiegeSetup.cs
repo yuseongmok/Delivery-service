@@ -46,6 +46,10 @@ namespace DeliveryService.Yun.Editor
         {
             var m = UnityEngine.Object.FindFirstObjectByType<ChapterThreeSiege>();
             m.previous.enabled = false; m.previous.chapter.enabled = false;
+            m.previous.StopAllCoroutines(); m.previous.chapter.StopAllCoroutines();
+            StoryCutscene.Exit(m.previous); StoryCutscene.Exit(m.previous.chapter);
+            m.previous.chapter.dialogueText.gameObject.SetActive(false);
+            m.previous.chapter.skipHint.gameObject.SetActive(false);
             typeof(YamajakiCaptivityMission).GetField("<State>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(m.previous, YamajakiCaptivityMission.Phase.Complete);
             m.previous.chapter.blackout.color = Color.clear;
             m.previous.chapter.cinemaCamera.SetActive(false); m.player.gameObject.SetActive(true); m.player.View.gameObject.SetActive(true); m.player.View.enabled = true;
@@ -67,13 +71,27 @@ namespace DeliveryService.Yun.Editor
                 m.lineSeconds = .2f; Stand(m.shutterSwitch);
                 m.previous.onSiege.Invoke(); m.previous.onSiege.Invoke(); yield return 1.2f;
                 Require(m.State == ChapterThreeSiege.Phase.Shutter, kind + " event starts once and hands control back");
+                yield return .2f;
+                if(m.entranceShutter) Require(!m.entranceBlocker.enabled && !m.entranceObstacle.enabled, "Entrance is open before switch");
+                Require(m.objectiveCard.activeSelf && !m.objective.enabled && m.objectiveTitle.text == "매장 방어", "Saved objective card replaces loose text: active=" + m.objectiveCard.activeSelf + ", source=" + m.objective.enabled + ", title=" + m.objectiveTitle.text);
+                ScreenCapture.CaptureScreenshot("Logs/siege-objective-" + kind + ".png"); yield return .2f;
                 Stand(m.shutterSwitch); yield return .2f; m.InteractCurrent(); yield return .3f;
                 Time.timeScale = 0; var pos = m.shutterPanels[0].position; yield return .4f;
                 Require(Vector3.Distance(pos, m.shutterPanels[0].position) < .001f, "Shutter pauses");
-                Time.timeScale = 1; yield return 1.2f;
+                Time.timeScale = 1; yield return 4f;
                 Require(m.State == ChapterThreeSiege.Phase.Weapon, "Shutter interaction unlocks stored weapon; state=" + m.State + ", canAct=" + m.player.CanAct + ", prompt=" + m.prompt.text);
+                if(m.entranceShutter)
+                {
+                    Physics.SyncTransforms(); var p=m.entranceShutter.position+Vector3.down*1.5f;
+                    Require(m.entranceBlocker.enabled && m.entranceObstacle.enabled && Physics.Linecast(p+Vector3.forward*2,p-Vector3.forward*2,out var doorHit) && doorHit.collider==m.entranceBlocker,"Closed entrance blocks passage and navigation");
+                    var camera=m.player.View; var cameraPos=camera.transform.position; var cameraRot=camera.transform.rotation;
+                    camera.transform.position=p+new Vector3(.4f,.1f,4); camera.transform.LookAt(p);
+                    ScreenCapture.CaptureScreenshot("Logs/siege-entrance-closed-"+kind+".png"); yield return .3f;
+                    camera.transform.SetPositionAndRotation(cameraPos,cameraRot);
+                }
                 Stand(m.weaponPoint); yield return .2f; m.InteractCurrent(); yield return .8f;
                 Require(m.State == ChapterThreeSiege.Phase.Call && m.dialogueRoot.activeSelf && !move.isControllable, "Phone dialogue has saved letterbox and locked controls");
+                Require(m.dialogueHint.enabled && m.dialogueHint.color == Color.white && !m.objectiveCard.activeSelf, "White hint only during local dialogue");
                 ScreenCapture.CaptureScreenshot("Logs/siege-call-" + kind + ".png");
                 yield return .2f;
                 ((StoryCutscene.LineSkip)typeof(ChapterThreeSiege).GetField("skip", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(m)).Skipping = true;
@@ -85,6 +103,61 @@ namespace DeliveryService.Yun.Editor
             DeveloperCheats.SetInvincible(false);
         }
         const string Folder = "Assets/Scripts/Yun/ChapterThreeArmsArt";
+        public static void InstallEntranceBatch()
+        {
+            try
+            {
+                const string path = "Assets/Scenes/YamajakiChapter.unity";
+                Directory.CreateDirectory("Logs/SiegeBackups");
+                File.Copy(path, "Logs/SiegeBackups/Yamajaki-entrance-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".unity");
+                var scene = EditorSceneManager.OpenScene(path);
+                var m = UnityEngine.Object.FindFirstObjectByType<ChapterThreeSiege>();
+                if (m.entranceShutter) throw new Exception("Entrance already exists; preserve saved edits.");
+                var pillars = scene.GetRootGameObjects().SelectMany(g => g.GetComponentsInChildren<Transform>(true))
+                    .Where(t => t.name == "전면 기둥" && Mathf.Abs(t.position.x) < 2).OrderBy(t => t.position.x).ToArray();
+                if (pillars.Length != 2) throw new Exception("Expected two shop entrance pillars");
+                var left = pillars[0].GetComponent<Renderer>().bounds;
+                var right = pillars[1].GetComponent<Renderer>().bounds;
+                float width = right.min.x - left.max.x + .08f;
+                float top = Mathf.Min(left.max.y, right.max.y) - .06f;
+                var root = new GameObject("Yun 정문 롤링 셔터").transform; root.SetParent(m.transform);
+                root.position = new Vector3((left.max.x + right.min.x) * .5f, top, left.center.z + .23f);
+                var steel = m.shutterPanels.First(t => t.GetComponent<Renderer>()).GetComponent<Renderer>().sharedMaterial;
+                var dark = pillars[0].GetComponent<Renderer>().sharedMaterial;
+                GameObject Box(string name, Vector3 pos, Vector3 size, Material mat, bool collider)
+                {
+                    var go = GameObject.CreatePrimitive(PrimitiveType.Cube); go.name = name; go.transform.SetParent(root, false);
+                    go.transform.localPosition = pos; go.transform.localScale = size; go.GetComponent<Renderer>().sharedMaterial = mat;
+                    if (!collider) UnityEngine.Object.DestroyImmediate(go.GetComponent<Collider>());
+                    return go;
+                }
+                float height = top - .045f;
+                Box("셔터 수납함", new Vector3(0,.10f,0), new Vector3(width+.3f,.36f,.48f), dark, true);
+                foreach (float side in new[] {-1f,1f})
+                    Box("셔터 가이드 레일", new Vector3(side*(width*.5f+.035f),-height*.5f,0),new Vector3(.10f,height,.23f),dark,true);
+                int count = Mathf.CeilToInt(height/.15f); float step = height/count;
+                m.entranceSlats = new Transform[count];
+                for (int i=0;i<count;i++)
+                {
+                    var slat = Box("금속 슬랫 " + (i+1),new Vector3(0,-step*(i+.5f),0),new Vector3(width,step+.008f,.09f),steel,false).transform;
+                    var rib = GameObject.CreatePrimitive(PrimitiveType.Cube); rib.name="접합 리브"; rib.transform.SetParent(slat,false);
+                    rib.transform.localPosition = new Vector3(0,-.43f,.55f); rib.transform.localScale=new Vector3(1,.11f,.4f);
+                    rib.GetComponent<Renderer>().sharedMaterial=dark; UnityEngine.Object.DestroyImmediate(rib.GetComponent<Collider>());
+                    m.entranceSlats[i]=slat;
+                }
+                m.entranceBottom = Box("하단 잠금 바",new Vector3(0,-height,0),new Vector3(width+.04f,.09f,.18f),dark,false).transform;
+                m.entranceShutter=root; m.entranceHeight=height; m.entranceWidth=width; m.shutterCloseSeconds=2.5f;
+                m.entranceBlocker=root.gameObject.AddComponent<BoxCollider>(); m.entranceBlocker.center=new Vector3(0,-height*.5f,0); m.entranceBlocker.size=new Vector3(width,height,.16f);
+                m.entranceObstacle=root.gameObject.AddComponent<NavMeshObstacle>(); m.entranceObstacle.shape=NavMeshObstacleShape.Box;
+                m.entranceObstacle.center=m.entranceBlocker.center; m.entranceObstacle.size=m.entranceBlocker.size; m.entranceObstacle.carving=true;
+                Physics.SyncTransforms();
+                Require(Physics.Linecast(root.position+new Vector3(0,-1.5f,2),root.position+new Vector3(0,-1.5f,-2),out var hit)&&hit.collider==m.entranceBlocker,"Saved entrance closes doorway");
+                EditorUtility.SetDirty(m); EditorSceneManager.MarkSceneDirty(scene); EditorSceneManager.SaveScene(scene);
+                File.WriteAllText("Logs/siege-entrance.txt", "Saved " + root.position + "; width=" + width + "; height=" + height + "; slats=" + count);
+                EditorApplication.Exit(0);
+            }
+            catch(Exception ex) { Debug.LogException(ex); EditorApplication.Exit(1); }
+        }
         public static void InstallBatch()
         {
             try { Install(); EditorApplication.Exit(0); }
@@ -164,6 +237,43 @@ namespace DeliveryService.Yun.Editor
         }
         static void Decorate(ChapterThreeSiege m)
         {
+            var hint = m.dialogueRoot.transform.Find("Next and skip").GetComponent<Text>();
+            m.dialogueRoot.GetComponentInParent<Canvas>().sortingOrder = 32001;
+            var speakerColors = hint.GetComponent<StorySpeakerColors>();
+            if (speakerColors) UnityEngine.Object.DestroyImmediate(speakerColors);
+            hint.text = StoryCutscene.Hint; hint.supportRichText = false;
+            hint.horizontalOverflow = HorizontalWrapMode.Overflow; hint.verticalOverflow = VerticalWrapMode.Overflow;
+            m.dialogueHint = hint; hint.color = Color.white;
+            if (!m.objectiveCard)
+            {
+                RectTransform Rect(string name, Transform parent, Vector2 position, Vector2 size)
+                {
+                    var r = new GameObject(name, typeof(RectTransform)).GetComponent<RectTransform>(); r.SetParent(parent, false);
+                    r.anchorMin = r.anchorMax = r.pivot = new Vector2(0, 1); r.anchoredPosition = position; r.sizeDelta = size; return r;
+                }
+                var card = Rect("Mission objective card", m.objective.transform.parent, new Vector2(28, -28), new Vector2(440, 136));
+                var shape = card.gameObject.AddComponent<HudShape>(); shape.Kind = -1; shape.color = new Color(.035f, .065f, .09f, .88f); shape.raycastTarget = false;
+                Text Label(string name, Vector2 position, Vector2 size, int fontSize, Color color)
+                {
+                    var text = Rect(name, card, position, size).gameObject.AddComponent<Text>();
+                    text.font = AssetDatabase.LoadAssetAtPath<Font>("Assets/Fonts/BMJUA_ttf.ttf"); text.fontSize = fontSize; text.color = color;
+                    text.alignment = TextAnchor.UpperLeft; text.horizontalOverflow = HorizontalWrapMode.Wrap; text.verticalOverflow = VerticalWrapMode.Overflow; text.raycastTarget = false; return text;
+                }
+                m.objectiveCard = card.gameObject;
+                m.objectiveTitle = Label("Mission", new Vector2(18, -12), new Vector2(404, 32), 25, new Color(.95f, .57f, .25f));
+                m.objectiveBody = Label("Goal", new Vector2(18, -50), new Vector2(404, 76), 23, new Color(.98f, .95f, .86f));
+                m.objective.enabled = false; card.gameObject.SetActive(false);
+            }
+            m.previous.knock = new[] {
+                new YamajakiCaptivityMission.Line("민기 [문 안쪽]: 뭐야, 뒷문? 누구세요?"),
+                new YamajakiCaptivityMission.Line("플레이어: 나야! 빨리 문 좀 열어줘! 야마자키파의 습격이야!"),
+                new YamajakiCaptivityMission.Line("민기: 뭐라고?!") };
+            m.previous.untie = new[] {
+                new YamajakiCaptivityMission.Line("플레이어: 차문석이 여기로 오고 있어."),
+                new YamajakiCaptivityMission.Line("민기: 그게 무슨 소리야! 차문석이 여기로 왜 와!"),
+                new YamajakiCaptivityMission.Line("플레이어: 자세한 건 나중에 설명할게, 일단 싸움에 대비해!"),
+                new YamajakiCaptivityMission.Line("민기: ㅁ...") };
+            EditorUtility.SetDirty(m.previous);
             if (!m.conversationCamera)
             {
                 var camera = new GameObject("Siege conversation camera", typeof(Camera)).GetComponent<Camera>();
