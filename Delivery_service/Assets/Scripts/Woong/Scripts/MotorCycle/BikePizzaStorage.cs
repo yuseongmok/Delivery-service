@@ -8,6 +8,8 @@ public class BikePizzaStorage : MonoBehaviour, IInteractable
     public GameObject pizzaBoxVisual;
     private List<PizzaData> storedPizzas = new List<PizzaData>();
     public int StoredCount => storedPizzas.Count;
+    // 켜면 넣을 때는 한꺼번에, 꺼낼 때는 한 판씩 꺼낸다(YamajakiChapter 여러 집 배달).
+    public bool takeOneAtATime;
     // 저장 피자를 외부에 노출하지 않고 가장 많은 추가 토핑 수만 반환한다.
     public int MaxExtraToppingCount {
         get { int count=0; foreach(var pizza in storedPizzas) count=Mathf.Max(count,RobberyManager.CountExtraToppings(pizza)); return count; }
@@ -54,11 +56,13 @@ public class BikePizzaStorage : MonoBehaviour, IInteractable
             if (current.Count != expected.Count || (!storing && inventory.HasItem())) return false;
             for (int i=0; i<current.Count; i++) if (!ReferenceEquals(current[i], expected[i])) return false;
             if (storing) storedPizzas.AddRange(inventory.ClearPackagedPizzas());
+            else if (takeOneAtATime) { inventory.AddPackagedDataStack(new List<PizzaData> { storedPizzas[0] }); storedPizzas.RemoveAt(0); }
             else { inventory.AddPackagedDataStack(new List<PizzaData>(storedPizzas)); storedPizzas.Clear(); }
             UpdateUI();
             return true;
         }
-        if (visual != null) visual.Animate(inventory, storing, expected.Count, Commit);
+        int moving = storing || !takeOneAtATime ? expected.Count : 1;
+        if (visual != null) visual.Animate(inventory, storing, moving, Commit);
         else Commit();
     }
 

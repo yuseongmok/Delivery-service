@@ -191,26 +191,7 @@ namespace DeliveryService.Mok
             m.chairSeat = Point(room, "의자 자리 • 정면 차문석", new Vector3(-3.5f, 0, -2.45f), 0);
             m.stealthStart = Point(room, "잠입 시작점 • 의자 옆", new Vector3(-3.0f, 0, -1.9f), 15);
 
-            // 엄폐물: 키 큰 선반·상자 더미는 서 있어도 가리고, 한 단짜리 낮은 상자 줄은 웅크려야(Ctrl) 가린다.
-            var cover = new GameObject("엄폐물 • 부하 시선 차단").transform; cover.SetParent(room, false);
-            string[] crates = { "SM_Gen_Prop_Crate_01", "SM_Gen_Prop_Crate_02", "SM_Gen_Prop_Crate_03" };
-            void ShelfRow(string name, float x, float z0, int count)
-            {
-                for (int i = 0; i < count; i++) Fit(cover, Generic + "Props/SM_Gen_Prop_Shelf_01.prefab", new Vector3(x, 0, z0 + i * 1.05f), new Vector3(.55f, 2.1f, 1.0f), name);
-                Box(cover, name + " 시선 차단", new Vector3(x, 1.1f, z0 + (count - 1) * .525f), new Vector3(.6f, 2.2f, count * 1.05f + .1f), wallMat).GetComponent<Renderer>().enabled = false;
-            }
-            void CrateWall(string name, float x0, float z, int columns, bool tall)
-            {
-                for (int i = 0; i < columns * (tall ? 2 : 1); i++)
-                    Prop(cover, Generic + "Props/" + crates[i % 3] + ".prefab", new Vector3(x0 + (i % columns) * .85f, i < columns ? 0 : .95f, z), i * 17, .9f, tall ? "적재 상자" : "낮은 상자");
-                Box(cover, name + " 시선 차단", new Vector3(x0 + (columns - 1) * .425f, tall ? 1f : .47f, z), new Vector3(columns * .85f + .1f, tall ? 2f : .95f, .9f), wallMat).GetComponent<Renderer>().enabled = false;
-            }
-            ShelfRow("창고 선반 1", -2f, -.2f, 4);
-            CrateWall("상자 더미 1", .6f, 6f, 3, true);
-            ShelfRow("창고 선반 2", -3.6f, 8.6f, 4);
-            CrateWall("낮은 상자 줄 1", -.4f, 10.5f, 4, false);
-            CrateWall("상자 더미 2", 1.2f, 14.2f, 3, true);
-            CrateWall("낮은 상자 줄 2", -3.4f, 15.6f, 3, false);
+            BuildCover(room);
             Prop(room, "Assets/Synty/PolygonCity/Prefabs/Props/SM_Prop_Pallet_01.prefab", new Vector3(-4.6f, 0, 3.4f), 10, 0, "팔레트");
             Prop(room, "Assets/Synty/PolygonCity/Prefabs/Props/SM_Prop_CardboardBox_02.prefab", new Vector3(-4.4f, .15f, 3.3f), 25, .5f, "상자");
             Prop(room, "Assets/Synty/PolygonCity/Prefabs/Props/SM_Prop_Pallet_01.prefab", new Vector3(4.6f, 0, 11f), 80, 0, "팔레트");
@@ -226,6 +207,47 @@ namespace DeliveryService.Mok
             Light(room, "창고 중간 조명", new Vector3(1.5f, 3.1f, 6f), new Color(.85f, .9f, 1f), 1.3f, 9);
             Light(room, "창고 안쪽 조명", new Vector3(-1f, 3.1f, 12.5f), new Color(.85f, .9f, 1f), 1.2f, 9);
             Light(room, "셔터 쪽 조명", new Vector3(2.5f, 3.1f, 17.5f), new Color(1f, .82f, .6f), 1.5f, 9);
+        }
+
+        // 엄폐물만 다시 짓는다(방의 다른 부분과 씬의 다른 편집은 건드리지 않는다).
+        [MenuItem("Tools/Mok/Yamajaki/Rebuild Captivity Cover Only")]
+        public static string RebuildCover()
+        {
+            var m = UnityEngine.Object.FindFirstObjectByType<YamajakiCaptivityMission>(FindObjectsInactive.Include);
+            if (!m || !m.roomRoot) return "no mission";
+            var old = m.roomRoot.transform.Find("엄폐물 • 부하 시선 차단");
+            if (old) Undo.DestroyObjectImmediate(old.gameObject);
+            BuildCover(m.roomRoot.transform);
+            EditorSceneManager.MarkSceneDirty(m.gameObject.scene);
+            return "cover rebuilt";
+        }
+
+        static void BuildCover(Transform room)
+        {
+            Materials();
+            // 엄폐물: 키 큰 선반·상자 더미는 서 있어도 가리고, 한 단짜리 낮은 상자 줄은 웅크려야(Ctrl) 가린다.
+            var cover = new GameObject("엄폐물 • 부하 시선 차단").transform; cover.SetParent(room, false);
+            string[] crates = { "SM_Gen_Prop_Crate_01", "SM_Gen_Prop_Crate_02", "SM_Gen_Prop_Crate_03" };
+            void ShelfRow(string name, float x, float z0, int count)
+            {
+                for (int i = 0; i < count; i++) Fit(cover, Generic + "Props/SM_Gen_Prop_Shelf_01.prefab", new Vector3(x, 0, z0 + i * 1.05f), new Vector3(.55f, 2.1f, 1.0f), name);
+                Box(cover, name + " 시선 차단", new Vector3(x, 1.1f, z0 + (count - 1) * .525f), new Vector3(.6f, 2.2f, count * 1.05f + .1f), wallMat).GetComponent<Renderer>().enabled = false;
+            }
+            void CrateWall(string name, float x0, float z, int columns, bool tall)
+            {
+                for (int i = 0; i < columns * (tall ? 2 : 1); i++)
+                    Prop(cover, Generic + "Props/" + crates[i % 3] + ".prefab", new Vector3(x0 + (i % columns) * .85f, i < columns ? 0 : .95f, z), i * 17, .9f, tall ? "적재 상자" : "낮은 상자");
+                Box(cover, name + " 시선 차단", new Vector3(x0 + (columns - 1) * .425f, tall ? 1f : .47f, z), new Vector3(columns * .85f + .1f, tall ? 2f : .95f, .9f), wallMat).GetComponent<Renderer>().enabled = false;
+            }
+            // 부하(문 옆, 남동쪽)가 방 대부분을 보도록 키 큰 엄폐물은 서쪽 벽과 작은 더미로 두고,
+            // 낮은 상자 줄은 부하 시야가 트인 통로에 둔다(서 있으면 보이고 웅크리면 가려진다).
+            ShelfRow("창고 선반 1", -4.6f, -.5f, 4);
+            CrateWall("낮은 상자 줄 1", .9f, 4.2f, 4, false);
+            CrateWall("상자 더미 1", -1.6f, 6.5f, 2, true);
+            ShelfRow("창고 선반 2", -4.6f, 9f, 4);
+            CrateWall("낮은 상자 줄 2", -2.6f, 11.5f, 4, false);
+            CrateWall("상자 더미 2", 2.4f, 13.6f, 2, true);
+            CrateWall("낮은 상자 줄 3", -2.2f, 16.4f, 4, false);
         }
 
         static void Light(Transform parent, string name, Vector3 local, Color color, float intensity, float range)

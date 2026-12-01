@@ -421,7 +421,8 @@ namespace DeliveryService.Mok
             Vector3 feet = player.transform.position;
             if (chairSeat && Flat(feet - chairSeat.position).magnitude < chairSafeRadius) return false;
             Vector3 eye = Head(guard).position;
-            Vector3 body = View ? View.transform.position - Vector3.up * .35f : feet + Vector3.up;
+            // 부하의 시선은 플레이어 머리(눈높이)를 본다. 낮은 상자 뒤에서는 웅크려야(Ctrl) 머리가 가려진다.
+            Vector3 body = View ? View.transform.position : feet + Vector3.up * 2f;
             Vector3 to = body - eye;
             if (to.magnitude > viewDistance) return false;
             if (Vector3.Angle(Flat(guard.transform.forward), Flat(to)) > viewHalfAngle) return false;

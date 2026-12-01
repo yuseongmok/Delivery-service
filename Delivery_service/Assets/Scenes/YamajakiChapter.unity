@@ -3000,6 +3000,56 @@ Transform:
   m_Children: []
   m_Father: {fileID: 597799175}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &25315007
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 25315009}
+  - component: {fileID: 25315008}
+  m_Layer: 0
+  m_Name: Water Rescue
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &25315008
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 25315007}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a551f085af534a94e83e86c567705f25, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::DeliveryService.Mok.WaterRescue
+  water: {fileID: 1624277403}
+  player: {fileID: 317343084}
+  bike: {fileID: 1688833740}
+  hospital: {fileID: 25315009}
+  towPoint: {fileID: 468102451}
+--- !u!4 &25315009
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 25315007}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: -0.03, y: 0, z: -2.55}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children:
+  - {fileID: 468102451}
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &25397109
 GameObject:
   m_ObjectHideFlags: 0
@@ -3714,7 +3764,6 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 28959977}
-  - component: {fileID: 28959979}
   - component: {fileID: 28959978}
   m_Layer: 0
   m_Name: Hide_Dumpster 04
@@ -3768,19 +3817,6 @@ NavMeshObstacle:
   m_CarveOnlyStationary: 1
   m_Center: {x: 0, y: 0.85, z: 0}
   m_TimeToStationary: 0.5
---- !u!114 &28959979
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 28959976}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 34143d570fc2d1c469d30b278ed797e6, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::DeliveryService.Mok.HidingDumpster
-  lid: {fileID: 2121017450}
 --- !u!1 &29197494
 GameObject:
   m_ObjectHideFlags: 0
@@ -31968,7 +32004,6 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 293085173}
-  - component: {fileID: 293085175}
   - component: {fileID: 293085174}
   m_Layer: 0
   m_Name: Hide_Dumpster 02
@@ -32022,19 +32057,6 @@ NavMeshObstacle:
   m_CarveOnlyStationary: 1
   m_Center: {x: 0, y: 0.85, z: 0}
   m_TimeToStationary: 0.5
---- !u!114 &293085175
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 293085172}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 34143d570fc2d1c469d30b278ed797e6, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::DeliveryService.Mok.HidingDumpster
-  lid: {fileID: 1440013898}
 --- !u!1 &293275433
 GameObject:
   m_ObjectHideFlags: 0
@@ -35036,18 +35058,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: cbf06f098db6f7e43af8d3e6cc3b4ff0, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::DeliveryService.Mok.PlayerWeapon
---- !u!114 &317343089
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 317343082}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: ea05ed9db1b8ab24ea0c19bb4c1d6fd4, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::DeliveryService.Mok.PlayerHiding
 --- !u!114 &317343090
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -36597,6 +36607,111 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 329044254}
   m_Mesh: {fileID: 4300000, guid: ad202308899f3494eb77470fedb895e9, type: 3}
+--- !u!1 &329270829
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 329270830}
+  - component: {fileID: 329270832}
+  - component: {fileID: 329270831}
+  m_Layer: 0
+  m_Name: Others
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &329270830
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 329270829}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 416189376}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &329270831
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 329270829}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d4c76493883751e4db87e3585fe44e3d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::DayNightCycle
+  currentDay: 1
+  isShopOpen: 0
+  storyDayNightEnabled: 0
+  cameraLookScript: {fileID: 0}
+  dailyIncome: 0
+  dailyExpense: 0
+  player: {fileID: 0}
+  spawnPoint: {fileID: 0}
+  pcUIPanel: {fileID: 0}
+  openShopButton: {fileID: 0}
+  closeShopButton: {fileID: 0}
+  summaryPanel: {fileID: 0}
+  summaryIncomeText: {fileID: 0}
+  summaryExpenseText: {fileID: 0}
+  dayText: {fileID: 0}
+  timeText: {fileID: 0}
+  fadeScreen: {fileID: 0}
+  fadeDuration: 1.5
+  motorcycle: {fileID: 0}
+  bikeSpawnPoint: {fileID: 0}
+  currentTime: 6
+  timeMultiplier: 108
+  sun: {fileID: 0}
+  moon: {fileID: 0}
+  sunIntensity:
+    serializedVersion: 2
+    m_Curve: []
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  moonIntensity:
+    serializedVersion: 2
+    m_Curve: []
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  skydomeRenderer: {fileID: 0}
+  daySkyColor: {r: 1, g: 1, b: 1, a: 1}
+  nightSkyColor: {r: 0.05, g: 0.05, b: 0.1, a: 1}
+--- !u!114 &329270832
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 329270829}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 79d896daf014c894489c47e045b0ba5a, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::OrderManager
+  orderUI: {fileID: 0}
+  currentOrderUI: {fileID: 0}
+  playerMove: {fileID: 0}
+  cameraMove: {fileID: 0}
+  orderGenerator: {fileID: 0}
+  dayNightCycle: {fileID: 0}
+  basePizzaPrice: 10000
+  toppingDataList: []
+  deliveryPoints: []
 --- !u!1 &329688028
 GameObject:
   m_ObjectHideFlags: 0
@@ -46080,10 +46195,9 @@ Transform:
   - {fileID: 359825783}
   - {fileID: 1554445189}
   - {fileID: 1948859556}
-  - {fileID: 1709527501}
   - {fileID: 121620719}
-  - {fileID: 638703317}
   - {fileID: 1410634773}
+  - {fileID: 329270830}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &419197295
@@ -51698,6 +51812,37 @@ Transform:
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 244799219}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &468102450
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 468102451}
+  m_Layer: 0
+  m_Name: Hospital Tow Parking
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &468102451
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 468102450}
+  serializedVersion: 2
+  m_LocalRotation: {x: -0, y: 0.0000018030405, z: -0, w: 1}
+  m_LocalPosition: {x: 40.8, y: 0.10000002, z: -6.1}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 25315009}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1001 &470621714
 PrefabInstance:
@@ -57813,7 +57958,6 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 524511563}
-  - component: {fileID: 524511565}
   - component: {fileID: 524511564}
   m_Layer: 0
   m_Name: Hide_Dumpster 01
@@ -57867,19 +58011,6 @@ NavMeshObstacle:
   m_CarveOnlyStationary: 1
   m_Center: {x: 0, y: 0.85, z: 0}
   m_TimeToStationary: 0.5
---- !u!114 &524511565
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 524511562}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 34143d570fc2d1c469d30b278ed797e6, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::DeliveryService.Mok.HidingDumpster
-  lid: {fileID: 852658225}
 --- !u!1 &525286003
 GameObject:
   m_ObjectHideFlags: 0
@@ -60636,9 +60767,6 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 8516736476279578188, guid: f6935f66a386ceb4ba2a2e035ee831c0, type: 3}
       insertIndex: -1
       addedObject: {fileID: 317343085}
-    - targetCorrespondingSourceObject: {fileID: 8516736476279578188, guid: f6935f66a386ceb4ba2a2e035ee831c0, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 317343089}
     - targetCorrespondingSourceObject: {fileID: 8516736476279578188, guid: f6935f66a386ceb4ba2a2e035ee831c0, type: 3}
       insertIndex: -1
       addedObject: {fileID: 317343088}
@@ -70273,61 +70401,6 @@ Transform:
   - {fileID: 2141306544}
   m_Father: {fileID: 594539561}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!1 &638703316
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 638703317}
-  - component: {fileID: 638703318}
-  m_Layer: 0
-  m_Name: PoliceManager
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!4 &638703317
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 638703316}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -85.998, y: 0, z: -80.85}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children:
-  - {fileID: 1669223552}
-  - {fileID: 1282424095}
-  - {fileID: 1300788468}
-  m_Father: {fileID: 416189376}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &638703318
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 638703316}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 58099623b3fa6e54bb75a2a3192f21be, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::PoliceManager
-  policePrefab: {fileID: 3258704222335638893, guid: 627a483d5922c6b48bcbe4497bf23eec, type: 3}
-  spawnPoints:
-  - {fileID: 1669223552}
-  - {fileID: 1282424095}
-  playerTransform: {fileID: 317343083}
-  defaultSpawnCount: 3
-  policeStationSpawn: {fileID: 1300788468}
-  fadeScreen: {fileID: 55177524}
 --- !u!1001 &639355402
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -99001,7 +99074,6 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 924061609}
-  - component: {fileID: 924061611}
   - component: {fileID: 924061610}
   m_Layer: 0
   m_Name: Hide_Dumpster 05
@@ -99055,19 +99127,6 @@ NavMeshObstacle:
   m_CarveOnlyStationary: 1
   m_Center: {x: 0, y: 0.85, z: 0}
   m_TimeToStationary: 0.5
---- !u!114 &924061611
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 924061608}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 34143d570fc2d1c469d30b278ed797e6, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::DeliveryService.Mok.HidingDumpster
-  lid: {fileID: 1092434461}
 --- !u!1 &925054764
 GameObject:
   m_ObjectHideFlags: 0
@@ -138359,37 +138418,6 @@ Transform:
   m_Children: []
   m_Father: {fileID: 892128116}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!1 &1282424094
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 1282424095}
-  m_Layer: 0
-  m_Name: PoliceSpawn (1)
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!4 &1282424095
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1282424094}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 5.29, y: 0, z: -14.55}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 638703317}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1001 &1283343630
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -140141,37 +140169,6 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1299846447}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
---- !u!1 &1300788467
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 1300788468}
-  m_Layer: 0
-  m_Name: PlayerSpawn
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!4 &1300788468
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1300788467}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0.32}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 638703317}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1303294278
 GameObject:
   m_ObjectHideFlags: 0
@@ -142206,7 +142203,6 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 1323971348}
-  - component: {fileID: 1323971350}
   - component: {fileID: 1323971349}
   m_Layer: 0
   m_Name: Hide_Dumpster 03
@@ -142260,19 +142256,6 @@ NavMeshObstacle:
   m_CarveOnlyStationary: 1
   m_Center: {x: 0, y: 0.85, z: 0}
   m_TimeToStationary: 0.5
---- !u!114 &1323971350
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1323971347}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 34143d570fc2d1c469d30b278ed797e6, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::DeliveryService.Mok.HidingDumpster
-  lid: {fileID: 643526367}
 --- !u!1 &1326484158
 GameObject:
   m_ObjectHideFlags: 0
@@ -152086,7 +152069,6 @@ MonoBehaviour:
   dinnerSlices: {fileID: 1758680818}
   heldBoxLocalPosition: {x: 0, y: -0.42, z: 0.62}
   heldBoxLocalEuler: {x: 8, y: 0, z: 0}
-  departLine: "\uD50C\uB808\uC774\uC5B4: \uB2E4\uB140\uC62C\uAC8C."
   finalDelivery:
     label: "\uACE8\uBAA9 \uBC30\uB2EC\uC9C0"
     point: {fileID: 23398964}
@@ -183777,37 +183759,6 @@ Transform:
   - {fileID: 2023184893}
   m_Father: {fileID: 355416803}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!1 &1669223551
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 1669223552}
-  m_Layer: 0
-  m_Name: PoliceSpawn
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!4 &1669223552
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1669223551}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 638703317}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1670179684
 GameObject:
   m_ObjectHideFlags: 0
@@ -188220,68 +188171,6 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1709051702}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
---- !u!1 &1709527500
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 1709527501}
-  - component: {fileID: 1709527502}
-  m_Layer: 0
-  m_Name: RobberyManager
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!4 &1709527501
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1709527500}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 416189376}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &1709527502
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1709527500}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: e15183a3ef508354e9d85a36d8a08f60, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::RobberyManager
-  dayNightCycle: {fileID: 0}
-  robberPrefab: {fileID: 2119448736634818676, guid: 92d9ed46210e5c74b8dcd7fcab1957bb, type: 3}
-  playerTarget: {fileID: 1521999428}
-  lowInterval: 40
-  mediumInterval: 30
-  highInterval: 20
-  lowChance: 45
-  mediumChance: 55
-  highChance: 65
-  encounterCooldown: 45
-  footIntervalMultiplier: 0.75
-  footChanceBonus: 15
-  districtInterval: 8
-  districtChance: 100
-  districtCooldown: 10
-  districtWaveMin: 2
-  districtWaveMax: 3
-  districtMaxActive: 3
 --- !u!1 &1709864982
 GameObject:
   m_ObjectHideFlags: 0
@@ -209956,7 +209845,6 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 1902341756}
-  - component: {fileID: 1902341758}
   - component: {fileID: 1902341757}
   m_Layer: 2
   m_Name: Hide_Dumpster 06
@@ -210010,19 +209898,6 @@ NavMeshObstacle:
   m_CarveOnlyStationary: 1
   m_Center: {x: 0, y: 0.85, z: 0}
   m_TimeToStationary: 0.5
---- !u!114 &1902341758
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1902341755}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 34143d570fc2d1c469d30b278ed797e6, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::DeliveryService.Mok.HidingDumpster
-  lid: {fileID: 945332624}
 --- !u!1 &1904263020
 GameObject:
   m_ObjectHideFlags: 0
@@ -210444,7 +210319,6 @@ GameObject:
   - component: {fileID: 1907388118}
   - component: {fileID: 1907388121}
   - component: {fileID: 1907388120}
-  - component: {fileID: 1907388119}
   m_Layer: 5
   m_Name: CurrentTopping
   m_TagString: Untagged
@@ -210471,19 +210345,6 @@ RectTransform:
   m_AnchoredPosition: {x: 0, y: -4}
   m_SizeDelta: {x: 160, y: 30}
   m_Pivot: {x: 0.5, y: 1}
---- !u!114 &1907388119
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1907388117}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: bb09b5b8c35093346b818ae3f289d3c2, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::DeliveryService.Mok.WantedHUD
-  label: {fileID: 1907388120}
 --- !u!114 &1907388120
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -236632,3 +236493,4 @@ SceneRoots:
   - {fileID: 147417814}
   - {fileID: 1749004429}
   - {fileID: 2054972092}
+  - {fileID: 25315009}

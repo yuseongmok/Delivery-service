@@ -45,7 +45,8 @@ public sealed class BikeCargoVisual : MonoBehaviour {
         handDisplay=preview!=null?preview.Display:null;
         Vector3 hand=handDisplay!=null?handDisplay.transform.position:inventory.HoldPoint.position;
         if(storing&&handDisplay!=null)handDisplay.SetActive(false);
-        if(!storing)contents.gameObject.SetActive(false);
+        // 꺼낼 때는 꺼내는 상자만 들어 올리고 남는 상자는 통 안에 그대로 보인다.
+        if(!storing){if(storage==null)storage=GetComponent<BikePizzaStorage>();foreach(Transform t in contents){t.gameObject.SetActive(false);Destroy(t.gameObject);}int left=(storage!=null?storage.StoredCount:0)-count;if(left>0)Stack(contents,left);}
         moving=Stack(transform,count);
         Vector3 inside=new Vector3(0,.04f,0),outside=transform.InverseTransformPoint(hand);
         // 테두리 위로 들어 올려 옆으로 옮긴 뒤 통 안으로 내린다.

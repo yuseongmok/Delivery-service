@@ -123,7 +123,6 @@ public class ChpaterYamajaki : MonoBehaviour
     public GameObject dinnerSlices;
     public Vector3 heldBoxLocalPosition = new Vector3(0f, -.36f, .62f);
     public Vector3 heldBoxLocalEuler = new Vector3(8f, 0f, 0f);
-    [TextArea(1, 2)] public string departLine = "플레이어: 다녀올게.";
 
     [Header("마지막 배달지 (골목)")]
     [Tooltip("point는 가짜 손님이 서 있는 자리")]
@@ -191,6 +190,8 @@ public class ChpaterYamajaki : MonoBehaviour
         navigation = FindFirstObjectByType<NavigationManager>(FindObjectsInactive.Include);
         if (player != null) phone = player.GetComponentInChildren<PhoneController>(true);
         if (!bikeStorage) bikeStorage = FindFirstObjectByType<BikePizzaStorage>(FindObjectsInactive.Include);
+        // 피자를 한꺼번에 싣고, 집마다 한 판씩 꺼내 배달한다.
+        foreach (var storage in FindObjectsByType<BikePizzaStorage>(FindObjectsInactive.Include, FindObjectsSortMode.None)) storage.takeOneAtATime = true;
         if (!inbox) inbox = FindFirstObjectByType<StoryPhoneInbox>(FindObjectsInactive.Include);
         if (inbox && player && !inbox.player) inbox.player = player.GetComponent<PlayerCombat>();
 
@@ -608,7 +609,8 @@ public class ChpaterYamajaki : MonoBehaviour
         if (stop == null || stop.point == null) yield break;
         stage = Stage.Deliver;
         int total = deliveries.Length;
-        yield return DeliveryLoop(stop, $"배달 {index + 1}/{total}", null);
+        // 첫 배달 때 남은 주문(일반 배달 + 마지막 주문) 수만큼 한꺼번에 내놓는다.
+        yield return DeliveryLoop(stop, $"배달 {index + 1}/{total}", MissionCount - index);
         DeliveryRequestNotice.Show(string.IsNullOrEmpty(stop.handoffLine)
             ? $"배달 완료 ({index + 1}/{total})"
             : $"배달 완료 ({index + 1}/{total})\n{stop.handoffLine}");
@@ -616,15 +618,16 @@ public class ChpaterYamajaki : MonoBehaviour
 
     // 미션 카드에는 해야 할 일(배달지로 배달하기)만 보여 주고, 마커·내비도 배달지 하나만 가리킨다.
     // 피자 들기·싣기·꺼내기·건네기는 JJinCity처럼 각 물체의 [F] 상호작용 안내로만 진행한다.
-    IEnumerator DeliveryLoop(DeliveryStop stop, string caption, Action onPickedUp)
+    IEnumerator DeliveryLoop(DeliveryStop stop, string caption, int pizzas)
     {
         var target = stop.target ? stop.target : stop.point.GetComponentInChildren<StoryDeliveryTarget>(true);
         var inventory = player ? player.GetComponent<ToppingInventory>() : null;
         if (!target || !inventory) yield break;
 
-        // 민기가 만든 피자가 카운터에 나와 있다.
+        // 민기가 만든 피자가 카운터에 나와 있다. 손이나 배달통에 남은 피자가 있으면 그걸로 배달한다.
         if (pizzaPickup && pizzaPickup.PackedCount == 0 && !inventory.HasPackagedPizzas() && (!bikeStorage || bikeStorage.StoredCount == 0))
-            pizzaPickup.AddPackagedPizzaData(new PizzaData(new System.Collections.Generic.List<string> { "도우", "소스", "치즈" }, true));
+            for (int i = 0; i < Mathf.Max(1, pizzas); i++)
+                pizzaPickup.AddPackagedPizzaData(new PizzaData(new System.Collections.Generic.List<string> { "도우", "소스", "치즈" }, true));
 
         SetStopActive(stop, true);
         target.ResetDelivery();
@@ -632,26 +635,11 @@ public class ChpaterYamajaki : MonoBehaviour
         Guide(stop);
         SetObjective($"{caption} · {stop.label}(으)로 배달하기");
 
-        bool pickedUp = false;
-        while (!target.Delivered)
-        {
-            if (!pickedUp && (inventory.HasPackagedPizzas() || bikeStorage && bikeStorage.StoredCount > 0))
-            {
-                pickedUp = true;
-                if (onPickedUp != null) { onPickedUp(); yield return WaitWhileSubtitle(); }
-            }
-            yield return null;
-        }
+        while (!target.Delivered) yield return null;
         target.Accepting = false;
         SetStopActive(stop, false);
         ClearGuide();
         SetObjective("");
-    }
-
-    IEnumerator WaitWhileSubtitle()
-    {
-        yield return null;
-        while (inSubtitle) yield return null;
     }
 
     // ───────── 3. 민기 문자 (JJinCity StoryPhoneInbox 그대로) ─────────
@@ -683,9 +671,8 @@ public class ChpaterYamajaki : MonoBehaviour
         if (fakeCustomer) fakeCustomer.gameObject.SetActive(true);
         if (attacker) attacker.gameObject.SetActive(false);
 
-        // 카운터의 피자를 처음 드는 순간 "다녀올게".
-        yield return DeliveryLoop(finalDelivery, "마지막 주문",
-            () => { if (!string.IsNullOrEmpty(departLine)) StartCoroutine(SubtitleOverGameplay(departLine)); });
+        // 마지막 피자는 처음에 함께 가져간 것이다. 남아 있지 않을 때(다시 시작 등)만 카운터에 한 판 나온다.
+        yield return DeliveryLoop(finalDelivery, "마지막 주문", 1);
 
         yield return Abduction();
     }
@@ -700,33 +687,6 @@ public class ChpaterYamajaki : MonoBehaviour
         counterBox.transform.SetParent(cam.transform, false);
         counterBox.transform.localPosition = heldBoxLocalPosition;
         counterBox.transform.localRotation = Quaternion.Euler(heldBoxLocalEuler);
-    }
-
-    // 조작 중 한 줄 자막: 레터박스와 안내 문구를 함께 보이고 3초 뒤 또는 F/Space로 넘어간다.
-    IEnumerator SubtitleOverGameplay(string line)
-    {
-        inSubtitle = true;
-        var move = player ? player.GetComponent<PlayerMove>() : null;
-        var look = player ? player.GetComponentInChildren<CameraMove>(true) : null;
-        bool lookWasOn = look && look.enabled;
-        if (move) move.isControllable = false;
-        if (look) look.enabled = false;
-        bool objectiveWasOn = objectiveText && objectiveText.gameObject.activeSelf;
-        if (objectiveText) objectiveText.gameObject.SetActive(false);
-
-        SetActive(cinematicRoot, true);
-        SetBlackout(0f);
-        SetCinematicFrameVisible(true);
-        if (dialogueText) dialogueText.text = line;
-        yield return WaitLine();
-
-        if (dialogueText) dialogueText.text = "";
-        SetCinematicFrameVisible(false);
-        SetActive(cinematicRoot, false);
-        if (objectiveText && objectiveWasOn) objectiveText.gameObject.SetActive(true);
-        if (move) move.isControllable = true;
-        if (look && lookWasOn) { look.SyncViewFromTransform(); look.enabled = true; }
-        inSubtitle = false;
     }
 
     // 대사 한 줄: lineSeconds가 지나면 자동으로 넘어가고, F로 바로 넘기거나 Space로 건너뛸 수 있다.
