@@ -35,6 +35,7 @@ namespace DeliveryService.Yun
         public CitizenCombat reinforcementPrefab;
         public Transform[] reinforcementPoints;
         public Transform switchStand, switchShot, shutterShot, arrivalShot;
+        public Transform[] switchWalkPath;
         public Transform[] arrivalVehicles, arrivalStarts;
         public float defenseSeconds = 90, reinforcementDelay = 3;
         public int maximumAttackers = 6;
@@ -45,6 +46,8 @@ namespace DeliveryService.Yun
         readonly List<CitizenCombat> replacements = new List<CitizenCombat>();
         float refillAt;
         int spawnIndex;
+        UnityEngine.AI.NavMeshAgent cinematicAgent;
+        bool cinematicAgentWasEnabled;
         [TextArea] public string[] reopenLines = { "플레이어: 셔터 닫고 버티면 안 돼?", "민기: 가만히 있으면 뚫고 들어와. 열고 입구에서 막아야 해.", "민기: 박진웅이 올 때까지만 버티자." };
         public GameObject dialogueRoot;
         public Text subtitle, objective, prompt;
@@ -165,6 +168,9 @@ namespace DeliveryService.Yun
         IEnumerator Begin()
         {
             busy = true;
+            foreach(var enemy in replacements) if(enemy) Destroy(enemy.gameObject);
+            replacements.Clear(); attackers.Clear();
+            foreach(var vehicle in arrivalVehicles ?? new Transform[0]) if(vehicle) vehicle.gameObject.SetActive(false);
             // The previous sequence invokes its event before its final fade/unlock.
             // Wait for that handoff so it cannot overwrite this sequence's input lock.
             while (previous.State != YamajakiCaptivityMission.Phase.Complete ||
@@ -261,7 +267,7 @@ namespace DeliveryService.Yun
         }
         bool SkipAction()
         {
-            if(Time.timeScale>0 && Keyboard.current!=null && Keyboard.current.spaceKey.wasPressedThisFrame) skip.Skipping=true;
+            if(Time.timeScale>0 && Keyboard.current!=null && (Keyboard.current.spaceKey.wasPressedThisFrame || Keyboard.current.fKey.wasPressedThisFrame)) skip.Skipping=true;
             return skip.Skipping;
         }
         void Shot(Transform shot)
@@ -273,21 +279,25 @@ namespace DeliveryService.Yun
         {
             var actor=previous.chapter.mingiActor;
             var agent=actor.GetComponent<UnityEngine.AI.NavMeshAgent>(); bool wasAgent=agent && agent.enabled;
+            cinematicAgent=agent; cinematicAgentWasEnabled=wasAgent;
             if(agent) agent.enabled=false;
-            subtitle.text="민기: 내가 열게. 입구를 봐."; Shot(switchShot);
-            var path=new UnityEngine.AI.NavMeshPath();
-            bool route=UnityEngine.AI.NavMesh.CalculatePath(actor.transform.position,switchStand.position,UnityEngine.AI.NavMesh.AllAreas,path)&&path.status==UnityEngine.AI.NavMeshPathStatus.PathComplete;
+            subtitle.text="민기: 내가 열게. 입구를 봐."; FrameSpeaker(subtitle.text);
+            bool route=switchWalkPath!=null && switchWalkPath.Length>0;
             if(route && !skip.Skipping)
             {
-                foreach(var point in path.corners)
+                foreach(var waypoint in switchWalkPath)
+                {
+                    var point=waypoint.position;
                     while(Vector3.Distance(actor.transform.position,point)>.06f && !SkipAction())
                     {
                         var direction=Vector3.ProjectOnPlane(point-actor.transform.position,Vector3.up);
                         if(direction.sqrMagnitude>.01f) actor.transform.rotation=Quaternion.RotateTowards(actor.transform.rotation,Quaternion.LookRotation(direction),240*Time.deltaTime);
-                        actor.walkSpeed=1.8f; actor.transform.position=Vector3.MoveTowards(actor.transform.position,point,1.8f*Time.deltaTime); yield return null;
+                        actor.walkSpeed=1.8f; actor.transform.position=Vector3.MoveTowards(actor.transform.position,point,1.8f*Time.deltaTime); FrameSpeaker(subtitle.text); yield return null;
                     }
+                }
             }
             actor.transform.SetPositionAndRotation(switchStand.position,switchStand.rotation); actor.walkSpeed=0;
+            Shot(switchShot);
             actor.rightContact=shutterSwitch; actor.leftContact=null;
             for(float t=0;t<.7f&&!SkipAction();t+=Time.deltaTime) {actor.reach=Mathf.SmoothStep(0,1,t/.7f);yield return null;}
             actor.reach=1;
@@ -297,6 +307,7 @@ namespace DeliveryService.Yun
             for(float t=0;t<shutterCloseSeconds&&!SkipAction();t+=Time.deltaTime) {SetEntranceClosed(1-Mathf.SmoothStep(0,1,t/shutterCloseSeconds));yield return null;}
             SetEntranceClosed(0);
             if(agent && wasAgent) {agent.enabled=true;agent.Warp(actor.transform.position);}
+            cinematicAgent=null;
         }
         void FillAttackers()
         {
@@ -321,6 +332,15 @@ namespace DeliveryService.Yun
             BeginDialogueCamera(); dialogueRoot.SetActive(true); Shot(arrivalShot);
             subtitle.text="민기: 저 차들… 박진웅이 왔어.";
             var ends=arrivalVehicles.Select(v=>v.position).ToArray();
+            var center=ends.Aggregate(Vector3.zero,(a,b)=>a+b)/ends.Length+Vector3.up;
+            foreach(var offset in new[]{new Vector3(0,2,7),new Vector3(-7,2,3),new Vector3(7,2,3),new Vector3(0,2,-7)})
+            {
+                var candidate=center+offset;
+                bool blocked=Physics.SphereCastAll(center,.18f,offset.normalized,offset.magnitude,~0,QueryTriggerInteraction.Ignore)
+                    .Any(h=>!arrivalVehicles.Any(v=>h.transform.IsChildOf(v)) && !h.transform.GetComponentInParent<NPCControl>());
+                if(blocked)continue;
+                conversationCamera.transform.SetPositionAndRotation(candidate,Quaternion.LookRotation(center-candidate));break;
+            }
             for(int i=0;i<arrivalVehicles.Length;i++){arrivalVehicles[i].gameObject.SetActive(true);arrivalVehicles[i].position=arrivalStarts[i].position;}
             for(float t=0;t<3&&!SkipAction();t+=Time.deltaTime)
             { for(int i=0;i<arrivalVehicles.Length;i++) arrivalVehicles[i].position=Vector3.Lerp(arrivalStarts[i].position,ends[i],Mathf.SmoothStep(0,1,t/3)); yield return null; }
@@ -430,6 +450,9 @@ namespace DeliveryService.Yun
         {
             StopAllCoroutines(); StoryCutscene.Exit(this); Unlock();
             EndDialogueCamera();
+            if(cinematicAgent && cinematicAgentWasEnabled) {cinematicAgent.enabled=true;cinematicAgent.Warp(cinematicAgent.transform.position);}
+            cinematicAgent=null;
+            if(previous && previous.chapter.mingiActor) {previous.chapter.mingiActor.walkSpeed=0;previous.chapter.mingiActor.reach=0;}
             if (dialogueRoot) dialogueRoot.SetActive(false);
             if (prompt) prompt.text = "";
             if (objectiveCard) objectiveCard.SetActive(false);

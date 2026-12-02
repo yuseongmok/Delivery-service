@@ -105,11 +105,34 @@ namespace DeliveryService.Yun.Editor
                 Require(m.dialogueHint.enabled && m.dialogueHint.color == Color.white && !m.objectiveCard.activeSelf, "White hint only during local dialogue");
                 ScreenCapture.CaptureScreenshot("Logs/siege-call-" + kind + ".png");
                 yield return .2f;
-                ((StoryCutscene.LineSkip)typeof(ChapterThreeSiege).GetField("skip", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(m)).Skipping = true;
-                yield return .7f;
-                Require(m.State == ChapterThreeSiege.Phase.Defending && m.openingEnemies.All(e => e.IsAggressive), "Skipping call starts two attackers");
+                if(kind==WeaponKind.Gatling) ((StoryCutscene.LineSkip)typeof(ChapterThreeSiege).GetField("skip", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(m)).Skipping = true;
+                bool captured=false, contactCaptured=false, shutterCaptured=false;
+                for(int n=0;n<70 && m.State!=ChapterThreeSiege.Phase.Defending;n++)
+                {
+                    if(m.State==ChapterThreeSiege.Phase.Reopening && !captured)
+                    {ScreenCapture.CaptureScreenshot("Logs/siege-reopen.png");captured=true;}
+                    if(m.State==ChapterThreeSiege.Phase.Reopening && mingi.reach>.6f && !contactCaptured)
+                    {ScreenCapture.CaptureScreenshot("Logs/siege-switch-contact.png");contactCaptured=true;}
+                    if(m.State==ChapterThreeSiege.Phase.Reopening && m.entranceBottom.localPosition.y>-m.entranceHeight+.3f && !shutterCaptured)
+                    {ScreenCapture.CaptureScreenshot("Logs/siege-shutter-rising.png");shutterCaptured=true;}
+                    yield return .3f;
+                }
+                Require(m.State == ChapterThreeSiege.Phase.Defending && m.ActiveAttackers==6 && !m.entranceBlocker.enabled, "Normal or skipped reopening starts six attackers with open entrance");
                 Require(m.player.GetComponent<PlayerWeapon>().Equipped == kind && move.isControllable && !m.dialogueRoot.activeSelf, "Selected weapon and controls restored");
                 Require(!m.conversationCamera.enabled && m.player.View.enabled,"Skip restores gameplay camera");
+                var positions=m.GetComponentsInChildren<CitizenCombat>().Where(e=>e.IsAggressive).ToDictionary(e=>e,e=>e.transform.position);
+                float remaining=m.DefenseRemaining; Time.timeScale=0; yield return .5f;
+                Require(Mathf.Abs(m.DefenseRemaining-remaining)<.01f,"Defense clock pauses"); Time.timeScale=1;
+                var victim=m.GetComponentsInChildren<CitizenCombat>().First(e=>e.IsAggressive && !m.openingEnemies.Contains(e));
+                victim.ReceiveBullet(m.player,Vector3.forward,1000); yield return 3.7f;
+                Require(m.ActiveAttackers==6 && m.State==ChapterThreeSiege.Phase.Defending,"Casualty is replenished without ending defense");
+                Require(positions.Any(p=>p.Key && (Vector3.Distance(p.Key.transform.position,p.Value)>.5f || (p.Key.GetComponent<GangFirearm>() && p.Key.GetComponent<GangFirearm>().Shots>0))),"Attackers advance or fire instead of standing idle");
+                Time.timeScale=5;
+                for(int n=0;n<110 && m.State==ChapterThreeSiege.Phase.Defending;n++) {if(m.ActiveAttackers>6)throw new Exception("Attacker cap exceeded");yield return .2f;}
+                Time.timeScale=1;
+                Require(m.State==ChapterThreeSiege.Phase.Arrival || m.State==ChapterThreeSiege.Phase.OpeningSecured,"Ninety seconds transitions to arrival");
+                yield return .4f;ScreenCapture.CaptureScreenshot("Logs/siege-arrival-"+kind+".png");yield return 4f;
+                Require(m.State==ChapterThreeSiege.Phase.OpeningSecured && m.arrivalVehicles.All(v=>v.gameObject.activeSelf) && move.isControllable,"Arrival completes and restores control");
                 foreach (var enemy in m.openingEnemies) { enemy.EndFight(); enemy.gameObject.SetActive(false); }
             }
             DeveloperCheats.SetInvincible(false);
@@ -129,10 +152,22 @@ namespace DeliveryService.Yun.Editor
                 Transform Point(string name,Vector3 pos,Vector3 look)
                 {var t=new GameObject(name).transform;t.SetParent(m.transform);t.position=pos;t.LookAt(look);return t;}
                 var switchFloor=m.shutterSwitch.position+Vector3.forward*.9f;
-                if(!NavMesh.SamplePosition(switchFloor,out var stand,3,NavMesh.AllAreas))throw new Exception("Switch stand has no navigation");
+                if(!NavMesh.SamplePosition(switchFloor,out var stand,10,NavMesh.AllAreas))
+                {
+                    var vertices=NavMesh.CalculateTriangulation().vertices;
+                    throw new Exception("Switch stand has no navigation at "+switchFloor+"; vertices="+vertices.Length+"; nearest="+string.Join(" / ",vertices.OrderBy(v=>Vector3.Distance(v,switchFloor)).Take(8)));
+                }
+                // The old switch sat behind the booth collision. Put its saved control
+                // on a small accessible post beside the central aisle instead.
+                m.shutterSwitch.position=stand.position+Vector3.left*.55f+Vector3.up*1.15f;
+                m.shutterSwitch.rotation=Quaternion.Euler(0,90,0);
+                var post=GameObject.CreatePrimitive(PrimitiveType.Cube);post.name="셔터 제어기 받침대";post.transform.SetParent(m.shutterSwitch,false);
+                post.transform.localPosition=new Vector3(0,-.6f,0);post.transform.localScale=new Vector3(.12f,1.1f,.12f);
+                post.GetComponent<Renderer>().sharedMaterial=m.entranceSlats[0].GetComponent<Renderer>().sharedMaterial;
                 m.switchStand=Point("민기 셔터 스위치 조작 위치",stand.position,new Vector3(m.shutterSwitch.position.x,stand.position.y,m.shutterSwitch.position.z));
-                var route=new NavMeshPath();
-                Require(NavMesh.CalculatePath(m.previous.mingiUntie.position,stand.position,NavMesh.AllAreas,route)&&route.status==NavMeshPathStatus.PathComplete,"Mingi return doorway to switch route");
+                var walk=ShopWalkRoute(m.previous.mingiUntie.position,stand.position);
+                m.switchWalkPath=walk.Select((p,i)=>Point("민기 스위치 이동 경로 "+i,p,p+Vector3.forward)).ToArray();
+                Require(walk.Length>0,"Collision-checked Mingi route around shop furniture");
                 m.switchShot=Point("셔터 스위치 조작 카메라",stand.position+new Vector3(2.3f,1.7f,1.4f),stand.position+Vector3.up*1.1f);
                 m.shutterShot=Point("정문 셔터 재개방 카메라",new Vector3(1.6f,1.8f,4.2f),m.entranceShutter.position+Vector3.down*1.4f);
                 m.reinforcementPrefab=AssetDatabase.LoadAssetAtPath<GameObject>(Folder+"/SiegeEnemy.prefab").GetComponent<CitizenCombat>();
@@ -160,6 +195,35 @@ namespace DeliveryService.Yun.Editor
                 EditorUtility.SetDirty(m);EditorSceneManager.MarkSceneDirty(scene);EditorSceneManager.SaveScene(scene);EditorApplication.Exit(0);
             }
             catch(Exception ex){Debug.LogException(ex);EditorApplication.Exit(1);}
+        }
+        static Vector3[] ShopWalkRoute(Vector3 start,Vector3 goal)
+        {
+            Physics.SyncTransforms();
+            bool Blocks(Collider c)=> !c.isTrigger && !c.GetComponentInParent<AftermathActor>() && !c.GetComponentInParent<PlayerCombat>() && !c.GetComponentInParent<NPCControl>();
+            bool Clear(Vector3 p)=>!Physics.OverlapCapsule(p+Vector3.up*.35f,p+Vector3.up*1.55f,.22f,~0,QueryTriggerInteraction.Ignore).Any(Blocks);
+            var points=new System.Collections.Generic.Dictionary<Vector2Int,Vector3>();
+            for(int x=0;x<=48;x++)for(int z=0;z<=36;z++)
+            {var p=new Vector3(-12+x*.5f,.08f,z*.5f);if(Clear(p))points[new Vector2Int(x,z)]=p;}
+            var first=points.OrderBy(p=>Vector3.Distance(p.Value,start)).First().Key;
+            if(Vector3.Distance(points[first],start)>1.5f)throw new Exception("No clear start for Mingi");
+            var queue=new System.Collections.Generic.Queue<Vector2Int>();queue.Enqueue(first);
+            var parents=new System.Collections.Generic.Dictionary<Vector2Int,Vector2Int>();parents[first]=first;
+            var directions=new[]{Vector2Int.up,Vector2Int.down,Vector2Int.left,Vector2Int.right};
+            while(queue.Count>0)
+            {
+                var a=queue.Dequeue();
+                foreach(var d in directions)
+                {
+                    var b=a+d;if(!points.ContainsKey(b)||parents.ContainsKey(b))continue;
+                    var delta=points[b]-points[a];
+                    if(Physics.CapsuleCastAll(points[a]+Vector3.up*.35f,points[a]+Vector3.up*1.55f,.22f,delta.normalized,delta.magnitude,~0,QueryTriggerInteraction.Ignore).Any(h=>Blocks(h.collider)))continue;
+                    parents[b]=a;queue.Enqueue(b);
+                }
+            }
+            var last=parents.Keys.OrderBy(k=>Vector3.Distance(points[k],goal)).First();
+            if(Vector3.Distance(points[last],goal)>1)throw new Exception("No collision-free shop route; closest="+points[last]);
+            var route=new System.Collections.Generic.List<Vector3>{goal};
+            while(last!=first){route.Add(points[last]);last=parents[last];}route.Add(points[first]);route.Reverse();return route.ToArray();
         }
         public static void InstallEntranceBatch()
         {
