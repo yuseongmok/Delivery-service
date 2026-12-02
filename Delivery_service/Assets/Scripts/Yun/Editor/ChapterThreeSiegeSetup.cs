@@ -22,7 +22,7 @@ namespace DeliveryService.Yun.Editor
         {
             EditorApplication.playModeStateChanged += state => {
                 if (!SessionState.GetBool("Yun.Siege.Test", false)) return;
-                if (state == PlayModeStateChange.EnteredPlayMode) { checks = CheckPlay(); next = EditorApplication.timeSinceStartup + 5; deadline = next + 120; EditorApplication.update += Tick; }
+                if (state == PlayModeStateChange.EnteredPlayMode) { checks = CheckPlay(); next = EditorApplication.timeSinceStartup + 5; deadline = next + 180; EditorApplication.update += Tick; }
                 if (state == PlayModeStateChange.EnteredEditMode) { SessionState.SetBool("Yun.Siege.Test", false); EditorApplication.Exit(SessionState.GetInt("Yun.Siege.Result", 1)); }
             };
         }
@@ -30,6 +30,14 @@ namespace DeliveryService.Yun.Editor
         {
             EditorSceneManager.OpenScene("Assets/Scenes/YamajakiChapter.unity");
             SessionState.SetBool("Yun.Siege.Test", true); SessionState.SetInt("Yun.Siege.Result", 1); EditorApplication.EnterPlaymode();
+        }
+        public static void TuneClosingShotAndTestBatch()
+        {
+            var scene=EditorSceneManager.OpenScene("Assets/Scenes/YamajakiChapter.unity");
+            EditorSceneManager.SaveScene(scene,"Logs/SiegeBackups/Yamajaki-camera-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".unity",true);
+            var m=UnityEngine.Object.FindFirstObjectByType<ChapterThreeSiege>();
+            m.closingShot.position=new Vector3(1,2.4f,9);m.closingShot.LookAt(new Vector3(6,1.4f,2));
+            EditorSceneManager.MarkSceneDirty(scene);EditorSceneManager.SaveScene(scene);TestBatch();
         }
         static void Tick()
         {
@@ -67,9 +75,15 @@ namespace DeliveryService.Yun.Editor
             var mingi = m.previous.chapter.mingiActor;
             if (m.previous.mingiUntie) mingi.transform.SetPositionAndRotation(m.previous.mingiUntie.position,m.previous.mingiUntie.rotation);
             var agent = mingi.GetComponent<NavMeshAgent>(); if(agent) agent.enabled=false;
+            var playerCollider=m.player.GetComponent<CharacterController>();playerCollider.enabled=false;
+            m.player.transform.SetPositionAndRotation(m.previous.insideShop.position+Vector3.up*.1f,m.previous.insideShop.rotation);playerCollider.enabled=true;Physics.SyncTransforms();
             m.lineSeconds=2;
-            m.previous.onSiege.Invoke(); yield return .6f;
-            Require(m.conversationCamera.enabled && !m.player.View.enabled && m.DialogueCameraClear,"Opening player shot is unobstructed and exclusive");
+            m.previous.backDoorLeaf.localRotation=Quaternion.Euler(0,m.previous.backDoorClosedYaw,0);
+            m.previous.onSiege.Invoke();
+            for(int n=0;n<60 && !m.subtitle.text.Contains("앞도 뒤도");n++)yield return .1f;
+            Require(Vector3.Distance(mingi.transform.position,m.previous.mingiUntie.position)>2,"Mingi walks inside away from closed back door");
+            ScreenCapture.CaptureScreenshot("Logs/siege-opening-diagnostic.png");yield return .1f;
+            Require(m.conversationCamera.enabled && !m.player.View.enabled && m.DialogueCameraClear,"Opening player shot is unobstructed and exclusive: player="+m.player.transform.position+", mingi="+mingi.transform.position+", camera="+m.conversationCamera.transform.position+", clear="+m.DialogueCameraClear);
             ScreenCapture.CaptureScreenshot("Logs/siege-camera-opening-player.png"); yield return 2f;
             Require(m.DialogueCameraClear,"Opening Mingi shot is unobstructed at return doorway");
             ScreenCapture.CaptureScreenshot("Logs/siege-camera-opening-mingi.png"); yield return 2.5f;
@@ -79,17 +93,26 @@ namespace DeliveryService.Yun.Editor
                 selection.SetValue(null, (WeaponKind?)kind);
                 typeof(ChapterThreeSiege).GetField("<State>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(m, ChapterThreeSiege.Phase.Idle);
                 m.lineSeconds = .2f; Stand(m.shutterSwitch);
-                m.previous.onSiege.Invoke(); m.previous.onSiege.Invoke(); yield return 1.2f;
+                m.previous.onSiege.Invoke(); m.previous.onSiege.Invoke();
+                for(int n=0;n<60 && m.State!=ChapterThreeSiege.Phase.Shutter;n++) yield return .1f;
                 Require(m.State == ChapterThreeSiege.Phase.Shutter, kind + " event starts once and hands control back");
                 yield return .2f;
                 if(m.entranceShutter) Require(!m.entranceBlocker.enabled && !m.entranceObstacle.enabled, "Entrance is open before switch");
                 Require(m.objectiveCard.activeSelf && !m.objective.enabled && m.objectiveTitle.text == "매장 방어", "Saved objective card replaces loose text: active=" + m.objectiveCard.activeSelf + ", source=" + m.objective.enabled + ", title=" + m.objectiveTitle.text);
                 ScreenCapture.CaptureScreenshot("Logs/siege-objective-" + kind + ".png"); yield return .2f;
                 Stand(m.shutterSwitch); yield return .2f; m.InteractCurrent(); yield return .3f;
+                Require(m.conversationCamera.enabled && m.dialogueRoot.activeSelf,"Closing shutters uses saved cinematic camera and bars");
+                ScreenCapture.CaptureScreenshot("Logs/siege-closing-shutters.png");
                 Time.timeScale = 0; var pos = m.shutterPanels[0].position; yield return .4f;
                 Require(Vector3.Distance(pos, m.shutterPanels[0].position) < .001f, "Shutter pauses");
-                Time.timeScale = 1; yield return 4f;
+                Time.timeScale = 1; yield return 1f;
+                ScreenCapture.CaptureScreenshot("Logs/siege-closing-midway.png");yield return 3f;
                 Require(m.State == ChapterThreeSiege.Phase.Weapon, "Shutter interaction unlocks stored weapon; state=" + m.State + ", canAct=" + m.player.CanAct + ", prompt=" + m.prompt.text);
+                foreach(var s in m.additionalShutters)
+                {
+                    var center=s.root.TransformPoint(s.blocker.center);Physics.SyncTransforms();
+                    Require(s.blocker.enabled && s.obstacle.enabled && Physics.Linecast(center+s.root.forward,center-s.root.forward,out var sideHit)&&sideHit.collider==s.blocker,"Closed additional shutter blocks passage and navigation: "+s.root.name);
+                }
                 if(m.entranceShutter)
                 {
                     Physics.SyncTransforms(); var p=m.entranceShutter.position+Vector3.down*1.5f;
@@ -99,8 +122,9 @@ namespace DeliveryService.Yun.Editor
                     ScreenCapture.CaptureScreenshot("Logs/siege-entrance-closed-"+kind+".png"); yield return .3f;
                     camera.transform.SetPositionAndRotation(cameraPos,cameraRot);
                 }
-                Stand(m.weaponPoint); yield return .2f; m.InteractCurrent(); yield return .8f;
-                Require(m.State == ChapterThreeSiege.Phase.Call && m.dialogueRoot.activeSelf && !move.isControllable, "Phone dialogue has saved letterbox and locked controls");
+                Stand(m.weaponPoint); yield return .2f; m.InteractCurrent();
+                for(int n=0;n<30 && m.State==ChapterThreeSiege.Phase.Weapon;n++) yield return .1f;
+                Require(m.State == ChapterThreeSiege.Phase.Call && m.dialogueRoot.activeSelf && !move.isControllable, "Phone dialogue has saved letterbox and locked controls; state="+m.State);
                 Require(m.DialogueCameraClear && !m.player.View.enabled,"Phone shot is unobstructed and exclusive");
                 Require(m.dialogueHint.enabled && m.dialogueHint.color == Color.white && !m.objectiveCard.activeSelf, "White hint only during local dialogue");
                 ScreenCapture.CaptureScreenshot("Logs/siege-call-" + kind + ".png");
@@ -118,6 +142,7 @@ namespace DeliveryService.Yun.Editor
                     yield return .3f;
                 }
                 Require(m.State == ChapterThreeSiege.Phase.Defending && m.ActiveAttackers==6 && !m.entranceBlocker.enabled, "Normal or skipped reopening starts six attackers with open entrance");
+                Require(m.additionalShutters.All(s=>s.blocker.enabled && s.obstacle.enabled),"Side entrance and windows remain closed during defense");
                 Require(m.player.GetComponent<PlayerWeapon>().Equipped == kind && move.isControllable && !m.dialogueRoot.activeSelf, "Selected weapon and controls restored");
                 Require(!m.conversationCamera.enabled && m.player.View.enabled,"Skip restores gameplay camera");
                 var positions=m.GetComponentsInChildren<CitizenCombat>().Where(e=>e.IsAggressive).ToDictionary(e=>e,e=>e.transform.position);
@@ -126,18 +151,60 @@ namespace DeliveryService.Yun.Editor
                 var victim=m.GetComponentsInChildren<CitizenCombat>().First(e=>e.IsAggressive && !m.openingEnemies.Contains(e));
                 victim.ReceiveBullet(m.player,Vector3.forward,1000); yield return 3.7f;
                 Require(m.ActiveAttackers==6 && m.State==ChapterThreeSiege.Phase.Defending,"Casualty is replenished without ending defense");
-                Require(positions.Any(p=>p.Key && (Vector3.Distance(p.Key.transform.position,p.Value)>.5f || (p.Key.GetComponent<GangFirearm>() && p.Key.GetComponent<GangFirearm>().Shots>0))),"Attackers advance or fire instead of standing idle");
+                Require(positions.Any(p=>p.Key && p.Key!=victim && p.Key.IsAggressive && (Vector3.Distance(p.Key.transform.position,p.Value)>.5f || (p.Key.GetComponent<GangFirearm>() && p.Key.GetComponent<GangFirearm>().Shots>0))),"Living attackers advance or fire instead of standing idle");
                 Time.timeScale=5;
                 for(int n=0;n<110 && m.State==ChapterThreeSiege.Phase.Defending;n++) {if(m.ActiveAttackers>6)throw new Exception("Attacker cap exceeded");yield return .2f;}
                 Time.timeScale=1;
                 Require(m.State==ChapterThreeSiege.Phase.Arrival || m.State==ChapterThreeSiege.Phase.OpeningSecured,"Ninety seconds transitions to arrival");
-                yield return .4f;ScreenCapture.CaptureScreenshot("Logs/siege-arrival-"+kind+".png");yield return 4f;
+                yield return 3f;ScreenCapture.CaptureScreenshot("Logs/siege-arrival-"+kind+".png");yield return 2f;
                 Require(m.State==ChapterThreeSiege.Phase.OpeningSecured && m.arrivalVehicles.All(v=>v.gameObject.activeSelf) && move.isControllable,"Arrival completes and restores control");
-                foreach (var enemy in m.openingEnemies) { enemy.EndFight(); enemy.gameObject.SetActive(false); }
+                foreach (var enemy in m.openingEnemies) if(enemy) { enemy.EndFight(); enemy.gameObject.SetActive(false); }
             }
             DeveloperCheats.SetInvincible(false);
         }
         const string Folder = "Assets/Scripts/Yun/ChapterThreeArmsArt";
+        public static void InstallSideShuttersBatch()
+        {
+            try
+            {
+                const string path="Assets/Scenes/YamajakiChapter.unity";
+                Directory.CreateDirectory("Logs/SiegeBackups");
+                File.Copy(path,"Logs/SiegeBackups/Yamajaki-side-shutters-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".unity");
+                var scene=EditorSceneManager.OpenScene(path);
+                var m=UnityEngine.Object.FindFirstObjectByType<ChapterThreeSiege>();
+                if(m.additionalShutters.Length>0)throw new Exception("Additional shutters already installed");
+                ChapterThreeSiege.AdditionalShutter Create(string name,Vector3 position,float yaw,float width,float height)
+                {
+                    var root=UnityEngine.Object.Instantiate(m.entranceShutter,m.transform);
+                    root.name=name;root.SetPositionAndRotation(position,Quaternion.Euler(0,yaw,0));
+                    foreach(Transform child in root)
+                    {
+                        var p=child.localPosition;p.x*=width/m.entranceWidth;p.y*=height/m.entranceHeight;child.localPosition=p;
+                        var s=child.localScale;s.x*=width/m.entranceWidth;
+                        if(child.name.Contains("레일") || child.name.StartsWith("금속 슬랫"))s.y*=height/m.entranceHeight;
+                        child.localScale=s;
+                    }
+                    var blocker=root.GetComponent<BoxCollider>();blocker.center=new Vector3(0,-height*.5f,0);blocker.size=new Vector3(width,height,.2f);
+                    var obstacle=root.GetComponent<NavMeshObstacle>();obstacle.center=blocker.center;obstacle.size=blocker.size;obstacle.carving=true;obstacle.carveOnlyStationary=false;
+                    return new ChapterThreeSiege.AdditionalShutter {root=root,bottom=root.Find("하단 잠금 바"),slats=root.Cast<Transform>().Where(t=>t.name.StartsWith("금속 슬랫")).ToArray(),blocker=blocker,obstacle=obstacle,width=width,height=height};
+                }
+                m.additionalShutters=new[]{
+                    Create("Yun 측면 출입구 롤링 셔터",new Vector3(12.12f,3.04f,7),90,2.05f,2.995f),
+                    Create("Yun 정문 왼쪽 창 셔터",new Vector3(-2.75f,3.04f,.23f),0,2.3f,2.1f),
+                    Create("Yun 정문 오른쪽 창 셔터",new Vector3(2.75f,3.04f,.23f),0,2.3f,2.1f)};
+                var shot=new GameObject("정문과 측면 셔터 닫힘 카메라").transform;shot.SetParent(m.transform);
+                shot.position=new Vector3(3,2.2f,8);shot.LookAt(new Vector3(8,1.5f,3));m.closingShot=shot;
+                Physics.SyncTransforms();
+                foreach(var s in m.additionalShutters)
+                {
+                    var center=s.root.TransformPoint(s.blocker.center);
+                    Require(Physics.Linecast(center+s.root.forward,center-s.root.forward,out var hit)&&hit.collider==s.blocker,"Saved additional shutter blocks "+s.root.name);
+                }
+                EditorUtility.SetDirty(m);EditorSceneManager.MarkSceneDirty(scene);EditorSceneManager.SaveScene(scene);
+                Debug.Log("YUN_SIDE_SHUTTERS_SAVED");EditorApplication.Exit(0);
+            }
+            catch(Exception ex){Debug.LogException(ex);EditorApplication.Exit(1);}
+        }
         public static void InstallDefenseBatch()
         {
             try

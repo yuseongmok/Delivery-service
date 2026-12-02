@@ -26,6 +26,28 @@ namespace DeliveryService.Yun
         public UnityEngine.AI.NavMeshObstacle entranceObstacle;
         public float entranceHeight = 3f, entranceWidth = 2.8f, shutterCloseSeconds = 2.5f;
         float[] slatClosedY;
+        [System.Serializable]
+        public sealed class AdditionalShutter
+        {
+            public Transform root, bottom;
+            public Transform[] slats;
+            public BoxCollider blocker;
+            public UnityEngine.AI.NavMeshObstacle obstacle;
+            public float height, width;
+            float[] closedY;
+            public void Initialize() { closedY = slats.Select(t => t.localPosition.y).ToArray(); SetClosed(0); }
+            public void SetClosed(float amount)
+            {
+                if(closedY==null) return;
+                float h=height*Mathf.Clamp01(amount);
+                for(int i=0;i<slats.Length;i++) {var p=slats[i].localPosition;p.y=Mathf.Min(0,closedY[i]+height-h);slats[i].localPosition=p;}
+                bottom.localPosition=new Vector3(0,-h,0);
+                blocker.center=new Vector3(0,-h*.5f,0);blocker.size=new Vector3(width,Mathf.Max(.01f,h),.2f);blocker.enabled=h>.05f;
+                obstacle.center=blocker.center;obstacle.size=blocker.size;obstacle.enabled=amount>=.99f;
+            }
+        }
+        public AdditionalShutter[] additionalShutters = new AdditionalShutter[0];
+        public Transform closingShot;
         public float shutterRise = 2.8f, interactionReach = 2.5f, lineSeconds = 4f;
         public GameObject pistolDisplay, gatlingDisplay;
         public GameObject mingiPhone, mingiPistol;
@@ -80,6 +102,7 @@ namespace DeliveryService.Yun
         Vector3 dialogueAim;
         StoryCutsceneOverlay sharedDialogueOverlay;
         bool sharedOverlayWasEnabled;
+        float originalCameraFov;
         public float dialogueDistance = 2.1f;
         public bool DialogueCameraClear { get; private set; }
 
@@ -96,7 +119,7 @@ namespace DeliveryService.Yun
             Vector3 forward = Vector3.ProjectOnPlane(dialogueSpeaker.forward, Vector3.up).normalized;
             float best = float.NegativeInfinity; Vector3 position = dialogueAim + forward;
             DialogueCameraClear = false;
-            foreach (float angle in new[] { 20f, -20f, 45f, -45f, 70f, -70f, 0f })
+            foreach (float angle in new[] { 20f, -20f, 45f, -45f, 70f, -70f, 0f, 100f, -100f, 135f, -135f, 180f })
             {
                 var direction = Quaternion.AngleAxis(angle, Vector3.up) * forward;
                 direction = (direction + Vector3.up * .08f).normalized;
@@ -120,6 +143,7 @@ namespace DeliveryService.Yun
         {
             if (!conversationCamera) return;
             if (dialogueCameras.Count > 0) return;
+            originalCameraFov=conversationCamera.fieldOfView;
             dialogueCameras.Clear();
             sharedDialogueOverlay = FindFirstObjectByType<StoryCutsceneOverlay>();
             if(sharedDialogueOverlay) { sharedOverlayWasEnabled=sharedDialogueOverlay.enabled; sharedDialogueOverlay.enabled=false; }
@@ -133,7 +157,7 @@ namespace DeliveryService.Yun
         }
         void EndDialogueCamera()
         {
-            if (conversationCamera) conversationCamera.enabled = false;
+            if (conversationCamera) { if(dialogueCameras.Count>0) conversationCamera.fieldOfView=originalCameraFov; conversationCamera.enabled = false; }
             foreach (var pair in dialogueCameras) if (pair.Key) pair.Key.enabled = pair.Value;
             dialogueCameras.Clear(); dialogueSpeaker = null;
             if(sharedDialogueOverlay) sharedDialogueOverlay.enabled=sharedOverlayWasEnabled;
@@ -141,6 +165,7 @@ namespace DeliveryService.Yun
         }
         void Awake()
         {
+            foreach(var shutter in additionalShutters) shutter.Initialize();
             if (entranceSlats != null) slatClosedY = entranceSlats.Select(t => t.localPosition.y).ToArray();
             SetEntranceClosed(0);
         }
@@ -185,7 +210,36 @@ namespace DeliveryService.Yun
             foreach (Transform t in previous.chapter.transform)
                 if (t.name.StartsWith("컷신 무기 · ")) t.gameObject.SetActive(false);
             player.GetComponent<PlayerWeapon>().Equip(WeaponKind.None);
-            State = Phase.Intro; yield return Dialogue(openingLines);
+            foreach(var shutter in additionalShutters) shutter.SetClosed(0);
+            State = Phase.Intro;
+            // The captivity sequence leaves Mingi facing the closed back door.
+            // Walk inside before framing the conversation; do not film through that door.
+            Lock(); BeginDialogueCamera(); dialogueRoot.SetActive(true); subtitle.text=""; skip.Skipping=false;
+            var actor=previous.chapter.mingiActor;
+            var agent=actor.GetComponent<UnityEngine.AI.NavMeshAgent>();
+            cinematicAgent=agent; cinematicAgentWasEnabled=agent && agent.enabled;
+            if(agent) agent.enabled=false;
+            if(switchWalkPath!=null && switchWalkPath.Length>0)
+            {
+                int nearest=Enumerable.Range(0,switchWalkPath.Length).OrderBy(i=>Vector3.Distance(actor.transform.position,switchWalkPath[i].position)).First();
+                var start=switchWalkPath[0].position;
+                foreach(var point in switchWalkPath.Skip(nearest))
+                {
+                    while(Vector3.Distance(actor.transform.position,point.position)>.06f && !SkipAction())
+                    {
+                        var direction=Vector3.ProjectOnPlane(point.position-actor.transform.position,Vector3.up);
+                        if(direction.sqrMagnitude>.01f) actor.transform.rotation=Quaternion.LookRotation(direction);
+                        actor.walkSpeed=1.8f;actor.transform.position=Vector3.MoveTowards(actor.transform.position,point.position,1.8f*Time.deltaTime);
+                        FrameSpeaker("민기:");yield return null;
+                    }
+                    if(skip.Skipping)actor.transform.position=point.position;
+                    if(Vector3.Distance(start,point.position)>=2.5f)break;
+                }
+            }
+            actor.walkSpeed=0;
+            var facing=Vector3.ProjectOnPlane(player.transform.position-actor.transform.position,Vector3.up);
+            if(facing.sqrMagnitude>.01f)actor.transform.rotation=Quaternion.LookRotation(facing);
+            yield return Dialogue(openingLines,true,false);
             State = Phase.Shutter; busy = false; SetObjective("매장 방어 · 셔터 스위치 작동");
         }
         void Update()
@@ -224,15 +278,19 @@ namespace DeliveryService.Yun
         }
         IEnumerator CloseShutters()
         {
-            busy = true; Lock();
-            for (float t = 0; t < Mathf.Max(.1f, shutterCloseSeconds); t += Time.deltaTime)
+            busy = true; Lock(); skip.Skipping=false;
+            BeginDialogueCamera();dialogueRoot.SetActive(true);subtitle.text="";Shot(closingShot ? closingShot : shutterShot);
+            conversationCamera.fieldOfView=70;
+            for (float t = 0; t < Mathf.Max(.1f, shutterCloseSeconds) && !SkipAction(); t += Time.deltaTime)
             {
                 float amount = Mathf.SmoothStep(0, 1, t / Mathf.Max(.1f, shutterCloseSeconds));
                 for (int i = 0; i < shutterPanels.Length; i++) shutterPanels[i].localPosition = closedPositions[i] + Vector3.up * shutterRise * (1 - amount);
-                SetEntranceClosed(amount); yield return null;
+                SetEntranceClosed(amount);foreach(var shutter in additionalShutters) shutter.SetClosed(amount); yield return null;
             }
             for (int i = 0; i < shutterPanels.Length; i++) shutterPanels[i].localPosition = closedPositions[i];
             SetEntranceClosed(1);
+            foreach(var shutter in additionalShutters) shutter.SetClosed(1);
+            EndDialogueCamera();dialogueRoot.SetActive(false);
             State = Phase.Weapon; SetObjective("매장 방어 · 보관함에서 " + WeaponCatalog.Names[(int)selected] + " 꺼내기");
             yield return Release(); busy = false;
         }
@@ -260,7 +318,7 @@ namespace DeliveryService.Yun
             if (mingiPistol) mingiPistol.SetActive(true);
             yield return Release();
             attackers.Clear(); attackers.AddRange(openingEnemies.Where(e=>e));
-            foreach (var enemy in openingEnemies) { enemy.gameObject.SetActive(true); enemy.Provoke(player); }
+            foreach (var enemy in openingEnemies) if(enemy) { enemy.gameObject.SetActive(true); enemy.Provoke(player); }
             DefenseRemaining=Mathf.Max(1,defenseSeconds); refillAt=Time.time+reinforcementDelay;
             State = Phase.Defending; busy = false; FillAttackers();
             onDefenseStarted?.Invoke();
@@ -278,14 +336,15 @@ namespace DeliveryService.Yun
         IEnumerator ReopenEntrance()
         {
             var actor=previous.chapter.mingiActor;
-            var agent=actor.GetComponent<UnityEngine.AI.NavMeshAgent>(); bool wasAgent=agent && agent.enabled;
+            var agent=actor.GetComponent<UnityEngine.AI.NavMeshAgent>(); bool wasAgent=agent && (agent.enabled || cinematicAgent==agent && cinematicAgentWasEnabled);
             cinematicAgent=agent; cinematicAgentWasEnabled=wasAgent;
             if(agent) agent.enabled=false;
             subtitle.text="민기: 내가 열게. 입구를 봐."; FrameSpeaker(subtitle.text);
             bool route=switchWalkPath!=null && switchWalkPath.Length>0;
             if(route && !skip.Skipping)
             {
-                foreach(var waypoint in switchWalkPath)
+                int nearest=Enumerable.Range(0,switchWalkPath.Length).OrderBy(i=>Vector3.Distance(actor.transform.position,switchWalkPath[i].position)).First();
+                foreach(var waypoint in switchWalkPath.Skip(nearest))
                 {
                     var point=waypoint.position;
                     while(Vector3.Distance(actor.transform.position,point)>.06f && !SkipAction())
@@ -345,6 +404,7 @@ namespace DeliveryService.Yun
             for(float t=0;t<3&&!SkipAction();t+=Time.deltaTime)
             { for(int i=0;i<arrivalVehicles.Length;i++) arrivalVehicles[i].position=Vector3.Lerp(arrivalStarts[i].position,ends[i],Mathf.SmoothStep(0,1,t/3)); yield return null; }
             for(int i=0;i<arrivalVehicles.Length;i++)arrivalVehicles[i].position=ends[i];
+            for(float t=0;t<1.2f&&!SkipAction();t+=Time.deltaTime) yield return null;
             EndDialogueCamera(); dialogueRoot.SetActive(false); subtitle.text="";
             State=Phase.OpeningSecured; SetObjective("매장 방어 · 박진웅 일행 도착");
             yield return Release(); busy=false; onOpeningSecured?.Invoke(); onParkArrived?.Invoke();
@@ -377,7 +437,7 @@ namespace DeliveryService.Yun
         void LateUpdate()
         {
             if (dialogueSpeaker && conversationCamera && conversationCamera.enabled)
-                conversationCamera.transform.LookAt(dialogueAim);
+                FrameSpeaker(dialogueSpeaker==player.transform ? "플레이어:" : "민기:");
             // The shared white overlay already owns the hint during captivity.
             // Chapter-local hints must not be drawn over it.
             var legacyHint = previous ? previous.chapter.skipHint : null;
