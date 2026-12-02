@@ -64,6 +64,16 @@ namespace DeliveryService.Yun.Editor
                 cc.enabled = true; m.player.transform.LookAt(new Vector3(target.position.x, m.player.transform.position.y, target.position.z)); m.player.View.transform.LookAt(target); m.player.GetComponentInChildren<CameraMove>(true)?.SyncViewFromTransform(); Physics.SyncTransforms();
             }
             var selection = typeof(ChapterThreeArmsMission).GetField("purchasedWeapon", BindingFlags.Static | BindingFlags.NonPublic);
+            var mingi = m.previous.chapter.mingiActor;
+            if (m.previous.mingiUntie) mingi.transform.SetPositionAndRotation(m.previous.mingiUntie.position,m.previous.mingiUntie.rotation);
+            var agent = mingi.GetComponent<NavMeshAgent>(); if(agent) agent.enabled=false;
+            m.lineSeconds=2;
+            m.previous.onSiege.Invoke(); yield return .6f;
+            Require(m.conversationCamera.enabled && !m.player.View.enabled && m.DialogueCameraClear,"Opening player shot is unobstructed and exclusive");
+            ScreenCapture.CaptureScreenshot("Logs/siege-camera-opening-player.png"); yield return 2f;
+            Require(m.DialogueCameraClear,"Opening Mingi shot is unobstructed at return doorway");
+            ScreenCapture.CaptureScreenshot("Logs/siege-camera-opening-mingi.png"); yield return 2.5f;
+            Require(!m.conversationCamera.enabled && m.player.View.enabled,"Opening restores gameplay camera");
             foreach (var kind in new[] { WeaponKind.Pistol, WeaponKind.Gatling })
             {
                 selection.SetValue(null, (WeaponKind?)kind);
@@ -91,6 +101,7 @@ namespace DeliveryService.Yun.Editor
                 }
                 Stand(m.weaponPoint); yield return .2f; m.InteractCurrent(); yield return .8f;
                 Require(m.State == ChapterThreeSiege.Phase.Call && m.dialogueRoot.activeSelf && !move.isControllable, "Phone dialogue has saved letterbox and locked controls");
+                Require(m.DialogueCameraClear && !m.player.View.enabled,"Phone shot is unobstructed and exclusive");
                 Require(m.dialogueHint.enabled && m.dialogueHint.color == Color.white && !m.objectiveCard.activeSelf, "White hint only during local dialogue");
                 ScreenCapture.CaptureScreenshot("Logs/siege-call-" + kind + ".png");
                 yield return .2f;
@@ -98,11 +109,58 @@ namespace DeliveryService.Yun.Editor
                 yield return .7f;
                 Require(m.State == ChapterThreeSiege.Phase.Defending && m.openingEnemies.All(e => e.IsAggressive), "Skipping call starts two attackers");
                 Require(m.player.GetComponent<PlayerWeapon>().Equipped == kind && move.isControllable && !m.dialogueRoot.activeSelf, "Selected weapon and controls restored");
+                Require(!m.conversationCamera.enabled && m.player.View.enabled,"Skip restores gameplay camera");
                 foreach (var enemy in m.openingEnemies) { enemy.EndFight(); enemy.gameObject.SetActive(false); }
             }
             DeveloperCheats.SetInvincible(false);
         }
         const string Folder = "Assets/Scripts/Yun/ChapterThreeArmsArt";
+        public static void InstallDefenseBatch()
+        {
+            try
+            {
+                const string path="Assets/Scenes/YamajakiChapter.unity";
+                Directory.CreateDirectory("Logs/SiegeBackups");
+                File.Copy(path,"Logs/SiegeBackups/Yamajaki-defense-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".unity");
+                var scene=EditorSceneManager.OpenScene(path);
+                var m=UnityEngine.Object.FindFirstObjectByType<ChapterThreeSiege>();
+                foreach(var surface in UnityEngine.Object.FindObjectsByType<Unity.AI.Navigation.NavMeshSurface>(FindObjectsInactive.Include,FindObjectsSortMode.None)) surface.AddData();
+                if(m.switchStand) throw new Exception("Defense staging exists; preserve saved edits.");
+                Transform Point(string name,Vector3 pos,Vector3 look)
+                {var t=new GameObject(name).transform;t.SetParent(m.transform);t.position=pos;t.LookAt(look);return t;}
+                var switchFloor=m.shutterSwitch.position+Vector3.forward*.9f;
+                if(!NavMesh.SamplePosition(switchFloor,out var stand,3,NavMesh.AllAreas))throw new Exception("Switch stand has no navigation");
+                m.switchStand=Point("민기 셔터 스위치 조작 위치",stand.position,new Vector3(m.shutterSwitch.position.x,stand.position.y,m.shutterSwitch.position.z));
+                var route=new NavMeshPath();
+                Require(NavMesh.CalculatePath(m.previous.mingiUntie.position,stand.position,NavMesh.AllAreas,route)&&route.status==NavMeshPathStatus.PathComplete,"Mingi return doorway to switch route");
+                m.switchShot=Point("셔터 스위치 조작 카메라",stand.position+new Vector3(2.3f,1.7f,1.4f),stand.position+Vector3.up*1.1f);
+                m.shutterShot=Point("정문 셔터 재개방 카메라",new Vector3(1.6f,1.8f,4.2f),m.entranceShutter.position+Vector3.down*1.4f);
+                m.reinforcementPrefab=AssetDatabase.LoadAssetAtPath<GameObject>(Folder+"/SiegeEnemy.prefab").GetComponent<CitizenCombat>();
+                m.reinforcementPoints=new Transform[6];
+                for(int i=0;i<6;i++)
+                {
+                    var pos=new Vector3(-10+i*4,0,-10-(i%2)*3);
+                    if(!NavMesh.SamplePosition(pos,out var hit,4,NavMesh.AllAreas))throw new Exception("Spawn outside navigation: "+pos);
+                    var target=m.player.transform.position;
+                    if(!NavMesh.SamplePosition(new Vector3(0,0,5),out var inside,3,NavMesh.AllAreas))throw new Exception("Shop navigation missing");
+                    m.reinforcementPoints[i]=Point("야마자키파 증원 "+(i+1),hit.position,inside.position);
+                }
+                m.maximumAttackers=6;m.defenseSeconds=90;m.reinforcementDelay=3;
+                m.arrivalVehicles=new Transform[2];m.arrivalStarts=new Transform[2];
+                var carPrefab=AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Synty/PolygonCity/Prefabs/Vehicles/SM_Veh_Car_Sedan_01.prefab");
+                for(int i=0;i<2;i++)
+                {
+                    var car=(GameObject)PrefabUtility.InstantiatePrefab(carPrefab,m.transform);
+                    car.name="박진웅 일행 도착 차량 "+(i+1);car.transform.SetPositionAndRotation(new Vector3(20+i*6,.05f,-7),Quaternion.Euler(0,270,0));
+                    m.arrivalVehicles[i]=car.transform;
+                    m.arrivalStarts[i]=Point("도착 차량 진입 시작 "+(i+1),car.transform.position+Vector3.right*15,car.transform.position);
+                    car.SetActive(false);
+                }
+                m.arrivalShot=Point("박진웅 일행 도착 카메라",new Vector3(17,2.4f,-1),new Vector3(24,1,-7));
+                EditorUtility.SetDirty(m);EditorSceneManager.MarkSceneDirty(scene);EditorSceneManager.SaveScene(scene);EditorApplication.Exit(0);
+            }
+            catch(Exception ex){Debug.LogException(ex);EditorApplication.Exit(1);}
+        }
         public static void InstallEntranceBatch()
         {
             try
@@ -157,6 +215,27 @@ namespace DeliveryService.Yun.Editor
                 EditorApplication.Exit(0);
             }
             catch(Exception ex) { Debug.LogException(ex); EditorApplication.Exit(1); }
+        }
+        public static void CaptureEntranceBatch()
+        {
+            try
+            {
+                EditorSceneManager.OpenScene("Assets/Scenes/YamajakiChapter.unity");
+                var m = UnityEngine.Object.FindFirstObjectByType<ChapterThreeSiege>();
+                var camera = new GameObject("Temporary entrance review camera").AddComponent<Camera>();
+                camera.fieldOfView=55; camera.nearClipPlane=.05f;
+                var target=m.entranceShutter.position+Vector3.down*1.5f;
+                camera.transform.position=target+new Vector3(1,.3f,5); camera.transform.LookAt(target);
+                var rt=new RenderTexture(1280,900,24); camera.targetTexture=rt; camera.Render();
+                var old=RenderTexture.active; RenderTexture.active=rt;
+                var texture=new Texture2D(1280,900,TextureFormat.RGB24,false);
+                texture.ReadPixels(new Rect(0,0,1280,900),0,0); texture.Apply();
+                File.WriteAllBytes("Logs/siege-entrance-saved.png",texture.EncodeToPNG());
+                RenderTexture.active=old; camera.targetTexture=null;
+                UnityEngine.Object.DestroyImmediate(texture); UnityEngine.Object.DestroyImmediate(rt); UnityEngine.Object.DestroyImmediate(camera.gameObject);
+                EditorApplication.Exit(0);
+            }
+            catch(Exception ex){Debug.LogException(ex);EditorApplication.Exit(1);}
         }
         public static void InstallBatch()
         {
