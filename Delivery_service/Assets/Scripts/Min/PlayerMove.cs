@@ -2,6 +2,7 @@ using UnityEngine;
 
 [RequireComponent(typeof(CharacterController))]
 public class PlayerMove : MonoBehaviour
+   
 {
     [Header("¿Ãµø")]
     [SerializeField] private float walkSpeed = 4f;

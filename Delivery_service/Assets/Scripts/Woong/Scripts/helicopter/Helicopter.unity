@@ -442874,6 +442874,7 @@ GameObject:
   - component: {fileID: 691297264}
   - component: {fileID: 691297263}
   - component: {fileID: 691297265}
+  - component: {fileID: 691297266}
   m_Layer: 0
   m_Name: NavigationManager
   m_TagString: Untagged
@@ -442930,6 +442931,23 @@ MonoBehaviour:
   lineWidth: 0.08
   highlightMaterial: {fileID: 2100000, guid: 94fe6ec313cd40c4caef62002193dc0b, type: 2}
   hideDeliveryPointMesh: 1
+--- !u!114 &691297266
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 691297262}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f388ff95378b5c841bb6a20b60275698, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::DeliveryService.Mok.Navigation.NavigationPlanner
+  manager: {fileID: 691297263}
+  overviewCamera: {fileID: 0}
+  font: {fileID: 0}
+  overviewTexture: {fileID: 0}
+  storyAppsPrefab: {fileID: 3821318695813917183, guid: 4c4ce7d2ddbf1464598fd831f19e1856, type: 3}
 --- !u!4 &691386188
 Transform:
   m_ObjectHideFlags: 0
@@ -1140018,6 +1140036,37 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1769323681}
   m_Mesh: {fileID: 4300000, guid: 3bc7921a1cf70574d8375ed93a8c0abf, type: 3}
+--- !u!1 &1766272532
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1766272533}
+  m_Layer: 0
+  m_Name: NavigationPlanner
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &1766272533
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1766272532}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 137.77199, y: 0, z: 71.8748}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1766322863
 GameObject:
   m_ObjectHideFlags: 0
@@ -1629381,3 +1629430,4 @@ SceneRoots:
   - {fileID: 24249508}
   - {fileID: 431811965}
   - {fileID: 714936213}
+  - {fileID: 1766272533}
