@@ -33,6 +33,15 @@ namespace DeliveryService.Mok
         PrisonCompanion Friend=>office.previous.previous.prison.introduction.mingi;
         bool greeted;
         Quaternion closed;float subtitleUntil,fade;bool locked,moveControl,lookControl,interactionEnabled,combatEnabled;
+        // 간수 앞까지 와야 대화가 시작된다. 교도소장실 벽 너머에서는 시작되지 않게 거리를 줄이고 시야를 확인한다.
+        [Min(1)] public float greetDistance=2.8f;
+        bool CanGreet(){
+            Vector3 from=Player.View.transform.position,to=watch.transform.position+Vector3.up*1.5f;
+            if(Vector3.Distance(Player.transform.position,watch.transform.position)>greetDistance||Mathf.Abs(Player.transform.position.y-watch.transform.position.y)>1.5f)return false;
+            foreach(var hit in Physics.RaycastAll(from,(to-from).normalized,Vector3.Distance(from,to),~0,QueryTriggerInteraction.Ignore))
+                if(!hit.transform.IsChildOf(Player.transform)&&!hit.transform.IsChildOf(watch.transform)&&!hit.transform.IsChildOf(Friend.transform))return false;
+            return true;
+        }
         void Awake(){closed=door.localRotation;watch.gameObject.SetActive(false);}
         void Update()
         {
@@ -46,7 +55,7 @@ namespace DeliveryService.Mok
                 if(watchAgent.enabled&&watchAgent.isOnNavMesh){watchAgent.ResetPath();watchAgent.isStopped=true;}
                 var animator=watch.GetComponentInChildren<Animator>();if(animator)animator.SetFloat("MoveSpeed",0);
                 Suspicion=0;
-                if(State==Stage.Infiltrate&&!greeted&&Vector3.Distance(Player.transform.position,watch.transform.position)<5){StartCoroutine(Greet());return;}
+                if(State==Stage.Infiltrate&&!greeted&&CanGreet()){StartCoroutine(Greet());return;}
 
             }
             var keyboard=Keyboard.current;if(keyboard==null||!Player.CanAct)return;
@@ -56,7 +65,7 @@ namespace DeliveryService.Mok
         }
         public bool Interact()
         {
-            if(Busy||!Player.CanAct||Time.timeScale<=0||!Target||Vector3.Distance(Player.transform.position,Target.position)>2.5f)return false;
+            if(Busy||wireEndedFrame==Time.frameCount||!Player.CanAct||Time.timeScale<=0||!Target||Vector3.Distance(Player.transform.position,Target.position)>2.5f)return false;
             if(State==Stage.Change){StartCoroutine(Change());return true;}
             if(State==Stage.Infiltrate){StartCoroutine(Open());return true;}if(State==Stage.Disable&&wirePanel)return wirePanel.Begin();return false;
         }
@@ -73,7 +82,9 @@ namespace DeliveryService.Mok
             if(Channels==monitors.Length){CamerasDisabled=true;State=Stage.Leave;Say(dialogue.disabled);Friend.ScriptedTravel=false;Friend.Following=true;}
         }
         public bool BeginWireInteraction(){if(State!=Stage.Disable||Busy||!Player.CanAct||Time.timeScale<=0)return false;Busy=true;Lock();Say(wirePanel.dialogue.hint);return true;}
-        public void EndWireInteraction(){Unlock();Busy=false;}
+        // F로 배선판을 닫은 프레임에 같은 F로 다시 열리지 않게 한다.
+        int wireEndedFrame=-1;
+        public void EndWireInteraction(){Unlock();Busy=false;wireEndedFrame=Time.frameCount;}
         public void ResolveWire(bool success){
             if(success){foreach(var monitor in monitors)monitor.SetDisabled(true);Channels=monitors.Length;CamerasDisabled=true;Progress=0;State=Stage.Leave;EndWireInteraction();Say(wirePanel.dialogue.success);Friend.ScriptedTravel=false;Friend.Following=true;}
             else StartCoroutine(WireRetry());

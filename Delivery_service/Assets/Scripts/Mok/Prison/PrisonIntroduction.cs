@@ -83,11 +83,13 @@ namespace DeliveryService.Mok
                 firstWork.Begin(this);Subtitle=dialogue.workOrder;
                 while(!firstWork.Sleeping)yield return null;
                 SetCinematic(true);Subtitle="";
+                // 방 복귀 대화 동안 플레이어 몸이 민기를 가리지 않도록 숨긴다(취침 연출 직전에 되돌린다).
+                ShowPlayer(false);
                 yield return JoinInCell();
                 filmCamera.transform.SetPositionAndRotation(cellCamera.position,cellCamera.rotation);
                 foreach(var line in dialogue.returnCell){Subtitle=line;yield return Wait(dialogue.lineSeconds);}
                 Subtitle=dialogue.bedtime;yield return Wait(dialogue.lineSeconds);
-                Subtitle="";
+                Subtitle="";ShowPlayer(true);
                 bedtimeView=GetComponent<PrisonBedtimePresentation>();if(!bedtimeView)bedtimeView=gameObject.AddComponent<PrisonBedtimePresentation>();
                 yield return bedtimeView.LieDown(this);
                 yield return Wait(.6f);
@@ -100,6 +102,8 @@ namespace DeliveryService.Mok
             Subtitle = ""; Card = dialogue.daysLater;
             if(lighting)lighting.RestoreDay();
             State=Stage.Cell;PlacePlayer();RestoreMingiToCell();
+            // 자고 일어난 뒤 감방 대화에서도 플레이어 몸이 화면을 가리지 않게 숨긴다.
+            ShowPlayer(false);
             filmCamera.transform.SetPositionAndRotation(cellCamera.position,cellCamera.rotation);
             yield return Wait(2.5f);
             yield return FadeTo(0); Card = "";
@@ -107,7 +111,7 @@ namespace DeliveryService.Mok
             yield return FadeTo(1);
             Subtitle=""; Card=dialogue.morning;
             yield return Wait(1.5f);
-            SetCinematic(false); State=Stage.Yard; mingi.Following=true;
+            ShowPlayer(true);SetCinematic(false); State=Stage.Yard; mingi.Following=true;
             yield return FadeTo(0); Card="";
             walkConversation=StartCoroutine(YardConversation());
         }
@@ -117,7 +121,8 @@ namespace DeliveryService.Mok
             if(State==Stage.Yard)Subtitle="";
             walkConversation=null;
         }
-        public void WorkView(bool active,Vector3 table){SetCinematic(active);if(active){filmCamera.transform.position=table+new Vector3(.38f,1.15f,-1.15f);filmCamera.transform.LookAt(table);Subtitle="";}}
+        // 판자 작업 시점은 조작 구간이라 오른쪽 아래 건너뛰기 안내를 띄우지 않는다.
+        public void WorkView(bool active,Vector3 table){SetCinematic(active);if(active){StoryCutscene.Exit(this);filmCamera.transform.position=table+new Vector3(.38f,1.15f,-1.15f);filmCamera.transform.LookAt(table);Subtitle="";}}
         public void WorkEvening(){StartCoroutine(Evening());}
         IEnumerator Evening(){yield return FadeTo(1);lighting.SetEvening();Card=dialogue.evening;Subtitle=dialogue.workEnd;yield return Wait(2);yield return FadeTo(0);Card="";firstWork.ReadyToSleep=true;}
         void Update()
@@ -197,11 +202,25 @@ namespace DeliveryService.Mok
         {
             if(informantEntrance)informantEntrance.Finish();
             if(bedtimeView)bedtimeView.Restore();
-            if(firstWork)firstWork.Cancel();
+            if(firstWork)firstWork.Cancel();ShowPlayer(true);
             StopAllCoroutines();if(meetingPresentation)meetingPresentation.End();
             if(lighting)lighting.RestoreDay();
             PlacePlayer();RestoreMingiToCell();mugshotActor.gameObject.SetActive(false);
             Fade=Flash=0;Card=Subtitle="";State=Stage.Complete;SetCinematic(false);mingi.Following=true;
+        }
+        readonly System.Collections.Generic.List<Component> hiddenPlayer=new System.Collections.Generic.List<Component>();
+        void ShowPlayer(bool visible)=>SetPlayerVisible(mission.player,hiddenPlayer,visible);
+        // 컷신·조리 화면용: 플레이어 몸과 손에 든 핸드폰(화면 캔버스 포함)을 함께 숨기고, 숨겼던 것만 되돌린다.
+        public static void SetPlayerVisible(PlayerCombat player,System.Collections.Generic.List<Component> hidden,bool visible)
+        {
+            if(visible){foreach(var c in hidden){if(c is Renderer r&&r)r.enabled=true;else if(c is Canvas cv&&cv)cv.enabled=true;}hidden.Clear();return;}
+            if(!player)return;
+            var roots=new System.Collections.Generic.List<Transform>{player.transform};
+            var phone=player.GetComponentInChildren<PhoneController>(true);if(phone&&phone.VisualRoot)roots.Add(phone.VisualRoot);
+            foreach(var root in roots){
+                foreach(var r in root.GetComponentsInChildren<Renderer>(true))if(r.enabled&&!hidden.Contains(r)){r.enabled=false;hidden.Add(r);}
+                foreach(var cv in root.GetComponentsInChildren<Canvas>(true))if(cv.enabled&&cv.renderMode==RenderMode.WorldSpace&&!hidden.Contains(cv)){cv.enabled=false;hidden.Add(cv);}
+            }
         }
         void PlacePlayer()
         {

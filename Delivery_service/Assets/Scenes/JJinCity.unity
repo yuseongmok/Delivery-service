@@ -1049366,7 +1049366,7 @@ MonoBehaviour:
   wipeSpeed: 1
   windClearThreshold: 15
   windClearRate: 1
-  rainParticle: {fileID: 6770126046979730518}
+  rainParticle: {fileID: 0}
   rainAudioSource: {fileID: 0}
   dizzyOverlayUI: {fileID: 650761912}
   tornadoFadeUI: {fileID: 197068272}
@@ -1645635,11 +1645635,6 @@ RectTransform:
   m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 0, y: 0}
   m_Pivot: {x: 0.5, y: 0.5}
---- !u!198 &6770126046979730518 stripped
-ParticleSystem:
-  m_CorrespondingSourceObject: {fileID: 1043787292959827748, guid: 81d25a522820ace41a0074f256e0dd27, type: 3}
-  m_PrefabInstance: {fileID: 8838976801363128845}
-  m_PrefabAsset: {fileID: 0}
 --- !u!114 &6858517157056938763
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1647734,7 +1647729,8 @@ PrefabInstance:
       value: 0
       objectReference: {fileID: 0}
     m_RemovedComponents: []
-    m_RemovedGameObjects: []
+    m_RemovedGameObjects:
+    - {fileID: 2201909657343153557, guid: 81d25a522820ace41a0074f256e0dd27, type: 3}
     m_AddedGameObjects: []
     m_AddedComponents:
     - targetCorrespondingSourceObject: {fileID: 5621022810601441953, guid: 81d25a522820ace41a0074f256e0dd27, type: 3}

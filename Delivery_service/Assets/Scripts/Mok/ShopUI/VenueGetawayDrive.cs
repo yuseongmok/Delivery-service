@@ -67,7 +67,8 @@ public sealed class VenueGetawayDrive : MonoBehaviour {
   if(!ExternalInput)Input(PrologueKeyboard.Vertical,PrologueKeyboard.Horizontal);
   if(PrologueKeyboard.Pressed(Key.R)){transform.SetPositionAndRotation(lastSafe,lastRotation);Speed=0;}
   while(RouteIndex<route.Length&&Vector3.Distance(transform.position,route[RouteIndex].position)<7)RouteIndex++;
-  var goal=guidance.Marker(transform.position,mission.driveEnd.position,true);
+  // 도로 중간 경유 표시 없이 차 버리는 곳만 가리킨다.
+  var goal=mission.driveEnd.position;
   bool chased=false;
   bool close=Vector3.Distance(transform.position,mission.driveEnd.position)<6;
   mission.objective.text=chased?("조직원 차량 추격 · "+(pursuit.LostSeconds>0?"추격을 따돌리는 중":"거리를 벌리고 시야를 끊으세요")):close?(CanAbandon?"추적을 끊기 · [F] 차를 버리고 가게로 돌아가기":"차를 버릴 장소 · 완전히 정차하세요"):"추적을 끊기 · 지정 장소까지 직접 운전";

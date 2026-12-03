@@ -18,6 +18,7 @@ namespace DeliveryService.Mok.NewCity
 
         [Header("목적지 오토바이 스폰 설정")]
         [SerializeField] string bikeSpawnObjectName = "HarborTunnelBikeSpawn";
+        [Tooltip("사용하지 않음: 목적지 씬에 있는 오토바이를 옮긴다.")]
         [SerializeField] GameObject motorcyclePrefab;
 
         [SerializeField] bool useBikeFallbackCoordinates = false;
@@ -182,12 +183,10 @@ namespace DeliveryService.Mok.NewCity
                     try { activeBike.ExitBike(); } catch { }
                 }
 
-                if (motorcyclePrefab == null)
-                {
-                    activeBike.transform.SetParent(null, true);
-                    DontDestroyOnLoad(activeBike.gameObject);
-                    carriedBike = activeBike;
-                }
+                // 목적지에 오토바이가 없을 때만 쓰도록 타고 온 오토바이를 씬 전환 동안 유지한다.
+                activeBike.transform.SetParent(null, true);
+                DontDestroyOnLoad(activeBike.gameObject);
+                carriedBike = activeBike;
             }
 
             var operation = SceneManager.LoadSceneAsync(scene, LoadSceneMode.Single);
@@ -318,13 +317,7 @@ namespace DeliveryService.Mok.NewCity
 
             MotorcycleController targetBike = null;
 
-            if (motorcyclePrefab != null)
-            {
-                if (carriedBike != null) Destroy(carriedBike.gameObject);
-                GameObject spawned = Instantiate(motorcyclePrefab, targetBikePos, targetBikeRot);
-                targetBike = spawned.GetComponentInChildren<MotorcycleController>(true);
-            }
-            else
+            // 새로 생성하지 않는다. 목적지 씬에 있는 오토바이를 옮겨 오토바이가 두 대가 되지 않게 한다.
             {
                 // 목적지 씬(JJinCity)에 이미 배치된 오토바이가 있으면 그 오토바이를 이동, 없으면 타고 온 오토바이를 이동
                 var sceneBikes = FindObjectsByType<MotorcycleController>(FindObjectsSortMode.None);

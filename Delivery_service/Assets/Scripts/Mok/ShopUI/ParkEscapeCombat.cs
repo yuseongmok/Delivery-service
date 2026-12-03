@@ -97,9 +97,33 @@ namespace DeliveryService.Mok
             if (!c)
             {
                 c = e.gameObject.AddComponent<ParkCoverActor>();
-                c.cover = sequence.enemyCover[coverIndex % sequence.enemyCover.Length];
+                c.cover = FreeCover(e);
                 c.phase = coverIndex++ * 1.6f;
             }
+        }
+
+        // 같은 엄폐 자리를 두 명이 노리면 서로 밀어내며 앞뒤로 떨린다. 살아 있는 조직원이 쓰지 않는 자리를 주고,
+        // 자리가 모자라면 엄폐물 옆에 자리를 하나 더 만든다.
+        private readonly List<Transform> extraCover = new List<Transform>();
+        private Transform FreeCover(CitizenCombat self)
+        {
+            var taken = new HashSet<Transform>(M.Enemies.Where(o => o && o != self && o.Health > 0 && !o.Npc.IsDead).Select(o => o.GetComponent<ParkCoverActor>()).Where(a => a && a.cover).Select(a => a.cover));
+            var all = sequence.enemyCover.Concat(extraCover).Where(t => t).ToList();
+            for (int i = 0; i < all.Count; i++)
+            {
+                var t = all[(coverIndex + i) % all.Count];
+                if (!taken.Contains(t)) return t;
+            }
+
+            var origin = sequence.enemyCover[coverIndex % sequence.enemyCover.Length];
+            int n = extraCover.Count;
+            var spot = origin.position + origin.right * ((n % 2 == 0 ? 1 : -1) * 1.3f * (n / 2 + 1));
+            if (NavMesh.SamplePosition(spot, out var hit, 1.5f, NavMesh.AllAreas)) spot = hit.position;
+            var slot = new GameObject("추가 엄폐 자리 " + (n + 1)).transform;
+            slot.SetPositionAndRotation(spot, origin.rotation);
+            slot.SetParent(origin.parent, true);
+            extraCover.Add(slot);
+            return slot;
         }
 
         public void UpdateCover(bool allow)

@@ -22,8 +22,8 @@ namespace DeliveryService.Mok.Editor
             foreach(var name in new[]{"창고 칸막이 왼쪽","창고 칸막이 오른쪽","창고 앞 벽 왼쪽","창고 앞 벽 오른쪽"})m.transform.Find(name).GetComponent<Renderer>().sharedMaterial=wall;
             m.oven.GetComponent<Renderer>().enabled=false;
             foreach(var supply in m.cookingSupplies.GetComponentsInChildren<PrisonPizzaSupply>(true)){
-                var name=supply.ingredient.toppingName+" 안내";if(m.transform.Find(name))continue;
-                var go=new GameObject(name);go.transform.SetParent(m.transform,false);go.transform.position=supply.transform.position+Vector3.up*.3f;go.transform.rotation=Quaternion.Euler(0,180,0);
+                var name=supply.ingredient.toppingName+" 안내";if(supply.transform.Find(name)||m.transform.Find(name))continue;
+                var go=new GameObject(name);go.transform.SetParent(supply.transform,false);go.transform.position=supply.transform.position+Vector3.up*.3f;go.transform.rotation=Quaternion.Euler(0,180,0);
                 var text=go.AddComponent<TextMesh>();text.text=supply.ingredient.toppingName;text.font=MokUIFont.Font;text.fontSize=48;text.characterSize=.025f;text.anchor=TextAnchor.MiddleCenter;go.GetComponent<Renderer>().sharedMaterial=text.font.material;
             }
             if(!m.transform.Find("피자 재료 폐기통")){var bin=GameObject.CreatePrimitive(PrimitiveType.Cylinder);bin.name="피자 재료 폐기통";bin.transform.SetParent(m.transform);bin.transform.position=new Vector3(35.2f,.5f,-31.5f);bin.transform.localScale=new Vector3(.55f,.5f,.55f);bin.GetComponent<Renderer>().sharedMaterial=AssetDatabase.LoadAssetAtPath<Material>("Assets/DeliveryPrisonChapter/KeysMission/창고 철문.mat");bin.AddComponent<TrashCan>();}

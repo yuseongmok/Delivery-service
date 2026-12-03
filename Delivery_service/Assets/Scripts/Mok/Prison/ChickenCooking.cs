@@ -31,8 +31,11 @@ namespace DeliveryService.Mok {
   };
   void Awake(){if(rawChicken)rawChicken.SetActive(false);if(knife)knifeRest=knife.localPosition;if(pourBottle)bottleRest=pourBottle.localRotation;}
   public void ResetRecipe(){ if (PrisonChickenQuest.Current) PrisonChickenQuest.Current.ResetCustomRecipe(); Current =Step.Cut;Amount=0;Temperature=100;Cuts=Flips=0;mixed=0;hasAngle=false;Message="";rawChicken.SetActive(false);cookedChicken.SetActive(false);}
-  public void Begin(){openedFrame=Time.frameCount;Open=true;hasAngle=false;Message=""; if (PrisonChickenQuest.Current) PrisonChickenQuest.Current.BeginCustomCooking(); }
-  public void Close(){Open=false;if(knife)knife.localPosition=knifeRest;if(pourBottle)pourBottle.localRotation=bottleRest; if(PrisonChickenQuest.Current) PrisonChickenQuest.Current.CloseCustomCooking(); }
+  // 조리 화면에 있는 동안만 플레이어 몸과 핸드폰을 숨긴다(F로 나오거나 끝나면 되돌린다).
+  readonly System.Collections.Generic.List<Component> hiddenPlayer=new System.Collections.Generic.List<Component>();
+  void OnDisable(){PrisonIntroduction.SetPlayerVisible(null,hiddenPlayer,true);}
+  public void Begin(){if(mission&&mission.prison)PrisonIntroduction.SetPlayerVisible(mission.prison.player,hiddenPlayer,false);openedFrame=Time.frameCount;Open=true;hasAngle=false;Message=""; if (PrisonChickenQuest.Current) PrisonChickenQuest.Current.BeginCustomCooking(); }
+  public void Close(){PrisonIntroduction.SetPlayerVisible(null,hiddenPlayer,true);Open=false;if(knife)knife.localPosition=knifeRest;if(pourBottle)pourBottle.localRotation=bottleRest; if(PrisonChickenQuest.Current) PrisonChickenQuest.Current.CloseCustomCooking(); }
   void LateUpdate(){
    bool visible=mission && mission.State==PrisonChickenMission.Stage.Cook && mission.Collected[0];
    if(rawChicken && rawChicken.activeSelf!=visible)rawChicken.SetActive(visible);

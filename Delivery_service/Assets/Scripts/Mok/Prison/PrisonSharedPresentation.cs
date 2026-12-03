@@ -143,7 +143,7 @@ namespace DeliveryService.Mok {
             if(!target){if(previous)navigation.StopGuidance();previous=null;return;}
             if(previous!=target){previous=target;route.Reset();place.entrance=target;place.mapAnchor=target;navigation.SelectPlace(place);}
             var feet=mission.player.transform.position;feet.y=mission.player.GetComponent<CharacterController>().bounds.min.y+.1f;
-            var guide=route.Marker(feet,target.position,false);if(keys.State==PrisonKeysMission.Stage.Serve)guide=PrisonMealCart.ClearancePoint(guide);StoryTargetDiamond.Place(marker,mission.player.View,guide+Vector3.up,feet,target.name,Vector3.Distance(mission.player.transform.position,target.position));
+            var guide=route.Marker(feet,target.position,false);if(keys.State==PrisonKeysMission.Stage.Serve)guide=PrisonMealCart.ClearancePoint(guide);StoryTargetDiamond.Place(marker,mission.player.View,guide+Vector3.up,feet,keys.serving&&keys.serving.Meal&&target==keys.serving.Meal.transform?"피자":target.name,Vector3.Distance(mission.player.transform.position,target.position));
             if(Vector3.Distance(feet,target.position)<3&&!keys.LeadingGuard&&keys.State!=PrisonKeysMission.Stage.Steal&&keys.State!=PrisonKeysMission.Stage.Rejoin)objective.text+="\n[F] 상호작용";
         }
     }

@@ -81,6 +81,8 @@ namespace DeliveryService.Mok
         IEnumerator Home(bool skipDialogue=false)
         {
             State=Stage.Conversation;Lock(true);
+            // 감방 대화와 다음 날 컷신 동안 플레이어 몸·핸드폰이 화면을 가리지 않게 숨긴다.
+            PrisonIntroduction.SetPlayerVisible(Player,hiddenPlayer,false);
             if(skipDialogue){
                 Fade=1;var cc=Player.GetComponent<CharacterController>();cc.enabled=false;
                 Player.transform.SetPositionAndRotation(cell.position,cell.rotation);cc.enabled=true;
@@ -97,8 +99,10 @@ namespace DeliveryService.Mok
             yield return new WaitForSeconds(dialogue.nextDaySeconds);
             showingNextDay=false;yield return Blackout(0);
             yield return Lines(new[]{dialogue.nextDayLine});
+            PrisonIntroduction.SetPlayerVisible(Player,hiddenPlayer,true);
             Lock(false);mingi.Following=true;State=Stage.Complete;
         }
+        readonly System.Collections.Generic.List<Component> hiddenPlayer=new System.Collections.Generic.List<Component>();
         IEnumerator Lines(string[] lines,float seconds=-1)
         {
             // 대사: F 다음 줄, Space 남은 대사 건너뛰기(StoryCutscene 공통 조작)

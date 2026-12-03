@@ -51,7 +51,7 @@ namespace DeliveryService.Mok.Editor
                 root = At("탈옥 이후 · 돈 회수와 새로운 삶", null, Vector3.zero);
                 film = root.gameObject.AddComponent<AftermathFilm>();
                 film.film = At("시네마틱 카메라", root, Vector3.zero).gameObject.AddComponent<Camera>();
-                film.film.nearClipPlane = .04f; film.film.farClipPlane = 400;
+                film.film.nearClipPlane = .04f; film.film.farClipPlane = 2000; // 스카이돔(반지름 약 840m) 전체가 보이도록
                 film.film.gameObject.AddComponent<AudioListener>();
                 film.sound = root.gameObject.AddComponent<AudioSource>(); film.voice = root.gameObject.AddComponent<AudioSource>(); film.ambience = root.gameObject.AddComponent<AudioSource>();
                 film.ambience.clip = Audio("roomAmbience"); film.ambience.loop = true;

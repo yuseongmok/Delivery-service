@@ -5,7 +5,8 @@ namespace DeliveryService.Mok {
 [DefaultExecutionOrder(2050)]
 public sealed class ParkCoverActor : MonoBehaviour {
  public Transform cover;public float phase;
- public bool AtCover=>cover&&Vector3.ProjectOnPlane(transform.position-cover.position,Vector3.up).magnitude<.65f;
+ // 도착 판정과 이탈 판정 거리를 달리해 경계에서 달리기·웅크리기가 매 프레임 바뀌며 떨리지 않게 한다.
+ public bool AtCover{get{if(!cover)return settled=false;float d=Vector3.ProjectOnPlane(transform.position-cover.position,Vector3.up).magnitude;settled=d<(settled?1.2f:.65f);return settled;}}bool settled;
  public bool CanFire{get;private set;}
  CitizenCombat combat;NavMeshAgent agent;Animator animator;GangFirearm gun;
  Transform hips,leftThigh,leftShin,leftFoot,rightThigh,rightShin,rightFoot;

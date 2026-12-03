@@ -73,7 +73,9 @@ namespace DeliveryService.Mok {
    Say(dialogue.start,7);
   }
   public void DiscardIngredient(int index){Collected[index]=false;ingredients[index].gameObject.SetActive(true);Say("정량 초과 · "+ingredients[index].name+" 다시 가져오기");}
-  public void DeveloperComplete(){StopAllCoroutines();if(defense)defense.ResetDefense();if(PrisonChickenQuest.Current)PrisonChickenQuest.Current.CloseCustomCooking();LeaveCooking();if(prison.introduction.meetingPresentation)prison.introduction.meetingPresentation.End();carrying.SetActive(false);foreach(var e in enemies)e.gameObject.SetActive(false);Fade=0;Failing=false;Subtitle="";State=Stage.Complete;prison.introduction.mingi.Following=true;}
+  public void DeveloperComplete(){StopAllCoroutines();if(defense)defense.ResetDefense();if(PrisonChickenQuest.Current)PrisonChickenQuest.Current.CloseCustomCooking();LeaveCooking();if(prison.introduction.meetingPresentation)prison.introduction.meetingPresentation.End();carrying.SetActive(false);foreach(var e in enemies)e.gameObject.SetActive(false);Fade=0;Failing=false;Subtitle="";State=Stage.Complete;ClearKitchen();prison.introduction.mingi.Following=true;}
+  // 미션이 끝나면 조리대에 남은 치킨을 치운다.
+  void ClearKitchen(){if(cooking.rawChicken)cooking.rawChicken.SetActive(false);if(cooking.cookedChicken)cooking.cookedChicken.SetActive(false);}
   public void LeaveCooking(){cooking.Close();Lock(false,null);}
   public void FinishCooking(){LeaveCooking();State=Stage.Carry;carrying.SetActive(true);prison.introduction.mingi.Following=true;Say(dialogue.cooked);}
   public void MakeNoise(bool oil){
@@ -110,7 +112,7 @@ namespace DeliveryService.Mok {
    var skip=new StoryCutscene.LineSkip();
    foreach(var line in dialogue.delivery){if(skip.Skipping)break;Subtitle=line;if(meeting)meeting.ShowLine(line);yield return StoryCutscene.WaitLine(dialogue.lineSeconds,skip);}
    if(meeting)meeting.End();
-   Subtitle="";Lock(false,null);State=Stage.Complete;prison.introduction.mingi.Following=true;
+   Subtitle="";Lock(false,null);State=Stage.Complete;ClearKitchen();prison.introduction.mingi.Following=true;
   }
   void Lock(bool value,Transform shot){
    var move=Player.GetComponent<PlayerMove>();var look=Player.GetComponentInChildren<CameraMove>();var interaction=Player.GetComponent<PlayerInteraction>();var phone=Player.GetComponentInChildren<PhoneController>(true);
