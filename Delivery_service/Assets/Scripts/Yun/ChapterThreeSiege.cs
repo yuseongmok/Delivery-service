@@ -59,7 +59,10 @@ namespace DeliveryService.Yun
         public CitizenCombat reinforcementPrefab;
         public Transform[] reinforcementPoints;
         public Transform[] defenseCoverPoints;
-        readonly Dictionary<CitizenCombat,ParkCoverActor> coverActors=new Dictionary<CitizenCombat,ParkCoverActor>();
+        public Transform playerCoverStand;
+        Transform outsideBattleCover, insideBattleCover;
+        public bool BattleCoverVisible => outsideBattleCover && insideBattleCover && outsideBattleCover.gameObject.activeSelf && insideBattleCover.gameObject.activeSelf;
+        readonly Dictionary<CitizenCombat,SiegeCoverActor> coverActors=new Dictionary<CitizenCombat,SiegeCoverActor>();
         readonly List<GameObject> hiddenCivilians=new List<GameObject>();
         readonly List<NPCManager> suspendedPopulation=new List<NPCManager>();
         bool populationHidden;
@@ -79,7 +82,7 @@ namespace DeliveryService.Yun
         int spawnIndex;
         UnityEngine.AI.NavMeshAgent cinematicAgent;
         bool cinematicAgentWasEnabled;
-        [TextArea] public string[] reopenLines = { "플레이어: 셔터 닫고 버티면 안 돼?", "민기: 가만히 있으면 뚫고 들어와. 열고 입구에서 막아야 해.", "민기: 박진웅이 올 때까지만 버티자." };
+        [TextArea] public string[] reopenLines = new string[0];
         public GameObject dialogueRoot;
         public Text subtitle, objective, prompt;
         public GameObject objectiveCard;
@@ -175,9 +178,17 @@ namespace DeliveryService.Yun
         }
         void Awake()
         {
+            SetBattleCoverVisible(false);
             foreach(var shutter in additionalShutters) shutter.Initialize();
             if (entranceSlats != null) slatClosedY = entranceSlats.Select(t => t.localPosition.y).ToArray();
             SetEntranceClosed(0);
+        }
+        void SetBattleCoverVisible(bool visible)
+        {
+            if(!outsideBattleCover)outsideBattleCover=transform.Find("Yun 매장 외부 총격전 엄폐물");
+            if(!insideBattleCover)insideBattleCover=transform.Find("Yun 플레이어 매장 엄폐물");
+            if(outsideBattleCover)outsideBattleCover.gameObject.SetActive(visible);
+            if(insideBattleCover)insideBattleCover.gameObject.SetActive(visible);
         }
         void SetEntranceClosed(float amount)
         {
@@ -206,6 +217,7 @@ namespace DeliveryService.Yun
             foreach(var enemy in replacements) if(enemy) Destroy(enemy.gameObject);
             replacements.Clear(); attackers.Clear();
             coverActors.Clear();RestoreCivilians();
+            SetBattleCoverVisible(false);
             foreach(var vehicle in arrivalVehicles ?? new Transform[0]) if(vehicle) vehicle.gameObject.SetActive(false);
             // The previous sequence invokes its event before its final fade/unlock.
             // Wait for that handoff so it cannot overwrite this sequence's input lock.
@@ -328,6 +340,7 @@ namespace DeliveryService.Yun
             if (mingi) mingi.reach = 0;
             yield return Dialogue(reopenLines, false, false);
             HideCivilians();
+            SetBattleCoverVisible(true);
             State=Phase.Reopening;
             yield return ReopenEntrance();
             EndDialogueCamera(); subtitle.text=""; dialogueRoot.SetActive(false);
@@ -355,7 +368,7 @@ namespace DeliveryService.Yun
             var agent=actor.GetComponent<UnityEngine.AI.NavMeshAgent>(); bool wasAgent=agent && (agent.enabled || cinematicAgent==agent && cinematicAgentWasEnabled);
             cinematicAgent=agent; cinematicAgentWasEnabled=wasAgent;
             if(agent) agent.enabled=false;
-            subtitle.text="민기: 내가 열게. 입구를 봐."; FrameSpeaker(subtitle.text);
+            subtitle.text=""; FrameSpeaker("민기:");
             bool route=switchWalkPath!=null && switchWalkPath.Length>0;
             if(route && !skip.Skipping)
             {
@@ -378,7 +391,7 @@ namespace DeliveryService.Yun
             actor.reach=1;
             for(float t=0;t<.3f&&!SkipAction();t+=Time.deltaTime) yield return null;
             actor.reach=0; actor.rightContact=null; Shot(shutterShot);
-            subtitle.text="민기: 온다. 여기서 버텨!";
+            subtitle.text="";
             for(float t=0;t<shutterCloseSeconds&&!SkipAction();t+=Time.deltaTime) {SetFrontClosed(1-Mathf.SmoothStep(0,1,t/shutterCloseSeconds));yield return null;}
             SetFrontClosed(0);
             if(agent && wasAgent) {agent.enabled=true;agent.Warp(actor.transform.position);}
@@ -396,7 +409,7 @@ namespace DeliveryService.Yun
                 var enemy=Instantiate(reinforcementPrefab,hit.position,point.rotation,transform);
                 enemy.missionEnemy=true;enemy.usesFirearm=true;enemy.ExternalAttackControl=true;
                 enemy.gameObject.SetActive(true); enemy.Provoke(player);
-                var cover=enemy.GetComponent<ParkCoverActor>();if(!cover)cover=enemy.gameObject.AddComponent<ParkCoverActor>();
+                var cover=enemy.GetComponent<SiegeCoverActor>();if(!cover)cover=enemy.gameObject.AddComponent<SiegeCoverActor>();
                 cover.cover=point;cover.phase=index*.6f;cover.Tick(false,player);
                 coverActors.Add(enemy,cover);attackers.Add(enemy); replacements.Add(enemy);
             }
@@ -433,10 +446,11 @@ namespace DeliveryService.Yun
         {
             busy=true; Lock(); skip.Skipping=false;
             foreach(var cover in coverActors.Values)if(cover)cover.Stop();
+            SetBattleCoverVisible(false);
             foreach(var enemy in attackers) if(enemy && enemy.isActiveAndEnabled)
             { enemy.EndFight(); enemy.Npc.ExternalControl=true; var a=enemy.GetComponent<UnityEngine.AI.NavMeshAgent>(); if(a && a.enabled && a.isOnNavMesh) a.isStopped=true; }
             BeginDialogueCamera(); dialogueRoot.SetActive(true); Shot(arrivalShot);
-            subtitle.text="민기: 저 차들… 박진웅이 왔어.";
+            subtitle.text="";
             var ends=arrivalVehicles.Select(v=>v.position).ToArray();
             var center=ends.Aggregate(Vector3.zero,(a,b)=>a+b)/ends.Length+Vector3.up;
             foreach(var offset in new[]{new Vector3(0,2,7),new Vector3(-7,2,3),new Vector3(7,2,3),new Vector3(0,2,-7)})
@@ -561,6 +575,7 @@ namespace DeliveryService.Yun
         }
         void OnDisable()
         {
+            SetBattleCoverVisible(false);
             StopAllCoroutines(); StoryCutscene.Exit(this); Unlock();
             if(stagingFade && previous && previous.chapter.blackout)previous.chapter.blackout.color=stagingFadeOriginal;
             stagingFade=false;
