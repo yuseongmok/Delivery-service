@@ -22,7 +22,7 @@ namespace DeliveryService.Yun.Editor
         {
             EditorApplication.playModeStateChanged += state => {
                 if (!SessionState.GetBool("Yun.Siege.Test", false)) return;
-                if (state == PlayModeStateChange.EnteredPlayMode) { checks = CheckPlay(); next = EditorApplication.timeSinceStartup + 5; deadline = next + 180; EditorApplication.update += Tick; }
+                if (state == PlayModeStateChange.EnteredPlayMode) { checks = CheckPlay(); next = EditorApplication.timeSinceStartup + 5; deadline = next + 240; EditorApplication.update += Tick; }
                 if (state == PlayModeStateChange.EnteredEditMode) { SessionState.SetBool("Yun.Siege.Test", false); EditorApplication.Exit(SessionState.GetInt("Yun.Siege.Result", 1)); }
             };
         }
@@ -31,6 +31,66 @@ namespace DeliveryService.Yun.Editor
             EditorSceneManager.OpenScene("Assets/Scenes/YamajakiChapter.unity");
             SessionState.SetBool("Yun.Siege.Test", true); SessionState.SetInt("Yun.Siege.Result", 1); EditorApplication.EnterPlaymode();
         }
+        public static void InstallCoverBattleAndTestBatch()
+        {
+            try
+            {
+                var scene=EditorSceneManager.OpenScene("Assets/Scenes/YamajakiChapter.unity");
+                EditorSceneManager.SaveScene(scene,"Logs/SiegeBackups/Yamajaki-cover-battle-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".unity",true);
+                foreach(var surface in UnityEngine.Object.FindObjectsByType<Unity.AI.Navigation.NavMeshSurface>(FindObjectsSortMode.None))surface.AddData();
+                var m=UnityEngine.Object.FindFirstObjectByType<ChapterThreeSiege>();
+                if(m.defenseCoverPoints!=null && m.defenseCoverPoints.Length>0)throw new Exception("Cover layout already saved");
+                var group=new GameObject("Yun 매장 외부 총격전 엄폐물").transform;group.SetParent(m.transform);
+                var prefab=AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Synty/PolygonCity/Prefabs/Props/SM_Prop_Barrier_01.prefab");
+                Require(prefab,"Synty cover model exists");
+                m.defenseCoverPoints=new Transform[6];
+                for(int i=0;i<6;i++)
+                {
+                    float x=-3.5f+i*1.4f;float z=i%2==0?-7f:-5f;
+                    Require(NavMesh.SamplePosition(new Vector3(x,0,z),out var hit,1,NavMesh.AllAreas),"Outside cover point on navigation "+i);
+                    var post=new GameObject("조직원 엄폐 위치 "+(i+1)).transform;post.SetParent(group);post.position=hit.position;post.rotation=Quaternion.identity;m.defenseCoverPoints[i]=post;
+                    var prop=(GameObject)PrefabUtility.InstantiatePrefab(prefab,scene);prop.name="총격전 엄폐 방호벽 "+(i+1);prop.transform.SetParent(group);
+                    var renderers=prop.GetComponentsInChildren<Renderer>();var bounds=renderers[0].bounds;foreach(var r in renderers.Skip(1))bounds.Encapsulate(r.bounds);
+                    prop.transform.localScale=Vector3.Scale(prop.transform.localScale,new Vector3(1.15f/bounds.size.x,.95f/bounds.size.y,.5f/bounds.size.z));
+                    bounds=renderers[0].bounds;foreach(var r in renderers.Skip(1))bounds.Encapsulate(r.bounds);
+                    var center=hit.position+new Vector3(0,.475f,.85f);prop.transform.position+=center-bounds.center;
+                    foreach(var c in prop.GetComponentsInChildren<Collider>())c.enabled=false;
+                    var solid=new GameObject("엄폐물 충돌과 경로 차단");solid.transform.SetParent(group);solid.transform.position=center;
+                    var box=solid.AddComponent<BoxCollider>();box.size=new Vector3(1.15f,.95f,.5f);
+                    var obstacle=solid.AddComponent<NavMeshObstacle>();obstacle.shape=NavMeshObstacleShape.Box;obstacle.size=box.size;obstacle.carving=true;
+                }
+                EditorUtility.SetDirty(m);EditorSceneManager.MarkSceneDirty(scene);EditorSceneManager.SaveScene(scene);TestBatch();
+            }
+            catch(Exception ex){Debug.LogException(ex);EditorApplication.Exit(1);}
+        }
+        public static void RefineCoverModelsAndTestBatch()
+        {
+            try
+            {
+                var scene=EditorSceneManager.OpenScene("Assets/Scenes/YamajakiChapter.unity");
+                EditorSceneManager.SaveScene(scene,"Logs/SiegeBackups/Yamajaki-cover-models-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".unity",true);
+                var m=UnityEngine.Object.FindFirstObjectByType<ChapterThreeSiege>();
+                var group=m.transform.Find("Yun 매장 외부 총격전 엄폐물");
+                var prefab=AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Synty/PolygonGeneric/Prefabs/Props/SM_Gen_Prop_Crate_01.prefab");
+                Require(prefab,"Synty solid crate exists");
+                foreach(var old in group.Cast<Transform>().Where(t=>t.name.StartsWith("총격전 엄폐 방호벽")).ToArray())UnityEngine.Object.DestroyImmediate(old.gameObject);
+                var solids=group.Cast<Transform>().Where(t=>t.name=="엄폐물 충돌과 경로 차단").ToArray();
+                for(int i=0;i<m.defenseCoverPoints.Length;i++)
+                {
+                    var center=m.defenseCoverPoints[i].position+new Vector3(0,.55f,.85f);
+                    var prop=(GameObject)PrefabUtility.InstantiatePrefab(prefab,scene);prop.name="총격전 엄폐 적재 상자 "+(i+1);prop.transform.SetParent(group);
+                    var renderers=prop.GetComponentsInChildren<Renderer>();var bounds=renderers[0].bounds;foreach(var r in renderers.Skip(1))bounds.Encapsulate(r.bounds);
+                    prop.transform.localScale=Vector3.Scale(prop.transform.localScale,new Vector3(1.2f/bounds.size.x,1.1f/bounds.size.y,.6f/bounds.size.z));
+                    bounds=renderers[0].bounds;foreach(var r in renderers.Skip(1))bounds.Encapsulate(r.bounds);
+                    prop.transform.position+=center-bounds.center;
+                    foreach(var c in prop.GetComponentsInChildren<Collider>())c.enabled=false;
+                    solids[i].position=center;solids[i].GetComponent<BoxCollider>().size=new Vector3(1.2f,1.1f,.6f);
+                    solids[i].GetComponent<NavMeshObstacle>().size=new Vector3(1.2f,1.1f,.6f);
+                }
+                EditorSceneManager.MarkSceneDirty(scene);EditorSceneManager.SaveScene(scene);TestBatch();
+            }
+            catch(Exception ex){Debug.LogException(ex);EditorApplication.Exit(1);}
+        }
         public static void TuneClosingShotAndTestBatch()
         {
             var scene=EditorSceneManager.OpenScene("Assets/Scenes/YamajakiChapter.unity");
@@ -38,6 +98,22 @@ namespace DeliveryService.Yun.Editor
             var m=UnityEngine.Object.FindFirstObjectByType<ChapterThreeSiege>();
             m.closingShot.position=new Vector3(1,2.4f,9);m.closingShot.LookAt(new Vector3(6,1.4f,2));
             EditorSceneManager.MarkSceneDirty(scene);EditorSceneManager.SaveScene(scene);TestBatch();
+        }
+        public static void InstallIntroStagingAndTestBatch()
+        {
+            var scene=EditorSceneManager.OpenScene("Assets/Scenes/YamajakiChapter.unity");
+            EditorSceneManager.SaveScene(scene,"Logs/SiegeBackups/Yamajaki-intro-staging-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".unity",true);
+            var m=UnityEngine.Object.FindFirstObjectByType<ChapterThreeSiege>();
+            Transform Stand(string name,Vector3 p,float yaw)
+            {
+                var t=m.transform.Find(name);if(!t){t=new GameObject(name).transform;t.SetParent(m.transform);}
+                t.SetPositionAndRotation(p,Quaternion.Euler(0,yaw,0));
+                Require(!Physics.OverlapCapsule(p+Vector3.up*.4f,p+Vector3.up*1.6f,.3f,~0,QueryTriggerInteraction.Ignore).Any(c=>!c.GetComponentInParent<NPCControl>()&&!c.GetComponentInParent<AftermathActor>()&&!c.GetComponentInParent<PlayerCombat>()),"Clear saved dialogue stand: "+name);
+                return t;
+            }
+            m.introPlayerStand=Stand("도입 대화 플레이어 자리",new Vector3(9.5f,.08f,17.2f),180);
+            m.introMingiStand=Stand("도입 대화 민기 자리",new Vector3(9.5f,.08f,15),0);
+            EditorUtility.SetDirty(m);EditorSceneManager.MarkSceneDirty(scene);EditorSceneManager.SaveScene(scene);TestBatch();
         }
         static void Tick()
         {
@@ -81,7 +157,8 @@ namespace DeliveryService.Yun.Editor
             m.previous.backDoorLeaf.localRotation=Quaternion.Euler(0,m.previous.backDoorClosedYaw,0);
             m.previous.onSiege.Invoke();
             for(int n=0;n<60 && !m.subtitle.text.Contains("앞도 뒤도");n++)yield return .1f;
-            Require(Vector3.Distance(mingi.transform.position,m.previous.mingiUntie.position)>2,"Mingi walks inside away from closed back door");
+            Require(Vector3.Distance(mingi.transform.position,m.introMingiStand.position)<.1f && mingi.walkSpeed==0,"Mingi starts stationary at saved dialogue stand");
+            Require(Vector3.Dot(mingi.transform.forward,m.player.transform.forward)<-.95f && Vector3.Distance(mingi.transform.position,m.player.transform.position)>2,"Dialogue pair faces each other without overlapping");
             ScreenCapture.CaptureScreenshot("Logs/siege-opening-diagnostic.png");yield return .1f;
             Require(m.conversationCamera.enabled && !m.player.View.enabled && m.DialogueCameraClear,"Opening player shot is unobstructed and exclusive: player="+m.player.transform.position+", mingi="+mingi.transform.position+", camera="+m.conversationCamera.transform.position+", clear="+m.DialogueCameraClear);
             ScreenCapture.CaptureScreenshot("Logs/siege-camera-opening-player.png"); yield return 2f;
@@ -142,23 +219,42 @@ namespace DeliveryService.Yun.Editor
                     yield return .3f;
                 }
                 Require(m.State == ChapterThreeSiege.Phase.Defending && m.ActiveAttackers==6 && !m.entranceBlocker.enabled, "Normal or skipped reopening starts six attackers with open entrance");
-                Require(m.additionalShutters.All(s=>s.blocker.enabled && s.obstacle.enabled),"Side entrance and windows remain closed during defense");
+                Require(m.additionalShutters[0].blocker.enabled && m.additionalShutters.Skip(1).All(s=>!s.blocker.enabled && !s.obstacle.enabled),"All three front shutters open while side entrance stays closed");
+                Require(m.HiddenCivilianCount>0 && !UnityEngine.Object.FindObjectsByType<NPCControl>(FindObjectsSortMode.None).Any(n=>!n.transform.IsChildOf(m.transform)&&n.GetComponent<AftermathActor>()!=mingi),"Wandering civilians hidden during battle");
                 Require(m.player.GetComponent<PlayerWeapon>().Equipped == kind && move.isControllable && !m.dialogueRoot.activeSelf, "Selected weapon and controls restored");
                 Require(!m.conversationCamera.enabled && m.player.View.enabled,"Skip restores gameplay camera");
+                playerCollider.enabled=false;m.player.transform.position=new Vector3(0,1.12f,3);playerCollider.enabled=true;
+                m.player.transform.rotation=Quaternion.Euler(0,180,0);m.player.View.transform.rotation=Quaternion.Euler(0,180,0);m.player.GetComponentInChildren<CameraMove>(true)?.SyncViewFromTransform();
+                bool exposed=false,crouched=false;
+                for(int n=0;n<65;n++)
+                {
+                    var covers=m.GetComponentsInChildren<ParkCoverActor>();
+                    exposed|=covers.Any(c=>c.CanFire);crouched|=covers.Any(c=>c.AtCover&&!c.CanFire);
+                    Require(covers.All(c=>c.transform.position.z<0),"Cover combat stays outside shop");
+                    if(n==30)ScreenCapture.CaptureScreenshot("Logs/siege-cover-battle-"+kind+".png");
+                    yield return .2f;
+                }
+                Require(exposed&&crouched&&m.GetComponentsInChildren<GangFirearm>().Sum(g=>g.Shots)>0,"Cover enemies alternate hiding/exposing and actually fire");
+                var equipped=m.player.GetComponent<PlayerWeapon>();
+                m.player.View.transform.rotation=Quaternion.Euler(-80,180,0);m.player.GetComponentInChildren<CameraMove>(true)?.SyncViewFromTransform();
+                yield return .4f;Require(equipped.Attack(false),"Selected weapon fires during defense");yield return .1f;
+                Require(kind!=WeaponKind.Pistol || equipped.Ammo==90,"Pistol ammunition replenished after shot");
+                m.player.View.transform.rotation=Quaternion.Euler(0,180,0);m.player.GetComponentInChildren<CameraMove>(true)?.SyncViewFromTransform();
                 var positions=m.GetComponentsInChildren<CitizenCombat>().Where(e=>e.IsAggressive).ToDictionary(e=>e,e=>e.transform.position);
                 float remaining=m.DefenseRemaining; Time.timeScale=0; yield return .5f;
                 Require(Mathf.Abs(m.DefenseRemaining-remaining)<.01f,"Defense clock pauses"); Time.timeScale=1;
                 var victim=m.GetComponentsInChildren<CitizenCombat>().First(e=>e.IsAggressive && !m.openingEnemies.Contains(e));
                 victim.ReceiveBullet(m.player,Vector3.forward,1000); yield return 3.7f;
                 Require(m.ActiveAttackers==6 && m.State==ChapterThreeSiege.Phase.Defending,"Casualty is replenished without ending defense");
-                Require(positions.Any(p=>p.Key && p.Key!=victim && p.Key.IsAggressive && (Vector3.Distance(p.Key.transform.position,p.Value)>.5f || (p.Key.GetComponent<GangFirearm>() && p.Key.GetComponent<GangFirearm>().Shots>0))),"Living attackers advance or fire instead of standing idle");
+                Require(m.GetComponentsInChildren<ParkCoverActor>().All(c=>c.transform.position.z<0),"Replacements also remain outside");
                 Time.timeScale=5;
                 for(int n=0;n<110 && m.State==ChapterThreeSiege.Phase.Defending;n++) {if(m.ActiveAttackers>6)throw new Exception("Attacker cap exceeded");yield return .2f;}
                 Time.timeScale=1;
                 Require(m.State==ChapterThreeSiege.Phase.Arrival || m.State==ChapterThreeSiege.Phase.OpeningSecured,"Ninety seconds transitions to arrival");
                 yield return 3f;ScreenCapture.CaptureScreenshot("Logs/siege-arrival-"+kind+".png");yield return 2f;
                 Require(m.State==ChapterThreeSiege.Phase.OpeningSecured && m.arrivalVehicles.All(v=>v.gameObject.activeSelf) && move.isControllable,"Arrival completes and restores control");
-                foreach (var enemy in m.openingEnemies) if(enemy) { enemy.EndFight(); enemy.gameObject.SetActive(false); }
+                Require(m.HiddenCivilianCount==0,"Civilian visibility restored after battle");
+                foreach (var enemy in m.openingEnemies) if(enemy) { if(enemy.Npc)enemy.EndFight(); enemy.gameObject.SetActive(false); }
             }
             DeveloperCheats.SetInvincible(false);
         }

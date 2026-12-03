@@ -47,7 +47,9 @@ namespace DeliveryService.Yun
             }
         }
         public AdditionalShutter[] additionalShutters = new AdditionalShutter[0];
-        public Transform closingShot;
+        public Transform closingShot, introPlayerStand, introMingiStand;
+        bool stagingFade;
+        Color stagingFadeOriginal;
         public float shutterRise = 2.8f, interactionReach = 2.5f, lineSeconds = 4f;
         public GameObject pistolDisplay, gatlingDisplay;
         public GameObject mingiPhone, mingiPistol;
@@ -56,6 +58,13 @@ namespace DeliveryService.Yun
         public CitizenCombat[] openingEnemies;
         public CitizenCombat reinforcementPrefab;
         public Transform[] reinforcementPoints;
+        public Transform[] defenseCoverPoints;
+        readonly Dictionary<CitizenCombat,ParkCoverActor> coverActors=new Dictionary<CitizenCombat,ParkCoverActor>();
+        readonly List<GameObject> hiddenCivilians=new List<GameObject>();
+        readonly List<NPCManager> suspendedPopulation=new List<NPCManager>();
+        bool populationHidden;
+        float nextPopulationCheck;
+        public int HiddenCivilianCount=>hiddenCivilians.Count;
         public Transform switchStand, switchShot, shutterShot, arrivalShot;
         public Transform[] switchWalkPath;
         public Transform[] arrivalVehicles, arrivalStarts;
@@ -123,8 +132,9 @@ namespace DeliveryService.Yun
             {
                 var direction = Quaternion.AngleAxis(angle, Vector3.up) * forward;
                 direction = (direction + Vector3.up * .08f).normalized;
-                float distance = dialogueDistance;
-                foreach (var hit in Physics.SphereCastAll(dialogueAim, .16f, direction, dialogueDistance, ~0, QueryTriggerInteraction.Ignore))
+                float requestedDistance=State==Phase.Intro ? 1.65f : dialogueDistance;
+                float distance = requestedDistance;
+                foreach (var hit in Physics.SphereCastAll(dialogueAim, .16f, direction, requestedDistance, ~0, QueryTriggerInteraction.Ignore))
                 {
                     if (hit.transform.IsChildOf(dialogueSpeaker)) continue;
                     distance = Mathf.Min(distance, Mathf.Max(0, hit.distance - .12f));
@@ -195,6 +205,7 @@ namespace DeliveryService.Yun
             busy = true;
             foreach(var enemy in replacements) if(enemy) Destroy(enemy.gameObject);
             replacements.Clear(); attackers.Clear();
+            coverActors.Clear();RestoreCivilians();
             foreach(var vehicle in arrivalVehicles ?? new Transform[0]) if(vehicle) vehicle.gameObject.SetActive(false);
             // The previous sequence invokes its event before its final fade/unlock.
             // Wait for that handoff so it cannot overwrite this sequence's input lock.
@@ -212,33 +223,28 @@ namespace DeliveryService.Yun
             player.GetComponent<PlayerWeapon>().Equip(WeaponKind.None);
             foreach(var shutter in additionalShutters) shutter.SetClosed(0);
             State = Phase.Intro;
-            // The captivity sequence leaves Mingi facing the closed back door.
-            // Walk inside before framing the conversation; do not film through that door.
-            Lock(); BeginDialogueCamera(); dialogueRoot.SetActive(true); subtitle.text=""; skip.Skipping=false;
+            // Stage the pair under a blackout; no visible walk through the player.
+            Lock(); dialogueRoot.SetActive(true); subtitle.text=""; skip.Skipping=false;
+            var blackout=previous.chapter.blackout;
+            if(blackout) { stagingFadeOriginal=blackout.color;stagingFade=true;blackout.color=Color.black; }
+            yield return null;
             var actor=previous.chapter.mingiActor;
             var agent=actor.GetComponent<UnityEngine.AI.NavMeshAgent>();
             cinematicAgent=agent; cinematicAgentWasEnabled=agent && agent.enabled;
             if(agent) agent.enabled=false;
-            if(switchWalkPath!=null && switchWalkPath.Length>0)
-            {
-                int nearest=Enumerable.Range(0,switchWalkPath.Length).OrderBy(i=>Vector3.Distance(actor.transform.position,switchWalkPath[i].position)).First();
-                var start=switchWalkPath[0].position;
-                foreach(var point in switchWalkPath.Skip(nearest))
-                {
-                    while(Vector3.Distance(actor.transform.position,point.position)>.06f && !SkipAction())
-                    {
-                        var direction=Vector3.ProjectOnPlane(point.position-actor.transform.position,Vector3.up);
-                        if(direction.sqrMagnitude>.01f) actor.transform.rotation=Quaternion.LookRotation(direction);
-                        actor.walkSpeed=1.8f;actor.transform.position=Vector3.MoveTowards(actor.transform.position,point.position,1.8f*Time.deltaTime);
-                        FrameSpeaker("민기:");yield return null;
-                    }
-                    if(skip.Skipping)actor.transform.position=point.position;
-                    if(Vector3.Distance(start,point.position)>=2.5f)break;
-                }
-            }
-            actor.walkSpeed=0;
-            var facing=Vector3.ProjectOnPlane(player.transform.position-actor.transform.position,Vector3.up);
-            if(facing.sqrMagnitude>.01f)actor.transform.rotation=Quaternion.LookRotation(facing);
+            actor.transform.SetPositionAndRotation(introMingiStand.position,introMingiStand.rotation);
+            actor.walkSpeed=0;actor.reach=0;actor.leftContact=null;actor.rightContact=null;actor.lookTarget=null;actor.lookWeight=0;
+            var cc=player.GetComponent<CharacterController>();bool ccEnabled=cc && cc.enabled;
+            if(cc)cc.enabled=false;
+            float foot=cc ? cc.height*.5f-cc.center.y+cc.skinWidth+.02f : 0;
+            player.transform.SetPositionAndRotation(introPlayerStand.position+Vector3.up*foot,introPlayerStand.rotation);
+            player.View.transform.localRotation=Quaternion.identity;
+            player.GetComponentInChildren<CameraMove>(true)?.SyncViewFromTransform();
+            Physics.SyncTransforms();if(cc)cc.enabled=ccEnabled;
+            BeginDialogueCamera();FrameSpeaker("플레이어:");yield return null;
+            for(float t=0;t<.25f;t+=Time.deltaTime)
+            { if(blackout)blackout.color=Color.Lerp(Color.black,stagingFadeOriginal,t/.25f);yield return null; }
+            if(blackout)blackout.color=stagingFadeOriginal;stagingFade=false;
             yield return Dialogue(openingLines,true,false);
             State = Phase.Shutter; busy = false; SetObjective("매장 방어 · 셔터 스위치 작동");
         }
@@ -255,9 +261,18 @@ namespace DeliveryService.Yun
             }
             if (State == Phase.Defending)
             {
+                if(Time.time>=nextPopulationCheck) {HideCivilians();nextPopulationCheck=Time.time+.5f;}
+                int slot=0;
+                foreach(var entry in coverActors)
+                {
+                    if(!entry.Key || !entry.Value || !entry.Key.IsAggressive)continue;
+                    // Alternating groups of three retain the chapter-one peek/crouch cycle.
+                    bool allow=(slot++%2)==(Mathf.FloorToInt(Time.time/5.4f)%2);
+                    entry.Value.Tick(allow && !player.IsDown,player);
+                }
                 if(player.IsDown) return;
                 DefenseRemaining = Mathf.Max(0, DefenseRemaining-Time.deltaTime);
-                SetObjective("매장 방어 · 박진웅 일행이 도착할 때까지 버티세요.\n" + Mathf.CeilToInt(DefenseRemaining) + "초 남음");
+                SetObjective("매장 방어 · 박진웅 일행이 도착할 때까지 버티세요.\n" + Mathf.CeilToInt(DefenseRemaining) + "초 남음 · 탄약 무제한");
                 if(DefenseRemaining<=0) { State=Phase.Arrival; StartCoroutine(Arrival()); }
                 else if(Time.time>=refillAt) { FillAttackers(); refillAt=Time.time+Mathf.Max(.5f,reinforcementDelay); }
             }
@@ -312,13 +327,14 @@ namespace DeliveryService.Yun
             if (mingiPhone) mingiPhone.SetActive(false);
             if (mingi) mingi.reach = 0;
             yield return Dialogue(reopenLines, false, false);
+            HideCivilians();
             State=Phase.Reopening;
             yield return ReopenEntrance();
             EndDialogueCamera(); subtitle.text=""; dialogueRoot.SetActive(false);
             if (mingiPistol) mingiPistol.SetActive(true);
             yield return Release();
-            attackers.Clear(); attackers.AddRange(openingEnemies.Where(e=>e));
-            foreach (var enemy in openingEnemies) if(enemy) { enemy.gameObject.SetActive(true); enemy.Provoke(player); }
+            attackers.Clear();coverActors.Clear();
+            foreach (var enemy in openingEnemies) if(enemy) enemy.gameObject.SetActive(false);
             DefenseRemaining=Mathf.Max(1,defenseSeconds); refillAt=Time.time+reinforcementDelay;
             State = Phase.Defending; busy = false; FillAttackers();
             onDefenseStarted?.Invoke();
@@ -363,29 +379,60 @@ namespace DeliveryService.Yun
             for(float t=0;t<.3f&&!SkipAction();t+=Time.deltaTime) yield return null;
             actor.reach=0; actor.rightContact=null; Shot(shutterShot);
             subtitle.text="민기: 온다. 여기서 버텨!";
-            for(float t=0;t<shutterCloseSeconds&&!SkipAction();t+=Time.deltaTime) {SetEntranceClosed(1-Mathf.SmoothStep(0,1,t/shutterCloseSeconds));yield return null;}
-            SetEntranceClosed(0);
+            for(float t=0;t<shutterCloseSeconds&&!SkipAction();t+=Time.deltaTime) {SetFrontClosed(1-Mathf.SmoothStep(0,1,t/shutterCloseSeconds));yield return null;}
+            SetFrontClosed(0);
             if(agent && wasAgent) {agent.enabled=true;agent.Warp(actor.transform.position);}
             cinematicAgent=null;
         }
         void FillAttackers()
         {
-            if(!reinforcementPrefab || reinforcementPoints==null || reinforcementPoints.Length==0) return;
-            for(int attempt=0;ActiveAttackers<Mathf.Clamp(maximumAttackers,1,6)&&attempt<reinforcementPoints.Length;attempt++)
+            if(!reinforcementPrefab || defenseCoverPoints==null || defenseCoverPoints.Length==0) return;
+            for(int attempt=0;ActiveAttackers<Mathf.Clamp(maximumAttackers,1,6)&&attempt<defenseCoverPoints.Length;attempt++)
             {
-                var point=reinforcementPoints[spawnIndex++%reinforcementPoints.Length];
-                if(attackers.Any(e=>e && e.gameObject.activeSelf && e.Health>0 && Vector3.Distance(e.transform.position,point.position)<1.2f)) continue;
+                int index=spawnIndex++%defenseCoverPoints.Length;
+                var point=defenseCoverPoints[index];
+                if(coverActors.Any(e=>e.Key && e.Key.Health>0 && !e.Key.Npc.IsDead && e.Value && e.Value.cover==point))continue;
                 if(!UnityEngine.AI.NavMesh.SamplePosition(point.position,out var hit,2,UnityEngine.AI.NavMesh.AllAreas)) continue;
                 var enemy=Instantiate(reinforcementPrefab,hit.position,point.rotation,transform);
-                enemy.gameObject.SetActive(true); enemy.Provoke(player); attackers.Add(enemy); replacements.Add(enemy);
+                enemy.missionEnemy=true;enemy.usesFirearm=true;enemy.ExternalAttackControl=true;
+                enemy.gameObject.SetActive(true); enemy.Provoke(player);
+                var cover=enemy.GetComponent<ParkCoverActor>();if(!cover)cover=enemy.gameObject.AddComponent<ParkCoverActor>();
+                cover.cover=point;cover.phase=index*.6f;cover.Tick(false,player);
+                coverActors.Add(enemy,cover);attackers.Add(enemy); replacements.Add(enemy);
             }
             // Keep only a few recent bodies; never accumulate unbounded mission objects.
             foreach(var corpse in attackers.Where(e=>e && (e.Health<=0 || e.Npc.IsDead)).SkipLast(6).ToArray())
-            { attackers.Remove(corpse); if(replacements.Remove(corpse)) Destroy(corpse.gameObject); }
+            { attackers.Remove(corpse);coverActors.Remove(corpse); if(replacements.Remove(corpse)) Destroy(corpse.gameObject); }
+        }
+        void SetFrontClosed(float amount)
+        {
+            SetEntranceClosed(amount);
+            // Saved extra shutters: side entrance first, then the two front windows.
+            foreach(var shutter in additionalShutters.Skip(1))shutter.SetClosed(amount);
+        }
+        void HideCivilians()
+        {
+            populationHidden=true;
+            foreach(var manager in FindObjectsByType<NPCManager>(FindObjectsSortMode.None))
+                if(manager.enabled){suspendedPopulation.Add(manager);manager.enabled=false;}
+            foreach(var npc in FindObjectsByType<NPCControl>(FindObjectsSortMode.None))
+            {
+                var combat=npc.GetComponent<CitizenCombat>();
+                if(combat && combat.transform.IsChildOf(transform) || npc.GetComponent<AftermathActor>()==previous.chapter.mingiActor || npc.transform.IsChildOf(player.transform))continue;
+                hiddenCivilians.Add(npc.gameObject);npc.gameObject.SetActive(false);
+            }
+        }
+        void RestoreCivilians()
+        {
+            if(!populationHidden)return;
+            foreach(var civilian in hiddenCivilians)if(civilian)civilian.SetActive(true);
+            foreach(var manager in suspendedPopulation)if(manager)manager.enabled=true;
+            hiddenCivilians.Clear();suspendedPopulation.Clear();populationHidden=false;
         }
         IEnumerator Arrival()
         {
             busy=true; Lock(); skip.Skipping=false;
+            foreach(var cover in coverActors.Values)if(cover)cover.Stop();
             foreach(var enemy in attackers) if(enemy && enemy.isActiveAndEnabled)
             { enemy.EndFight(); enemy.Npc.ExternalControl=true; var a=enemy.GetComponent<UnityEngine.AI.NavMeshAgent>(); if(a && a.enabled && a.isOnNavMesh) a.isStopped=true; }
             BeginDialogueCamera(); dialogueRoot.SetActive(true); Shot(arrivalShot);
@@ -408,6 +455,7 @@ namespace DeliveryService.Yun
             EndDialogueCamera(); dialogueRoot.SetActive(false); subtitle.text="";
             State=Phase.OpeningSecured; SetObjective("매장 방어 · 박진웅 일행 도착");
             yield return Release(); busy=false; onOpeningSecured?.Invoke(); onParkArrived?.Invoke();
+            RestoreCivilians();
         }
         IEnumerator Dialogue(string[] lines, bool release = true, bool resetSkip = true)
         {
@@ -436,6 +484,11 @@ namespace DeliveryService.Yun
         void SetObjective(string text) { objective.gameObject.SetActive(true); objective.text = text; }
         void LateUpdate()
         {
+            if(State==Phase.Defending && Time.timeScale>0)
+            {
+                var weapon=player.GetComponent<PlayerWeapon>();
+                weapon.GrantMissionAmmo(Mathf.Max(0,90-weapon.Ammo));
+            }
             if (dialogueSpeaker && conversationCamera && conversationCamera.enabled)
                 FrameSpeaker(dialogueSpeaker==player.transform ? "플레이어:" : "민기:");
             // The shared white overlay already owns the hint during captivity.
@@ -509,6 +562,8 @@ namespace DeliveryService.Yun
         void OnDisable()
         {
             StopAllCoroutines(); StoryCutscene.Exit(this); Unlock();
+            if(stagingFade && previous && previous.chapter.blackout)previous.chapter.blackout.color=stagingFadeOriginal;
+            stagingFade=false;
             EndDialogueCamera();
             if(cinematicAgent && cinematicAgentWasEnabled) {cinematicAgent.enabled=true;cinematicAgent.Warp(cinematicAgent.transform.position);}
             cinematicAgent=null;
@@ -521,6 +576,7 @@ namespace DeliveryService.Yun
             foreach (var enemy in openingEnemies ?? new CitizenCombat[0]) if (enemy && enemy.isActiveAndEnabled) enemy.EndFight();
             foreach(var enemy in replacements) if(enemy) Destroy(enemy.gameObject);
             replacements.Clear(); attackers.Clear();
+            coverActors.Clear();RestoreCivilians();
         }
     }
 }
