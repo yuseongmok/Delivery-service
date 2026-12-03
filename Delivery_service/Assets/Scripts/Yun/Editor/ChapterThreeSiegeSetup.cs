@@ -62,6 +62,8 @@ namespace DeliveryService.Yun.Editor
         {
             SessionState.SetBool("Yun.Siege.Damage",true);TestBatch();
         }
+        public static void DiagnoseHandoffBatch(){SessionState.SetBool("Yun.Siege.Handoff",true);TestBatch();}
+        public static void TestRecoveryBatch(){SessionState.SetBool("Yun.Siege.Recovery",true);TestBatch();}
         public static void InstallPlayerCoverAndTestBatch()
         {
             try
@@ -283,17 +285,57 @@ namespace DeliveryService.Yun.Editor
                 Require(m.HiddenCivilianCount>0 && !UnityEngine.Object.FindObjectsByType<NPCControl>(FindObjectsSortMode.None).Any(n=>!n.transform.IsChildOf(m.transform)&&n.GetComponent<AftermathActor>()!=mingi),"Wandering civilians hidden during battle");
                 Require(m.player.GetComponent<PlayerWeapon>().Equipped == kind && move.isControllable && !m.dialogueRoot.activeSelf, "Selected weapon and controls restored");
                 Require(!m.conversationCamera.enabled && m.player.View.enabled,"Skip restores gameplay camera");
+                if(SessionState.GetBool("Yun.Siege.Recovery",false)){
+                    SessionState.SetBool("Yun.Siege.Recovery",false);
+                    foreach(var actor in m.GetComponentsInChildren<SiegeCoverActor>()){actor.Stop();actor.enabled=false;}
+                    DeveloperCheats.SetInvincible(false);
+                    Require(m.player.ReceiveBullet(Vector3.back),"Initial bullet causes knockdown");
+                    int health=m.player.Health;
+                    Require(m.player.IsDown && !m.player.ReceiveBullet(Vector3.back) && m.player.Health==health,"No additional bullet damage while down");
+                    for(int n=0;n<200 && m.player.IsDown;n++)yield return .05f;
+                    Require(!m.player.IsDown && move.isControllable,"Recovery restores player control");
+                    float recoveredAt=Time.time;
+                    Require(!m.player.CanReceiveBullet && !m.player.ReceiveBullet(Vector3.back),"Recovery immediately blocks further bullets");
+                    var weapon=m.player.GetComponent<PlayerWeapon>();
+                    m.player.View.transform.rotation=Quaternion.Euler(-80,180,0);m.player.GetComponentInChildren<CameraMove>(true)?.SyncViewFromTransform();
+                    Require(weapon.Attack(false),"Player can shoot during recovery protection");
+                    for(int n=0;n<80 && Time.time-recoveredAt<3.5f;n++)yield return .05f;
+                    Require(!m.player.ReceiveBullet(Vector3.back) && m.player.Health==health,"Protection still active 3.5 seconds after recovery");
+                    Time.timeScale=0;yield return .8f;Time.timeScale=1;
+                    Require(!m.player.CanReceiveBullet,"Pause does not consume protection duration");
+                    for(int n=0;n<40 && Time.time-recoveredAt<4.15f;n++)yield return .05f;
+                    Require(m.player.CanReceiveBullet && m.player.ReceiveBullet(Vector3.back) && m.player.Health<health,"Damage resumes after four seconds");
+                    yield break;
+                }
+                if(SessionState.GetBool("Yun.Siege.Handoff",false)){
+                    SessionState.SetBool("Yun.Siege.Handoff",false);DeveloperCheats.SetInvincible(false);
+                    for(int sample=0;sample<15;sample++){
+                        Debug.Log("HANDOFF player="+m.player.transform.position+" eye="+m.player.View.transform.position+" hit="+m.player.CanReceiveHit+" bullet="+m.player.CanReceiveBullet+" hp="+m.player.Health+" move="+move.isControllable);
+                        foreach(var shooter in m.GetComponentsInChildren<SiegeCoverActor>()){
+                            var gun=shooter.GetComponent<GangFirearm>();var origin=gun.gun.TransformPoint(HandgunGeometry.Get(gun.gun).Muzzle);var delta=m.player.View.transform.position-origin;
+                            Debug.Log("HANDOFF enemy="+shooter.transform.position+" shots="+shooter.Shots+" blocking="+(FirearmBallistics.Cast(origin,delta.normalized,delta.magnitude,shooter.transform,out var block)?block.collider.name:"clear"));
+                        }
+                        yield return 1f;
+                    }
+                    yield break;
+                }
                 playerCollider.enabled=false;m.player.transform.position=new Vector3(0,1.12f,3);playerCollider.enabled=true;
                 m.player.transform.rotation=Quaternion.Euler(0,180,0);m.player.View.transform.rotation=Quaternion.Euler(0,180,0);m.player.GetComponentInChildren<CameraMove>(true)?.SyncViewFromTransform();
                 if(SessionState.GetBool("Yun.Siege.Damage",false))
                 {
-                    SessionState.SetBool("Yun.Siege.Damage",false);DeveloperCheats.SetInvincible(false);
+                    SessionState.SetBool("Yun.Siege.Damage",false);DeveloperCheats.SetInvincible(true);
+                    // A dedicated test keyboard avoids native focus/physical-key events
+                    // clearing the held crouch key while the editor runs unattended.
+                    UnityEngine.InputSystem.InputSystem.settings.backgroundBehavior=UnityEngine.InputSystem.InputSettings.BackgroundBehavior.IgnoreFocus;
+                    var testKeyboard=UnityEngine.InputSystem.InputSystem.AddDevice<UnityEngine.InputSystem.Keyboard>();testKeyboard.MakeCurrent();
+                    EditorWindow.GetWindow(gameView).Focus();Cursor.lockState=CursorLockMode.Locked;
                     if(m.playerCoverStand)
                     {
                         playerCollider.enabled=false;m.player.transform.position=m.playerCoverStand.position+Vector3.up*1.04f;playerCollider.enabled=true;
                         UnityEngine.InputSystem.InputSystem.QueueStateEvent(UnityEngine.InputSystem.Keyboard.current,new UnityEngine.InputSystem.LowLevel.KeyboardState(UnityEngine.InputSystem.Key.LeftCtrl));
                         yield return .8f;
                         Require(m.player.GetComponent<PlayerTacticalStance>().IsCrouching,"Ctrl crouches behind saved cover");
+                        m.player.ResetAfterWaterRescue();DeveloperCheats.SetInvincible(false);
                         for(int n=0;n<60;n++)yield return .2f;
                         Require(m.player.BulletHitsTaken==0 && m.player.Health==m.player.maximumHealth,"Crouched player protected by physical cover");
                         ScreenCapture.CaptureScreenshot("Logs/siege-player-covered.png");
@@ -355,8 +397,20 @@ namespace DeliveryService.Yun.Editor
                 float remaining=m.DefenseRemaining; Time.timeScale=0; yield return .5f;
                 Require(Mathf.Abs(m.DefenseRemaining-remaining)<.01f,"Defense clock pauses"); Time.timeScale=1;
                 var victim=m.GetComponentsInChildren<CitizenCombat>().First(e=>e.IsAggressive && !m.openingEnemies.Contains(e));
-                victim.ReceiveBullet(m.player,Vector3.forward,1000); yield return 3.7f;
+                var slot=victim.GetComponent<SiegeCoverActor>().cover;
+                victim.ReceiveBullet(m.player,Vector3.forward,1000);
+                Require(victim.Health>0 && !victim.Npc.IsKnockedDown,"First bullet survives even headshot damage without falling");
+                victim.ReceiveBullet(m.player,Vector3.forward,1);
+                Require(victim.Health==0 && victim.Npc.IsDead,"Second bullet kills even low damage round");
+                yield return 4f;
+                Require(m.ActiveAttackers==5,"No reinforcement before five seconds");
+                Time.timeScale=0;yield return .6f;Require(m.ActiveAttackers==5,"Reinforcement delay pauses");Time.timeScale=1;
+                for(int n=0;n<20 && m.ActiveAttackers<6;n++)yield return .1f;
                 Require(m.ActiveAttackers==6 && m.State==ChapterThreeSiege.Phase.Defending,"Casualty is replenished without ending defense");
+                var replacement=m.GetComponentsInChildren<SiegeCoverActor>().First(c=>c.cover==slot && c.GetComponent<CitizenCombat>().Health>0);
+                Require(Vector3.Distance(replacement.transform.position,slot.position)>6,"Replacement starts far from fallen gunman slot");
+                for(int n=0;n<100 && !replacement.AtCover;n++)yield return .1f;
+                Require(replacement.AtCover,"Replacement visibly travels to the vacant cover slot");
                 Require(m.GetComponentsInChildren<SiegeCoverActor>().All(c=>c.transform.position.z<0),"Replacements also remain outside");
                 Time.timeScale=5;
                 for(int n=0;n<110 && m.State==ChapterThreeSiege.Phase.Defending;n++) {if(m.ActiveAttackers>6)throw new Exception("Attacker cap exceeded");yield return .2f;}

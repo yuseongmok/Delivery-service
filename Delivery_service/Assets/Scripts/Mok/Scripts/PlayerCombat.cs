@@ -121,7 +121,11 @@ namespace DeliveryService.Mok
                 if (move != null) move.enabled = wasMoving; if (look != null) look.enabled = wasLooking;
             }
             if (respawn) { HitsTaken = 0; BulletHitsTaken = 0; Health = maximumHealth; foreach (var officer in SceneActors.Police) Destroy(officer.gameObject); }
-            IsDown = false; recoveryUntil = Time.time + 1.25f;
+            IsDown = false;
+            var shopDefense = FindFirstObjectByType<DeliveryService.Yun.ChapterThreeSiege>();
+            // Start protection at recovery, not at the beginning of the knockdown.
+            // Keep other chapters' existing recovery duration unchanged.
+            recoveryUntil = Time.time + (shopDefense && shopDefense.player == this && shopDefense.State == DeliveryService.Yun.ChapterThreeSiege.Phase.Defending ? 4f : 1.25f);
             RestoreControlIfUnblocked();
         }
         void RestoreControlIfUnblocked()

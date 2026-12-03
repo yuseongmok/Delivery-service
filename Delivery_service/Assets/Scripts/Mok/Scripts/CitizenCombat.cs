@@ -72,9 +72,12 @@ public sealed class CitizenCombat : MonoBehaviour {
         var prisonGuard=GetComponent<PrisonGuard>();if(prisonGuard){prisonGuard.Attacked(player);return true;}
         if(ParkEscapeSequence.Protects(this)){return ReceiveProtectedHit(direction);}
         if(player==null||damage<=0||Health<=0||npc.IsDead)return false;
+        var siege=GetComponent<DeliveryService.Yun.SiegeCoverActor>();
+        if(siege)damage=siege.RegisterBulletHit(Health);
         if(!GetComponent<StunStars>())gameObject.AddComponent<StunStars>();
         Health=Mathf.Max(0,Health-damage);CombatHitMarker.Confirm(player,Health==0);punching=false;Provoke(player);
         if(Health==0){target=null;npc.Die(direction,7f);if(!missionEnemy&&GetComponent<SlumRobberCombat>()==null)CitizenCrime.ReportPlayerKill(npc);return true;}
+        if(siege){siege.ReactToHit();return true;}
         if(npc.IsKnockedDown){DownedHitFeedback.Apply(npc,direction);return true;}
         npc.KnockDown(direction,4);StartCoroutine(GetUp());return true;
     }

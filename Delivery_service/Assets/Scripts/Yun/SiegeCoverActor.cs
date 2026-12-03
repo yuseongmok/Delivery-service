@@ -7,6 +7,8 @@ public sealed class SiegeCoverActor : MonoBehaviour {
  public Transform cover;public float phase;
  [Min(1)] public float firingRange=40;
  public int Shots {get;private set;}
+ public int BulletHits {get;private set;}
+ public int RegisterBulletHit(int health){BulletHits++;return BulletHits>=2?health:Mathf.Max(1,health/2);}
  float nextShot;
  void Shoot(){
   if(!gun || !gun.gun || !playerTarget || !playerTarget.View || !playerTarget.CanReceiveHit)return;

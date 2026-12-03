@@ -78,7 +78,8 @@ namespace DeliveryService.Yun
         public int ActiveAttackers => attackers.Count(e => e && e.gameObject.activeSelf && e.Health > 0 && !e.Npc.IsDead);
         readonly List<CitizenCombat> attackers = new List<CitizenCombat>();
         readonly List<CitizenCombat> replacements = new List<CitizenCombat>();
-        float refillAt;
+        readonly Dictionary<Transform,float> vacantSince=new Dictionary<Transform,float>();
+        readonly HashSet<Transform> occupiedSlots=new HashSet<Transform>();
         int spawnIndex;
         UnityEngine.AI.NavMeshAgent cinematicAgent;
         bool cinematicAgentWasEnabled;
@@ -286,7 +287,7 @@ namespace DeliveryService.Yun
                 DefenseRemaining = Mathf.Max(0, DefenseRemaining-Time.deltaTime);
                 SetObjective("매장 방어 · 박진웅 일행이 도착할 때까지 버티세요.\n" + Mathf.CeilToInt(DefenseRemaining) + "초 남음 · 탄약 무제한");
                 if(DefenseRemaining<=0) { State=Phase.Arrival; StartCoroutine(Arrival()); }
-                else if(Time.time>=refillAt) { FillAttackers(); refillAt=Time.time+Mathf.Max(.5f,reinforcementDelay); }
+                else FillAttackers();
             }
         }
         bool Near(Transform target)
@@ -348,7 +349,7 @@ namespace DeliveryService.Yun
             yield return Release();
             attackers.Clear();coverActors.Clear();
             foreach (var enemy in openingEnemies) if(enemy) enemy.gameObject.SetActive(false);
-            DefenseRemaining=Mathf.Max(1,defenseSeconds); refillAt=Time.time+reinforcementDelay;
+            DefenseRemaining=Mathf.Max(1,defenseSeconds); vacantSince.Clear();occupiedSlots.Clear();
             State = Phase.Defending; busy = false; FillAttackers();
             onDefenseStarted?.Invoke();
         }
@@ -405,17 +406,37 @@ namespace DeliveryService.Yun
                 int index=spawnIndex++%defenseCoverPoints.Length;
                 var point=defenseCoverPoints[index];
                 if(coverActors.Any(e=>e.Key && e.Key.Health>0 && !e.Key.Npc.IsDead && e.Value && e.Value.cover==point))continue;
-                if(!UnityEngine.AI.NavMesh.SamplePosition(point.position,out var hit,2,UnityEngine.AI.NavMesh.AllAreas)) continue;
+                bool replacement=occupiedSlots.Contains(point);
+                if(replacement){
+                    if(!vacantSince.TryGetValue(point,out var since)){vacantSince[point]=Time.time;continue;}
+                    if(Time.time-since<5f)continue;
+                }
+                var spawn=point.position;
+                if(replacement && !TryReinforcementPosition(point,index,out spawn))continue;
+                if(!UnityEngine.AI.NavMesh.SamplePosition(spawn,out var hit,2,UnityEngine.AI.NavMesh.AllAreas)) continue;
                 var enemy=Instantiate(reinforcementPrefab,hit.position,point.rotation,transform);
                 enemy.missionEnemy=true;enemy.usesFirearm=true;enemy.ExternalAttackControl=true;
                 enemy.gameObject.SetActive(true); enemy.Provoke(player);
                 var cover=enemy.GetComponent<SiegeCoverActor>();if(!cover)cover=enemy.gameObject.AddComponent<SiegeCoverActor>();
                 cover.cover=point;cover.phase=index*.6f;cover.Tick(false,player);
                 coverActors.Add(enemy,cover);attackers.Add(enemy); replacements.Add(enemy);
+                occupiedSlots.Add(point);vacantSince.Remove(point);
             }
             // Keep only a few recent bodies; never accumulate unbounded mission objects.
             foreach(var corpse in attackers.Where(e=>e && (e.Health<=0 || e.Npc.IsDead)).SkipLast(6).ToArray())
             { attackers.Remove(corpse);coverActors.Remove(corpse); if(replacements.Remove(corpse)) Destroy(corpse.gameObject); }
+        }
+        bool TryReinforcementPosition(Transform point,int index,out Vector3 position)
+        {
+            var path=new UnityEngine.AI.NavMeshPath();
+            foreach(var offset in new[]{Vector3.right*(index%2==0?-10:10),Vector3.back*10,Vector3.left*10,Vector3.right*10})
+            {
+                if(!UnityEngine.AI.NavMesh.SamplePosition(point.position+offset,out var hit,2,UnityEngine.AI.NavMesh.AllAreas))continue;
+                if(Vector3.Distance(hit.position,point.position)<7 || hit.position.z>=0)continue;
+                if(!UnityEngine.AI.NavMesh.CalculatePath(hit.position,point.position,UnityEngine.AI.NavMesh.AllAreas,path) || path.status!=UnityEngine.AI.NavMeshPathStatus.PathComplete)continue;
+                position=hit.position;return true;
+            }
+            position=default;return false;
         }
         void SetFrontClosed(float amount)
         {
