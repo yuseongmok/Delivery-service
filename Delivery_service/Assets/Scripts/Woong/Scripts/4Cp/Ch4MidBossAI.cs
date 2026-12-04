@@ -1,0 +1,813 @@
+using System;
+using System.Collections;
+using DeliveryService.Mok;
+using UnityEngine;
+using UnityEngine.AI;
+
+namespace DeliveryService.Woong.Ch4
+{
+    /// <summary>
+    /// 챕터 4 전투 파트 3 중간 보스: 박진웅의 오른팔 (Transaction contact 프리팹에 부착).
+    /// - 상단 보스 체력바 연동 (Ch4HudUI).
+    /// - 패턴 1: 야구방망이(Bat) 근접 돌진 & 2연타 콤보.
+    /// - 패턴 2: 후방 도약(백스텝) 후 권총(SM_Wep_PistolSwat_01) 연사 원거리 패턴.
+    /// - 패턴 3: 플레이어가 총으로 사격할 때 5초 간격으로 반투명 잔상을 남기며 측방 회피 (Ch4AfterimageEffect).
+    /// - 추가 패턴:
+    ///   * 중거리 횡이동 견제 사격 (Strafe Pistol)
+    ///   * 체력 55% 이하 2페이즈 각성 — 잔상 페이크 대시 강타(Feint Dash Strike) & 빠른 연계
+    ///   * 집중 사격 / 헤드샷 누적 시 포이즈 브레이크 경직(잠시 회피 불가 딜타임 제공)
+    /// </summary>
+    public sealed class Ch4MidBossAI : MonoBehaviour, ICh4Damageable
+    {
+        public enum BossState
+        {
+            Inactive,
+            ApproachBat,
+            BatCombo,
+            BackstepToPistol,
+            PistolBarrage,
+            StrafePistol,
+            FeintDashStrike,
+            Dodging,
+            Staggered,
+            Dead
+        }
+
+        [Header("중간 보스 기본 설정")]
+        public string bossDisplayName = "박진웅의 오른팔";
+        [Min(100)] public int maxHealth = 680;
+        [Range(0.25f, 0.75f)] public float phase2HealthRatio = 0.55f;
+        [Min(2f)] public float rushSpeed = 6.2f;
+        [Min(2f)] public float strafeSpeed = 4.4f;
+
+        [Header("5초 간격 잔상 회피 설정")]
+        [Tooltip("총기 피격 시 잔상을 남기며 회피할 수 있는 쿨다운(초)")]
+        [Min(1f)] public float dodgeCooldown = 5.0f;
+        [Min(1.5f)] public float dodgeDistance = 3.6f;
+        [Min(0.12f)] public float dodgeDuration = 0.24f;
+        public Color afterimageColor = new Color(0.28f, 0.78f, 1f, 0.62f);
+
+        [Header("무기 프리팹 오버라이드 (비우면 Ch4WeaponPrefabLibrary에서 자동 사용)")]
+        public GameObject batPrefabOverride;
+        public GameObject pistolPrefabOverride;
+
+        [Header("포이즈 / 경직 설정")]
+        [Min(40)] public int poiseBreakThreshold = 155;
+        [Min(0.5f)] public float staggerDuration = 1.35f;
+
+        public bool IsAlive => State != BossState.Dead;
+        public bool CombatActive { get; private set; }
+        public BossState State { get; private set; } = BossState.Inactive;
+        public int CurrentHealth { get; private set; }
+        public float HealthRatio => Mathf.Clamp01(CurrentHealth / (float)Mathf.Max(1, maxHealth));
+        public bool IsPhase2 => HealthRatio <= phase2HealthRatio;
+        public Transform AimTarget => headTarget != null ? headTarget : transform;
+
+        /// <summary>0 = 회피 쿨다운 중, 1 = 회피 준비 완료</summary>
+        public float DodgeReadyRatio => Mathf.Clamp01(1f - Mathf.Max(0f, nextDodgeAllowedTime - Time.time) / Mathf.Max(0.1f, dodgeCooldown));
+
+        public string CurrentPatternLabel
+        {
+            get
+            {
+                switch (State)
+                {
+                    case BossState.ApproachBat:
+                    case BossState.BatCombo: return "근접 배트 강습";
+                    case BossState.BackstepToPistol:
+                    case BossState.PistolBarrage: return "후퇴 권총 사격";
+                    case BossState.StrafePistol: return "기동 견제 사격";
+                    case BossState.FeintDashStrike: return "잔상 돌진 일격";
+                    case BossState.Dodging: return "잔상 회피!";
+                    case BossState.Staggered: return "자세 무너짐!";
+                    default: return IsPhase2 ? "2페이즈 · 총력전" : "교전 중";
+                }
+            }
+        }
+
+        public event Action OnBossDefeated;
+
+        private Ch4EnemyPoseAndRig rig;
+        private NavMeshAgent agent;
+        private Transform headTarget;
+
+        private GameObject batInstance;
+        private Transform batTip;
+        private Ch4WeaponVisualConfig batConfig;
+
+        private GameObject pistolInstance;
+        private Transform pistolMuzzle;
+        private Ch4WeaponVisualConfig pistolConfig;
+
+        private Vector3 initialPos;
+        private Quaternion initialRot;
+        private float nextDodgeAllowedTime = -10f;
+        private int poiseDamageAccum;
+        private int patternStepCounter;
+        private Coroutine activePatternRoutine;
+
+        private void Awake()
+        {
+            initialPos = transform.position;
+            initialRot = transform.rotation;
+
+            rig = GetComponent<Ch4EnemyPoseAndRig>();
+            if (rig == null) rig = gameObject.AddComponent<Ch4EnemyPoseAndRig>();
+            rig.InitializeRig();
+
+            agent = GetComponent<NavMeshAgent>();
+            if (agent == null)
+            {
+                agent = gameObject.AddComponent<NavMeshAgent>();
+                agent.radius = 0.4f;
+                agent.height = 1.85f;
+                agent.speed = rushSpeed;
+                agent.acceleration = 18f;
+                agent.angularSpeed = 480f;
+            }
+
+            if (rig.Animator != null && rig.Animator.isHuman)
+            {
+                headTarget = rig.Animator.GetBoneTransform(HumanBodyBones.Head);
+            }
+
+            CurrentHealth = maxHealth;
+            BuildDualWeapons();
+            SwitchHeldWeapon(Ch4EnemyWeaponType.BaseballBat);
+        }
+
+        private void BuildDualWeapons()
+        {
+            var lib = Ch4WeaponPrefabLibrary.Instance != null
+                ? Ch4WeaponPrefabLibrary.Instance
+                : FindFirstObjectByType<Ch4WeaponPrefabLibrary>(FindObjectsInactive.Include);
+
+            if (lib != null)
+            {
+                batInstance = lib.InstantiateEnemyWeapon(Ch4EnemyWeaponType.BaseballBat, batPrefabOverride, transform, out batTip, out batConfig);
+                pistolInstance = lib.InstantiateEnemyWeapon(Ch4EnemyWeaponType.Pistol, pistolPrefabOverride, transform, out pistolMuzzle, out pistolConfig);
+            }
+            else
+            {
+                batInstance = new GameObject("BossBat");
+                batInstance.transform.SetParent(transform, false);
+                batTip = batInstance.transform;
+                batConfig = new Ch4WeaponVisualConfig { localScale = Vector3.one };
+
+                pistolInstance = new GameObject("BossPistol");
+                pistolInstance.transform.SetParent(transform, false);
+                pistolMuzzle = pistolInstance.transform;
+                pistolConfig = new Ch4WeaponVisualConfig { localScale = Vector3.one, twoHanded = true };
+            }
+        }
+
+        private void SwitchHeldWeapon(Ch4EnemyWeaponType type)
+        {
+            bool useBat = type == Ch4EnemyWeaponType.BaseballBat;
+            if (batInstance != null) batInstance.SetActive(useBat);
+            if (pistolInstance != null) pistolInstance.SetActive(!useBat);
+
+            rig.ActiveWeaponType = type;
+            rig.WeaponTransform = useBat ? (batInstance != null ? batInstance.transform : null) : (pistolInstance != null ? pistolInstance.transform : null);
+            rig.WeaponConfig = useBat ? batConfig : pistolConfig;
+            rig.BatSwingPhase = 0f;
+        }
+
+        public void SetCombatActive(bool active)
+        {
+            CombatActive = active;
+            if (activePatternRoutine != null)
+            {
+                StopCoroutine(activePatternRoutine);
+                activePatternRoutine = null;
+            }
+
+            if (!active)
+            {
+                State = BossState.Inactive;
+                StopMoving();
+                rig.IsAiming = false;
+            }
+            else if (IsAlive)
+            {
+                EnableAgentSafely();
+                nextDodgeAllowedTime = Time.time + 1.2f; // 시작 직후 첫 회피 대기
+                activePatternRoutine = StartCoroutine(BossBehaviorLoop());
+            }
+        }
+
+        public void ResetBossToInitialState()
+        {
+            if (activePatternRoutine != null)
+            {
+                StopCoroutine(activePatternRoutine);
+                activePatternRoutine = null;
+            }
+
+            CurrentHealth = maxHealth;
+            poiseDamageAccum = 0;
+            patternStepCounter = 0;
+            nextDodgeAllowedTime = -10f;
+            State = BossState.Inactive;
+            CombatActive = false;
+
+            rig.ResetAlivePose(initialPos, initialRot);
+            SwitchHeldWeapon(Ch4EnemyWeaponType.BaseballBat);
+            EnableAgentSafely();
+        }
+
+        private void EnableAgentSafely()
+        {
+            if (agent == null) return;
+            if (NavMesh.SamplePosition(transform.position, out NavMeshHit hit, 3f, NavMesh.AllAreas))
+            {
+                agent.enabled = true;
+                agent.Warp(hit.position);
+            }
+            else
+            {
+                agent.enabled = false;
+            }
+        }
+
+        private IEnumerator BossBehaviorLoop()
+        {
+            yield return new WaitForSeconds(0.4f);
+
+            while (CombatActive && IsAlive)
+            {
+                var coord = Ch4CombatCoordinator.Instance;
+                if (coord == null || coord.PlayerTransform == null || (coord.PlayerVitality != null && coord.PlayerVitality.IsDead))
+                {
+                    StopMoving();
+                    yield return null;
+                    continue;
+                }
+
+                // 회피 또는 경직 코루틴이 끝날 때까지 대기
+                if (State == BossState.Dodging || State == BossState.Staggered)
+                {
+                    yield return null;
+                    continue;
+                }
+
+                float dist = Vector3.Distance(transform.position, coord.PlayerTransform.position);
+                patternStepCounter++;
+
+                // 2페이즈 잔상 돌진 강타 패턴 (주기적으로 섞어 긴장감 부여)
+                if (IsPhase2 && patternStepCounter % 3 == 0 && dist > 5.5f && dist < 24f)
+                {
+                    yield return StartCoroutine(PatternFeintDashStrike());
+                    yield return StartCoroutine(PatternBackstepAndPistol());
+                    continue;
+                }
+
+                // 기본 핵심 흐름: 배트 근접 강습 → 후방 빠지면서 권총 원거리 사격 → 중거리 횡이동 견제
+                if (patternStepCounter % 2 == 1 || dist < 9f)
+                {
+                    yield return StartCoroutine(PatternBatRushCombo());
+                    if (!IsAlive || State == BossState.Dodging || State == BossState.Staggered) continue;
+                    yield return StartCoroutine(PatternBackstepAndPistol());
+                }
+                else
+                {
+                    yield return StartCoroutine(PatternStrafePistol());
+                }
+
+                yield return new WaitForSeconds(IsPhase2 ? 0.35f : 0.65f);
+            }
+        }
+
+        private IEnumerator PatternBatRushCombo()
+        {
+            State = BossState.ApproachBat;
+            SwitchHeldWeapon(Ch4EnemyWeaponType.BaseballBat);
+            rig.IsAiming = false;
+
+            float chaseLimit = 4.2f;
+            float elapsed = 0f;
+            float speed = IsPhase2 ? rushSpeed * 1.18f : rushSpeed;
+
+            while (elapsed < chaseLimit && IsAlive && CombatActive)
+            {
+                if (State != BossState.ApproachBat) yield break;
+                var playerTf = Ch4CombatCoordinator.Instance?.PlayerTransform;
+                if (playerTf == null) yield break;
+
+                float dist = Vector3.Distance(transform.position, playerTf.position);
+                if (dist <= 2.35f) break;
+
+                MoveToward(playerTf.position, speed);
+                elapsed += Time.deltaTime;
+                yield return null;
+            }
+
+            StopMoving();
+            if (!IsAlive || State != BossState.ApproachBat) yield break;
+
+            // 2연타 배트 콤보 (빠른 가로 베기 + 강한 오버헤드 내리치기)
+            State = BossState.BatCombo;
+            yield return StartCoroutine(ExecuteSingleBatSwing(false, 18, 0.56f));
+            if (!IsAlive || State != BossState.BatCombo) yield break;
+
+            // 플레이어 쪽으로 한 걸음 파고든 뒤 2타 강타
+            var p = Ch4CombatCoordinator.Instance?.PlayerTransform;
+            if (p != null)
+            {
+                Vector3 stepDir = (p.position - transform.position);
+                stepDir.y = 0f;
+                if (stepDir.sqrMagnitude > 0.25f)
+                {
+                    TrySlideStep(stepDir.normalized * 1.15f);
+                }
+            }
+
+            yield return StartCoroutine(ExecuteSingleBatSwing(true, 26, 0.72f));
+        }
+
+        private IEnumerator ExecuteSingleBatSwing(bool overhead, int damage, float duration)
+        {
+            rig.BatOverheadSmash = overhead;
+            Ch4SharedAssets.PlayOneShotAt(Ch4SharedAssets.BatSwingClip, transform.position, 0.78f, overhead ? 0.85f : 1.08f);
+
+            float elapsed = 0f;
+            bool hitChecked = false;
+            float hitMoment = overhead ? 0.48f : 0.38f;
+
+            while (elapsed < duration && IsAlive && CombatActive)
+            {
+                if (State != BossState.BatCombo && State != BossState.FeintDashStrike) yield break;
+
+                var playerTf = Ch4CombatCoordinator.Instance?.PlayerTransform;
+                if (playerTf != null) FaceSmooth(playerTf.position, 540f);
+
+                elapsed += Time.deltaTime;
+                rig.BatSwingPhase = Mathf.Clamp01(elapsed / duration);
+
+                if (!hitChecked && rig.BatSwingPhase >= hitMoment)
+                {
+                    hitChecked = true;
+                    if (playerTf != null && Vector3.Distance(transform.position, playerTf.position) <= 2.85f)
+                    {
+                        Ch4CombatCoordinator.Instance?.PlayerVitality?.ReceiveDamage(
+                            damage,
+                            (playerTf.position - transform.position).normalized,
+                            true);
+                    }
+                }
+                yield return null;
+            }
+
+            rig.BatSwingPhase = 0f;
+        }
+
+        private IEnumerator PatternBackstepAndPistol()
+        {
+            State = BossState.BackstepToPistol;
+            SwitchHeldWeapon(Ch4EnemyWeaponType.Pistol);
+            rig.IsAiming = true;
+
+            var playerTf = Ch4CombatCoordinator.Instance?.PlayerTransform;
+            if (playerTf == null) yield break;
+
+            // 뒤로 빠지면서 총을 겨눈다 (벽 체크 포함)
+            Vector3 away = transform.position - playerTf.position;
+            away.y = 0f;
+            if (away.sqrMagnitude < 0.01f) away = -transform.forward;
+            away.Normalize();
+
+            Vector3 side = Vector3.Cross(Vector3.up, away) * (UnityEngine.Random.value > 0.5f ? 0.45f : -0.45f);
+            Vector3 retreatDir = (away + side).normalized;
+            float retreatTime = 0.55f;
+            float elapsed = 0f;
+            float ghostInterval = 0.16f;
+            float nextGhost = 0f;
+
+            StopMoving();
+            while (elapsed < retreatTime && IsAlive && CombatActive)
+            {
+                if (State != BossState.BackstepToPistol) yield break;
+                FaceSmooth(playerTf.position, 720f);
+                rig.AimWorldPoint = Ch4CombatCoordinator.Instance.GetPlayerAimPoint();
+
+                TrySlideStep(retreatDir * (9.2f * Time.deltaTime));
+
+                if (elapsed >= nextGhost)
+                {
+                    nextGhost = elapsed + ghostInterval;
+                    Ch4AfterimageEffect.Spawn(gameObject, new Color(afterimageColor.r, afterimageColor.g, afterimageColor.b, 0.32f), 0.28f);
+                }
+
+                elapsed += Time.deltaTime;
+                yield return null;
+            }
+
+            if (!IsAlive || State != BossState.BackstepToPistol) yield break;
+
+            // 원거리 권총 점사
+            State = BossState.PistolBarrage;
+            int shots = IsPhase2 ? 4 : 3;
+            for (int i = 0; i < shots; i++)
+            {
+                if (!IsAlive || State != BossState.PistolBarrage) yield break;
+                var coord = Ch4CombatCoordinator.Instance;
+                if (coord == null || coord.PlayerTransform == null) yield break;
+
+                float aimWait = i == 0 ? 0.32f : (IsPhase2 ? 0.24f : 0.30f);
+                float t = 0f;
+                while (t < aimWait)
+                {
+                    if (!IsAlive || State != BossState.PistolBarrage) yield break;
+                    FaceSmooth(coord.PlayerTransform.position, 520f);
+                    rig.AimWorldPoint = coord.GetPlayerAimPoint();
+                    t += Time.deltaTime;
+                    yield return null;
+                }
+
+                FireBossPistol(coord.GetPlayerAimPoint());
+            }
+        }
+
+        private IEnumerator PatternStrafePistol()
+        {
+            State = BossState.StrafePistol;
+            SwitchHeldWeapon(Ch4EnemyWeaponType.Pistol);
+            rig.IsAiming = true;
+
+            float duration = IsPhase2 ? 2.4f : 2.8f;
+            float elapsed = 0f;
+            float strafeSign = UnityEngine.Random.value > 0.5f ? 1f : -1f;
+            float nextShot = 0.45f;
+
+            StopMoving();
+            while (elapsed < duration && IsAlive && CombatActive)
+            {
+                if (State != BossState.StrafePistol) yield break;
+                var coord = Ch4CombatCoordinator.Instance;
+                if (coord == null || coord.PlayerTransform == null) yield break;
+
+                Vector3 toPlayer = coord.PlayerTransform.position - transform.position;
+                toPlayer.y = 0f;
+                if (toPlayer.sqrMagnitude < 0.01f) toPlayer = transform.forward;
+                Vector3 dirToPlayer = toPlayer.normalized;
+                Vector3 right = Vector3.Cross(Vector3.up, dirToPlayer) * strafeSign;
+
+                // 적정 거리(10m) 유지 + 횡이동
+                float dist = toPlayer.magnitude;
+                Vector3 moveDir = right;
+                if (dist > 14f) moveDir = (right + dirToPlayer * 0.6f).normalized;
+                else if (dist < 7f) moveDir = (right - dirToPlayer * 0.6f).normalized;
+
+                TrySlideStep(moveDir * (strafeSpeed * Time.deltaTime));
+                rig.CurrentMoveSpeed = strafeSpeed;
+                FaceSmooth(coord.PlayerTransform.position, 540f);
+                rig.AimWorldPoint = coord.GetPlayerAimPoint();
+
+                if (elapsed >= nextShot)
+                {
+                    FireBossPistol(coord.GetPlayerAimPoint());
+                    nextShot = elapsed + (IsPhase2 ? 0.52f : 0.68f);
+                }
+
+                elapsed += Time.deltaTime;
+                yield return null;
+            }
+
+            rig.CurrentMoveSpeed = 0f;
+        }
+
+        private IEnumerator PatternFeintDashStrike()
+        {
+            State = BossState.FeintDashStrike;
+            SwitchHeldWeapon(Ch4EnemyWeaponType.BaseballBat);
+            rig.IsAiming = false;
+            StopMoving();
+
+            var playerTf = Ch4CombatCoordinator.Instance?.PlayerTransform;
+            if (playerTf == null) yield break;
+
+            // 짧은 예고 포즈 (플레이어가 인지하고 대처할 시간)
+            float telegraph = 0.38f;
+            while (telegraph > 0f && IsAlive && State == BossState.FeintDashStrike)
+            {
+                FaceSmooth(playerTf.position, 600f);
+                rig.BatSwingPhase = 0.22f;
+                telegraph -= Time.deltaTime;
+                yield return null;
+            }
+
+            if (!IsAlive || State != BossState.FeintDashStrike) yield break;
+
+            Ch4SharedAssets.PlayOneShotAt(Ch4SharedAssets.WhooshClip, transform.position, 0.85f, 1.15f);
+            float dashTime = 0.32f;
+            float elapsed = 0f;
+            float nextGhost = 0f;
+
+            while (elapsed < dashTime && IsAlive && State == BossState.FeintDashStrike)
+            {
+                Vector3 toPlayer = playerTf.position - transform.position;
+                toPlayer.y = 0f;
+                if (toPlayer.magnitude <= 2.1f) break;
+
+                Vector3 dir = toPlayer.normalized;
+                FaceSmooth(playerTf.position, 720f);
+                TrySlideStep(dir * (16f * Time.deltaTime));
+
+                if (elapsed >= nextGhost)
+                {
+                    nextGhost = elapsed + 0.075f;
+                    Ch4AfterimageEffect.Spawn(gameObject, new Color(1f, 0.42f, 0.18f, 0.55f), 0.38f);
+                }
+
+                elapsed += Time.deltaTime;
+                yield return null;
+            }
+
+            if (IsAlive && State == BossState.FeintDashStrike)
+            {
+                yield return StartCoroutine(ExecuteSingleBatSwing(true, 28, 0.65f));
+            }
+        }
+
+        private void FireBossPistol(Vector3 playerAim)
+        {
+            Vector3 origin = pistolMuzzle != null ? pistolMuzzle.position : transform.position + Vector3.up * 1.45f;
+            rig.AddRecoilKick(0.95f);
+            GunshotSound.Play(gameObject, true);
+            if (pistolInstance != null && pistolMuzzle != null)
+            {
+                GunShotFeedback.Fire(pistolInstance.transform, pistolMuzzle.localPosition, null);
+            }
+
+            var playerTf = Ch4CombatCoordinator.Instance?.PlayerTransform;
+            var playerCover = playerTf != null ? playerTf.GetComponent<Ch4PlayerCover>() : null;
+            float hitChance = (playerCover != null && playerCover.IsInCover && !playerCover.IsPeeking) ? 0.12f : 0.44f;
+
+            bool hitIntended = UnityEngine.Random.value < hitChance;
+            Vector3 target = hitIntended
+                ? playerAim
+                : playerAim + transform.right * UnityEngine.Random.Range(-0.75f, 0.75f) + Vector3.up * UnityEngine.Random.Range(-0.15f, 0.35f);
+
+            Vector3 dir = (target - origin).normalized;
+            Vector3 end = target;
+
+            if (Physics.Raycast(origin, dir, out RaycastHit hit, Vector3.Distance(origin, target) + 3f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            {
+                if (!hit.transform.IsChildOf(transform))
+                {
+                    end = hit.point;
+                    if (playerTf != null && !hit.transform.IsChildOf(playerTf))
+                    {
+                        hitIntended = false;
+                        BulletImpactFeedback.Play(hit);
+                    }
+                }
+            }
+
+            PrologueTracer.Spawn(origin, end, new Color(1f, 0.52f, 0.18f));
+
+            if (hitIntended)
+            {
+                Ch4CombatCoordinator.Instance?.PlayerVitality?.ReceiveDamage(14, dir, false);
+            }
+        }
+
+        public bool ReceiveCh4Damage(Ch4DamageInfo info)
+        {
+            if (!IsAlive || !CombatActive) return false;
+
+            // 총기 공격에 대한 5초 간격 잔상 회피! (경직 중이거나 이미 회피 중일 때는 불가)
+            if (!info.IsMelee && State != BossState.Dodging && State != BossState.Staggered && Time.time >= nextDodgeAllowedTime)
+            {
+                nextDodgeAllowedTime = Time.time + dodgeCooldown;
+                StartCoroutine(ExecuteAfterimageDodge(info.Direction));
+                return false; // 총알을 회피함!
+            }
+
+            // 회피 중 잠깐 무적 프레임
+            if (State == BossState.Dodging) return false;
+
+            int finalDamage = info.Damage;
+            CurrentHealth = Mathf.Max(0, CurrentHealth - finalDamage);
+            poiseDamageAccum += info.IsHeadshot ? Mathf.RoundToInt(finalDamage * 1.5f) : finalDamage;
+            rig.AddRecoilKick(0.45f);
+
+            if (CurrentHealth <= 0)
+            {
+                Die(info.Direction);
+                return true;
+            }
+
+            if (poiseDamageAccum >= poiseBreakThreshold && State != BossState.Staggered)
+            {
+                poiseDamageAccum = 0;
+                StartCoroutine(StaggerRoutine());
+            }
+
+            return true;
+        }
+
+        private IEnumerator ExecuteAfterimageDodge(Vector3 incomingShotDir)
+        {
+            BossState previousState = State;
+            State = BossState.Dodging;
+            StopMoving();
+
+            Ch4SharedAssets.PlayOneShotAt(Ch4SharedAssets.WhooshClip, transform.position, 0.9f, UnityEngine.Random.Range(0.95f, 1.12f));
+
+            // 사격선과 수직인 좌/우 중 벽이 없는 넓은 방향을 선택해 회피한다.
+            Vector3 shotFlat = new Vector3(incomingShotDir.x, 0f, incomingShotDir.z);
+            if (shotFlat.sqrMagnitude < 0.01f) shotFlat = -transform.forward;
+            shotFlat.Normalize();
+
+            Vector3 rightSide = Vector3.Cross(Vector3.up, shotFlat).normalized;
+            Vector3 dodgeDir = ChooseOpenDodgeDirection(rightSide);
+
+            int ghostCount = 4;
+            int spawnedGhosts = 0;
+            float elapsed = 0f;
+            float speed = dodgeDistance / Mathf.Max(0.1f, dodgeDuration);
+
+            // 시작 위치 잔상 1개 즉시 생성
+            Ch4AfterimageEffect.Spawn(gameObject, afterimageColor, 0.52f);
+            spawnedGhosts++;
+
+            while (elapsed < dodgeDuration && IsAlive)
+            {
+                TrySlideStep(dodgeDir * (speed * Time.deltaTime));
+                var playerTf = Ch4CombatCoordinator.Instance?.PlayerTransform;
+                if (playerTf != null) FaceSmooth(playerTf.position, 900f);
+
+                elapsed += Time.deltaTime;
+                int expectedGhosts = 1 + Mathf.FloorToInt((elapsed / dodgeDuration) * (ghostCount - 1));
+                while (spawnedGhosts < expectedGhosts && spawnedGhosts < ghostCount)
+                {
+                    Ch4AfterimageEffect.Spawn(gameObject, afterimageColor, 0.46f);
+                    spawnedGhosts++;
+                }
+                yield return null;
+            }
+
+            if (IsAlive)
+            {
+                // 회피 직후 플레이어를 향해 권총 견제 1발 반격
+                var coord = Ch4CombatCoordinator.Instance;
+                if (coord != null && coord.PlayerTransform != null)
+                {
+                    SwitchHeldWeapon(Ch4EnemyWeaponType.Pistol);
+                    rig.IsAiming = true;
+                    rig.AimWorldPoint = coord.GetPlayerAimPoint();
+                    FireBossPistol(coord.GetPlayerAimPoint());
+                }
+
+                // 기존 루프가 자연스럽게 새 패턴을 이어가도록 상태 해제
+                State = previousState == BossState.Inactive ? BossState.Inactive : BossState.ApproachBat;
+                if (activePatternRoutine != null) StopCoroutine(activePatternRoutine);
+                activePatternRoutine = StartCoroutine(BossBehaviorLoop());
+            }
+        }
+
+        private Vector3 ChooseOpenDodgeDirection(Vector3 rightDir)
+        {
+            Vector3 origin = transform.position + Vector3.up * 0.9f;
+            float rightDist = dodgeDistance;
+            float leftDist = dodgeDistance;
+
+            if (Physics.Raycast(origin, rightDir, out RaycastHit rh, dodgeDistance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                rightDist = rh.distance;
+            if (Physics.Raycast(origin, -rightDir, out RaycastHit lh, dodgeDistance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                leftDist = lh.distance;
+
+            if (Mathf.Abs(rightDist - leftDist) < 0.6f)
+            {
+                return UnityEngine.Random.value > 0.5f ? rightDir : -rightDir;
+            }
+            return rightDist >= leftDist ? rightDir : -rightDir;
+        }
+
+        private IEnumerator StaggerRoutine()
+        {
+            if (activePatternRoutine != null)
+            {
+                StopCoroutine(activePatternRoutine);
+                activePatternRoutine = null;
+            }
+
+            State = BossState.Staggered;
+            StopMoving();
+            rig.IsAiming = false;
+            rig.BatSwingPhase = 0f;
+
+            float elapsed = 0f;
+            while (elapsed < staggerDuration && IsAlive)
+            {
+                elapsed += Time.deltaTime;
+                rig.StaggerWeight = Mathf.Sin(Mathf.Clamp01(elapsed / staggerDuration) * Mathf.PI);
+                yield return null;
+            }
+
+            rig.StaggerWeight = 0f;
+            if (IsAlive && CombatActive)
+            {
+                State = BossState.ApproachBat;
+                activePatternRoutine = StartCoroutine(BossBehaviorLoop());
+            }
+        }
+
+        private void Die(Vector3 hitDirection)
+        {
+            if (activePatternRoutine != null)
+            {
+                StopCoroutine(activePatternRoutine);
+                activePatternRoutine = null;
+            }
+
+            State = BossState.Dead;
+            CombatActive = false;
+            rig.StaggerWeight = 0f;
+            rig.TriggerDeathCollapse(hitDirection, 7f);
+            OnBossDefeated?.Invoke();
+        }
+
+        private void MoveToward(Vector3 destination, float speed)
+        {
+            if (agent != null && agent.enabled && agent.isOnNavMesh)
+            {
+                agent.speed = speed;
+                agent.isStopped = false;
+                agent.SetDestination(destination);
+                rig.CurrentMoveSpeed = agent.velocity.magnitude;
+            }
+            else
+            {
+                Vector3 delta = destination - transform.position;
+                delta.y = 0f;
+                if (delta.sqrMagnitude > 0.04f)
+                {
+                    Vector3 dir = delta.normalized;
+                    FaceSmooth(destination, 480f);
+                    TrySlideStep(dir * (speed * Time.deltaTime));
+                    rig.CurrentMoveSpeed = speed;
+                }
+                else
+                {
+                    rig.CurrentMoveSpeed = 0f;
+                }
+            }
+        }
+
+        private void TrySlideStep(Vector3 step)
+        {
+            Vector3 flat = new Vector3(step.x, 0f, step.z);
+            float dist = flat.magnitude;
+            if (dist < 0.0001f) return;
+
+            Vector3 origin = transform.position + Vector3.up * 0.9f;
+            if (Physics.SphereCast(origin, 0.35f, flat / dist, out RaycastHit wall, dist + 0.15f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            {
+                if (!wall.transform.IsChildOf(transform))
+                {
+                    float safeDist = Mathf.Max(0f, wall.distance - 0.15f);
+                    flat = (flat / dist) * safeDist;
+                }
+            }
+
+            Vector3 nextPos = transform.position + flat;
+            if (agent != null && agent.enabled && agent.isOnNavMesh)
+            {
+                if (NavMesh.SamplePosition(nextPos, out NavMeshHit navHit, 1.5f, NavMesh.AllAreas))
+                {
+                    agent.Warp(navHit.position);
+                    return;
+                }
+            }
+
+            transform.position = nextPos;
+        }
+
+        private void StopMoving()
+        {
+            if (agent != null && agent.enabled && agent.isOnNavMesh)
+            {
+                agent.isStopped = true;
+            }
+            rig.CurrentMoveSpeed = 0f;
+        }
+
+        private void FaceSmooth(Vector3 worldPoint, float degPerSec)
+        {
+            Vector3 flat = worldPoint - transform.position;
+            flat.y = 0f;
+            if (flat.sqrMagnitude < 0.001f) return;
+            Quaternion target = Quaternion.LookRotation(flat.normalized, Vector3.up);
+            transform.rotation = Quaternion.RotateTowards(transform.rotation, target, degPerSec * Time.deltaTime);
+        }
+
+        private void OnDrawGizmos()
+        {
+            Gizmos.color = new Color(1f, 0.2f, 0.45f, 0.95f);
+            Gizmos.DrawWireSphere(transform.position + Vector3.up * 2.25f, 0.36f);
+        }
+    }
+}
+
