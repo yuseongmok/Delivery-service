@@ -8,8 +8,9 @@ namespace DeliveryService.Woong.Ch4
 {
     /// <summary>
     /// 챕터 4 적·보스·컷신 캐릭터 공용 휴머노이드 포즈/무기 파지/엄폐 웅크리기/사망 쓰러짐 처리기.
-    /// BankPrologue의 ArmedHandPose 개념을 확장해 야구방망이·권총·라이플·샷건·저격소총 5종을
-    /// 모두 자연스러운 상체 회전·양손 파지·반동·근접 휘두르기로 표현한다.
+    /// - 모든 본 회전은 매 프레임 누적(compounding)되지 않도록 기준 자세(savedLocalRot) 기반으로 안전하게 적용한다.
+    /// - 손목(RightHand/LeftHand)이 아닌 실제 손바닥 위치에 무기 손잡이를 정렬해 손가락이 총구 앞으로 튀어나오거나
+    ///   일그러지는 현상을 방지한다.
     /// </summary>
     [DefaultExecutionOrder(2200)]
     public sealed class Ch4EnemyPoseAndRig : MonoBehaviour
@@ -17,16 +18,17 @@ namespace DeliveryService.Woong.Ch4
         public Animator Animator { get; private set; }
         public bool IsDead { get; private set; }
 
-        // 실시간 포즈 제어 상태 (AI 또는 컷신에서 갱신)
         public Ch4EnemyWeaponType ActiveWeaponType { get; set; } = Ch4EnemyWeaponType.Pistol;
         public Transform WeaponTransform { get; set; }
+        public Transform LeftHandGripTransform { get; set; }
         public Ch4WeaponVisualConfig WeaponConfig { get; set; }
         public Vector3 AimWorldPoint { get; set; }
         public bool IsAiming { get; set; }
+        public bool WeaponVisible { get; set; } = true;
         public float CrouchWeight { get; set; }
         public float PanicWeight { get; set; }
         public float SignalWeight { get; set; }
-        public float BatSwingPhase { get; set; } // 0 = 대기, 0~1 = 휘두르기 진행
+        public float BatSwingPhase { get; set; }
         public bool BatOverheadSmash { get; set; }
         public float RecoilKick { get; set; }
         public float CurrentMoveSpeed { get; set; }
@@ -36,22 +38,75 @@ namespace DeliveryService.Woong.Ch4
         private bool hasRunRateParam;
         private bool hasController;
         private float proceduralStridePhase;
-        private Vector3 initialRootPos;
-        private Quaternion initialRootRot;
+        private float aimPoseBlend;
 
-        // 래그돌(프리팹에 이미 있는 경우) 또는 절차적 쓰러짐
         private Rigidbody[] ragdollBodies;
         private Collider[] ragdollColliders;
         private CapsuleCollider mainCapsule;
         private bool hasNativeRagdoll;
         private Coroutine collapseRoutine;
 
+        // Generic_Characters.fbx처럼 HumanBodyBones.Hips가 바닥 Root(y≈0)에 매핑된 모델을 보정하기 위한 실제 골반 본 캐시
+        private Transform pelvisBone;
+        private bool isSyntyHandRig;
+        private Transform rightSingleFinger;
+        private Transform leftSingleFinger;
+        private readonly List<(Transform bone, int fingerKind, int segmentIndex)> rightSyntyFingers
+            = new List<(Transform, int, int)>();
+        private readonly List<(Transform bone, int fingerKind, int segmentIndex)> leftSyntyFingers
+            = new List<(Transform, int, int)>();
+
         private readonly List<(Transform bone, Vector3 localPos, Quaternion localRot)> savedBonePose
             = new List<(Transform, Vector3, Quaternion)>();
+        private readonly Dictionary<Transform, Quaternion> savedLocalRotations
+            = new Dictionary<Transform, Quaternion>();
 
         private void Awake()
         {
             InitializeRig();
+        }
+
+        private void Start()
+        {
+            // Awake 순서 차이로 Ch4WeaponPrefabLibrary가 나중에 초기화된 경우 Start에서 한 번 더 컨트롤러/리그 연결 보장
+            if (savedBonePose.Count == 0 && Animator != null) CacheDefaultBones();
+            if (pelvisBone == null && Animator != null) CacheHandAndPelvisRig();
+            EnsureAnimatorControllerBound();
+        }
+
+        private void EnsureAnimatorControllerBound()
+        {
+            if (Animator == null) Animator = GetComponentInChildren<Animator>(true);
+            if (Animator == null) return;
+
+            if (Animator.runtimeAnimatorController == null)
+            {
+                var lib = Ch4WeaponPrefabLibrary.Instance != null
+                    ? Ch4WeaponPrefabLibrary.Instance
+                    : FindFirstObjectByType<Ch4WeaponPrefabLibrary>(FindObjectsInactive.Include);
+                if (lib != null && lib.defaultEnemyAnimatorController != null)
+                {
+                    Animator.runtimeAnimatorController = lib.defaultEnemyAnimatorController;
+                    if (Animator.isActiveAndEnabled)
+                    {
+                        Animator.Rebind();
+                        Animator.Update(0f);
+                    }
+                }
+            }
+
+            hasController = Animator.runtimeAnimatorController != null;
+            hasMoveSpeedParam = false;
+            hasRunRateParam = false;
+            if (hasController && Animator.isActiveAndEnabled && Animator.isInitialized)
+            {
+                foreach (var p in Animator.parameters)
+                {
+                    if (p.name == "MoveSpeed" && p.type == AnimatorControllerParameterType.Float) hasMoveSpeedParam = true;
+                    else if (p.name == "RunRate" && p.type == AnimatorControllerParameterType.Float) hasRunRateParam = true;
+                }
+                if (hasRunRateParam) Animator.SetFloat("RunRate", 1.35f);
+            }
         }
 
         public void InitializeRig()
@@ -79,32 +134,133 @@ namespace DeliveryService.Woong.Ch4
 
             if (Animator != null)
             {
-                if (Animator.runtimeAnimatorController == null
-                    && Ch4WeaponPrefabLibrary.Instance != null
-                    && Ch4WeaponPrefabLibrary.Instance.defaultEnemyAnimatorController != null)
-                {
-                    Animator.runtimeAnimatorController = Ch4WeaponPrefabLibrary.Instance.defaultEnemyAnimatorController;
-                }
+                // 반드시 컨트롤러 Rebind/Update 이전에 원본 FBX 바인드 포즈를 한 번만 저장해 손가락·골반 기준 축을 정확히 보존한다.
+                if (savedBonePose.Count == 0) CacheDefaultBones();
+                if (pelvisBone == null) CacheHandAndPelvisRig();
+                EnsureAnimatorControllerBound();
+                if (ragdollBodies == null) CacheRagdollParts();
+            }
+        }
 
-                hasController = Animator.runtimeAnimatorController != null;
-                hasMoveSpeedParam = false;
-                hasRunRateParam = false;
-                if (hasController && Animator.isActiveAndEnabled && Animator.isInitialized)
-                {
-                    foreach (var p in Animator.parameters)
-                    {
-                        if (p.name == "MoveSpeed" && p.type == AnimatorControllerParameterType.Float) hasMoveSpeedParam = true;
-                        else if (p.name == "RunRate" && p.type == AnimatorControllerParameterType.Float) hasRunRateParam = true;
-                    }
-                    if (hasRunRateParam) Animator.SetFloat("RunRate", 1.35f);
-                }
+        private void CacheHandAndPelvisRig()
+        {
+            pelvisBone = null;
+            isSyntyHandRig = false;
+            rightSingleFinger = null;
+            leftSingleFinger = null;
+            rightSyntyFingers.Clear();
+            leftSyntyFingers.Clear();
 
-                CacheRagdollParts();
-                CacheDefaultBones();
+            if (Animator == null || !Animator.isHuman) return;
+
+            pelvisBone = ResolvePelvisBone();
+
+            var rHand = Animator.GetBoneTransform(HumanBodyBones.RightHand);
+            var lHand = Animator.GetBoneTransform(HumanBodyBones.LeftHand);
+
+            if (rHand != null)
+            {
+                rightSingleFinger = rHand.Find("Finger.R");
+                CollectSyntyFingerBones(rHand, rightSyntyFingers);
+            }
+            if (lHand != null)
+            {
+                leftSingleFinger = lHand.Find("Finger.L");
+                CollectSyntyFingerBones(lHand, leftSyntyFingers);
             }
 
-            initialRootPos = transform.position;
-            initialRootRot = transform.rotation;
+            isSyntyHandRig = rHand != null
+                             && rightSingleFinger == null
+                             && (string.Equals(rHand.name, "Hand_R", System.StringComparison.OrdinalIgnoreCase)
+                                 || rightSyntyFingers.Count > 0);
+        }
+
+        private Transform ResolvePelvisBone()
+        {
+            if (Animator == null || !Animator.isHuman) return null;
+            var hips = Animator.GetBoneTransform(HumanBodyBones.Hips);
+            if (hips == null) return null;
+
+            // Generic_Characters.fbx(SM_Gen_Chr_Business_Male_01 등)는 HumanBodyBones.Hips가 바닥 Root(y≈0.028m)에
+            // 매핑되어 있고 실제 골반 본이 그 자식 "Hips"(y≈0.88m)에 따로 존재한다.
+            bool looksLikeGroundRoot = hips.position.y < transform.position.y + 0.35f
+                                       || string.Equals(hips.name, "Root", System.StringComparison.OrdinalIgnoreCase);
+            if (looksLikeGroundRoot)
+            {
+                var directChild = hips.Find("Hips") ?? hips.Find("Pelvis") ?? hips.Find("mixamorig:Hips");
+                if (directChild != null) return directChild;
+
+                for (int i = 0; i < hips.childCount; i++)
+                {
+                    var child = hips.GetChild(i);
+                    if (child.name.IndexOf("hips", System.StringComparison.OrdinalIgnoreCase) >= 0
+                        || child.name.IndexOf("pelvis", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        return child;
+                    }
+                }
+            }
+
+            return hips;
+        }
+
+        private Transform GetPelvisBone()
+        {
+            if (pelvisBone == null) pelvisBone = ResolvePelvisBone();
+            return pelvisBone;
+        }
+
+        private Vector3 GetPelvisWorldPosition()
+        {
+            var pelvis = GetPelvisBone();
+            if (pelvis != null && pelvis.position.y >= transform.position.y + 0.35f)
+            {
+                return pelvis.position;
+            }
+
+            var chest = Animator != null
+                ? (Animator.GetBoneTransform(HumanBodyBones.Chest) ?? Animator.GetBoneTransform(HumanBodyBones.Spine))
+                : null;
+            if (chest != null)
+            {
+                return chest.position - Vector3.up * 0.28f;
+            }
+
+            return transform.position + Vector3.up * 0.90f;
+        }
+
+        private static void CollectSyntyFingerBones(Transform hand, List<(Transform bone, int fingerKind, int segmentIndex)> output)
+        {
+            output.Clear();
+            if (hand == null) return;
+
+            foreach (var child in hand.GetComponentsInChildren<Transform>(true))
+            {
+                if (child == hand) continue;
+                string n = child.name;
+
+                int kind = -1;
+                int seg = 0;
+                if (n.StartsWith("Thumb_01", System.StringComparison.OrdinalIgnoreCase)) { kind = 0; seg = 1; }
+                else if (n.StartsWith("Thumb_02", System.StringComparison.OrdinalIgnoreCase)) { kind = 0; seg = 2; }
+                else if (n.StartsWith("Thumb_03", System.StringComparison.OrdinalIgnoreCase)) { kind = 0; seg = 3; }
+                else if (n.StartsWith("IndexFinger_01", System.StringComparison.OrdinalIgnoreCase)) { kind = 1; seg = 1; }
+                else if (n.StartsWith("IndexFinger_02", System.StringComparison.OrdinalIgnoreCase)) { kind = 1; seg = 2; }
+                else if (n.StartsWith("IndexFinger_03", System.StringComparison.OrdinalIgnoreCase)) { kind = 1; seg = 3; }
+                else if (n.StartsWith("Finger_01", System.StringComparison.OrdinalIgnoreCase)) { kind = 2; seg = 1; }
+                else if (n.StartsWith("Finger_02", System.StringComparison.OrdinalIgnoreCase)) { kind = 2; seg = 2; }
+                else if (n.StartsWith("Finger_03", System.StringComparison.OrdinalIgnoreCase)) { kind = 2; seg = 3; }
+                else if (n.StartsWith("IndexFinger_04", System.StringComparison.OrdinalIgnoreCase)
+                         || n.StartsWith("Finger_04", System.StringComparison.OrdinalIgnoreCase))
+                {
+                    kind = 3; seg = 4; // 끝단(tip) 본은 항상 초기 회전 유지
+                }
+
+                if (kind >= 0)
+                {
+                    output.Add((child, kind, seg));
+                }
+            }
         }
 
         private void CacheRagdollParts()
@@ -135,10 +291,12 @@ namespace DeliveryService.Woong.Ch4
         private void CacheDefaultBones()
         {
             savedBonePose.Clear();
+            savedLocalRotations.Clear();
             if (Animator == null) return;
             foreach (var tr in Animator.GetComponentsInChildren<Transform>(true))
             {
                 savedBonePose.Add((tr, tr.localPosition, tr.localRotation));
+                savedLocalRotations[tr] = tr.localRotation;
             }
         }
 
@@ -162,6 +320,7 @@ namespace DeliveryService.Woong.Ch4
             SignalWeight = 0f;
             CrouchWeight = 0f;
             StaggerWeight = 0f;
+            aimPoseBlend = 0f;
 
             if (hasNativeRagdoll)
             {
@@ -172,12 +331,23 @@ namespace DeliveryService.Woong.Ch4
                     rb.angularVelocity = Vector3.zero;
                     rb.isKinematic = true;
                 }
-                foreach (var c in ragdollColliders)
-                {
-                    if (c != null) c.enabled = false;
-                }
+                foreach (var c in ragdollColliders) if (c != null) c.enabled = false;
             }
 
+            RestoreSavedBones();
+
+            transform.SetPositionAndRotation(position, rotation);
+            if (mainCapsule != null) mainCapsule.enabled = true;
+            if (Animator != null)
+            {
+                Animator.enabled = true;
+                if (hasController && Animator.isInitialized) Animator.Rebind();
+                Animator.Update(0f);
+            }
+        }
+
+        private void RestoreSavedBones()
+        {
             foreach (var item in savedBonePose)
             {
                 if (item.bone != null)
@@ -185,15 +355,6 @@ namespace DeliveryService.Woong.Ch4
                     item.bone.localPosition = item.localPos;
                     item.bone.localRotation = item.localRot;
                 }
-            }
-
-            transform.SetPositionAndRotation(position, rotation);
-            if (mainCapsule != null) mainCapsule.enabled = true;
-            if (Animator != null)
-            {
-                Animator.enabled = true;
-                if (hasController) Animator.Rebind();
-                Animator.Update(0f);
             }
         }
 
@@ -238,7 +399,6 @@ namespace DeliveryService.Woong.Ch4
             }
             else
             {
-                // 프리팹에 래그돌 리지드바디가 없는 Synty 모델은 부드러운 피격 쓰러짐 연출로 처리한다.
                 if (collapseRoutine != null) StopCoroutine(collapseRoutine);
                 collapseRoutine = StartCoroutine(ProceduralCollapseRoutine(hitDirection));
             }
@@ -252,7 +412,6 @@ namespace DeliveryService.Woong.Ch4
             if (flatDir.sqrMagnitude < 0.01f) flatDir = -transform.forward;
             flatDir.Normalize();
 
-            // 피격 방향으로 넘어지는 회전축 계산
             Vector3 fallAxis = Vector3.Cross(Vector3.up, flatDir).normalized;
             Quaternion startRot = transform.rotation;
             Quaternion endRot = Quaternion.AngleAxis(86f, fallAxis) * startRot;
@@ -279,6 +438,7 @@ namespace DeliveryService.Woong.Ch4
             if (IsDead || Time.timeScale <= 0f) return;
 
             RecoilKick = Mathf.MoveTowards(RecoilKick, 0f, Time.deltaTime * 8.5f);
+            aimPoseBlend = Mathf.MoveTowards(aimPoseBlend, IsAiming ? 1f : 0f, Time.deltaTime * 8f);
 
             if (Animator != null && hasController && Animator.isActiveAndEnabled && Animator.isInitialized)
             {
@@ -310,10 +470,14 @@ namespace DeliveryService.Woong.Ch4
         {
             if (Animator == null || !Animator.isHuman) return;
 
+            if (WeaponTransform != null && WeaponTransform.gameObject.activeSelf != WeaponVisible)
+            {
+                WeaponTransform.gameObject.SetActive(WeaponVisible);
+            }
+
             if (IsDead)
             {
-                // 사망 시에도 무기가 손에 자연스럽게 따라가도록 유지
-                if (WeaponTransform != null)
+                if (WeaponTransform != null && WeaponVisible)
                 {
                     var deadHand = Animator.GetBoneTransform(HumanBodyBones.RightHand);
                     if (deadHand != null)
@@ -324,38 +488,38 @@ namespace DeliveryService.Woong.Ch4
                 return;
             }
 
-            // 컨트롤러가 비어 있는 Synty 모델(SM_Chr_Male_SuitVest_01 등)을 위한 경량 다리 보행 애니메이션
-            if (!hasController)
+            // 컨트롤러가 없는 모델은 매 프레임 기준 자세로 복원한 뒤 자연스럽게 양팔을 내린 기본 자세를 잡는다.
+            if (!hasController || !Animator.isActiveAndEnabled)
             {
+                RestoreSavedBones();
+                ApplyRelaxedIdleArmsFallback();
                 ApplyProceduralLegs();
             }
 
-            // 엄폐 웅크리기 IK
             if (CrouchWeight > 0.01f)
             {
                 ApplyCrouchIK(CrouchWeight);
             }
 
-            // 경직(보스 포이즈 브레이크 등)
             if (StaggerWeight > 0.01f)
             {
                 var spine = Animator.GetBoneTransform(HumanBodyBones.Spine);
                 if (spine != null)
                 {
-                    spine.rotation = Quaternion.AngleAxis(24f * StaggerWeight, transform.right) * spine.rotation;
+                    spine.rotation = Quaternion.AngleAxis(22f * StaggerWeight, transform.right) * spine.rotation;
                 }
             }
 
-            // 당황/회담장 총성 반응 포즈
-            if (PanicWeight > 0.01f)
-            {
-                ApplyPanicPose(PanicWeight);
-            }
-            else if (SignalWeight > 0.01f)
+            // 박진웅의 신호 제스처(오른손을 가볍게 들어 신호)
+            if (SignalWeight > 0.01f)
             {
                 ApplySignalPose(SignalWeight);
+                return;
             }
-            else if (WeaponTransform != null)
+
+            // 경비원이 총소리에 뒤돌아본 상태(PanicWeight > 0)에서도 T포즈나 목 회전 없이
+            // 자연스럽게 무기를 쥔 상태로 회담장 쪽을 바라보게 한다.
+            if (WeaponTransform != null && WeaponVisible)
             {
                 if (ActiveWeaponType == Ch4EnemyWeaponType.BaseballBat)
                 {
@@ -365,6 +529,30 @@ namespace DeliveryService.Woong.Ch4
                 {
                     ApplyFirearmPose();
                 }
+            }
+        }
+
+        private void ApplyRelaxedIdleArmsFallback()
+        {
+            Vector3 pelvisPos = GetPelvisWorldPosition();
+
+            // T포즈로 양팔이 옆으로 뻗어 있지 않도록 자연스럽게 허벅지 옆으로 내려둔다.
+            var rUp = Animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
+            var rLo = Animator.GetBoneTransform(HumanBodyBones.RightLowerArm);
+            var rHa = Animator.GetBoneTransform(HumanBodyBones.RightHand);
+            if (rUp != null && rLo != null && rHa != null)
+            {
+                Vector3 rGoal = pelvisPos + transform.right * 0.25f - Vector3.up * 0.08f + transform.forward * 0.05f;
+                SolveTwoBoneIK(rUp, rLo, rHa, rGoal, -transform.forward * 0.7f + transform.right * 0.25f - Vector3.up * 0.35f);
+            }
+
+            var lUp = Animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+            var lLo = Animator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+            var lHa = Animator.GetBoneTransform(HumanBodyBones.LeftHand);
+            if (lUp != null && lLo != null && lHa != null)
+            {
+                Vector3 lGoal = pelvisPos - transform.right * 0.25f - Vector3.up * 0.08f + transform.forward * 0.05f;
+                SolveTwoBoneIK(lUp, lLo, lHa, lGoal, -transform.forward * 0.7f - transform.right * 0.25f - Vector3.up * 0.35f);
             }
         }
 
@@ -389,14 +577,14 @@ namespace DeliveryService.Woong.Ch4
         private void ApplyCrouchIK(float weight)
         {
             float drop = 0.45f * weight;
-            var hips = Animator.GetBoneTransform(HumanBodyBones.Hips);
+            var pelvis = GetPelvisBone();
             var lFoot = Animator.GetBoneTransform(HumanBodyBones.LeftFoot);
             var rFoot = Animator.GetBoneTransform(HumanBodyBones.RightFoot);
-            if (hips == null || lFoot == null || rFoot == null) return;
+            if (pelvis == null || lFoot == null || rFoot == null) return;
 
             Vector3 lfPos = lFoot.position;
             Vector3 rfPos = rFoot.position;
-            hips.position -= Vector3.up * drop;
+            pelvis.position -= Vector3.up * drop;
 
             SolveTwoBoneIK(
                 Animator.GetBoneTransform(HumanBodyBones.LeftUpperLeg),
@@ -414,54 +602,18 @@ namespace DeliveryService.Woong.Ch4
             }
         }
 
-        private void ApplyPanicPose(float weight)
-        {
-            var head = Animator.GetBoneTransform(HumanBodyBones.Head);
-            if (head != null)
-            {
-                float lookJitter = Mathf.Sin(Time.unscaledTime * 11f) * 18f * weight;
-                head.rotation = Quaternion.AngleAxis(lookJitter, transform.up) * head.rotation;
-            }
-
-            var chest = Animator.GetBoneTransform(HumanBodyBones.Chest) ?? Animator.GetBoneTransform(HumanBodyBones.Spine);
-            if (chest != null)
-            {
-                Vector3 rGoal = chest.position + transform.right * 0.34f + transform.forward * 0.22f + Vector3.up * 0.25f;
-                Vector3 lGoal = chest.position - transform.right * 0.34f + transform.forward * 0.22f + Vector3.up * 0.22f;
-                SolveTwoBoneIK(
-                    Animator.GetBoneTransform(HumanBodyBones.RightUpperArm),
-                    Animator.GetBoneTransform(HumanBodyBones.RightLowerArm),
-                    Animator.GetBoneTransform(HumanBodyBones.RightHand),
-                    rGoal, transform.right - Vector3.up * 0.4f);
-                SolveTwoBoneIK(
-                    Animator.GetBoneTransform(HumanBodyBones.LeftUpperArm),
-                    Animator.GetBoneTransform(HumanBodyBones.LeftLowerArm),
-                    Animator.GetBoneTransform(HumanBodyBones.LeftHand),
-                    lGoal, -transform.right - Vector3.up * 0.4f);
-            }
-
-            if (WeaponTransform != null)
-            {
-                var hand = Animator.GetBoneTransform(HumanBodyBones.RightHand);
-                if (hand != null)
-                {
-                    WeaponTransform.SetPositionAndRotation(hand.position, hand.rotation * Quaternion.Euler(WeaponConfig.localEulerOffset));
-                }
-            }
-        }
-
         private void ApplySignalPose(float weight)
         {
             var chest = Animator.GetBoneTransform(HumanBodyBones.Chest) ?? Animator.GetBoneTransform(HumanBodyBones.Spine);
             var rHand = Animator.GetBoneTransform(HumanBodyBones.RightHand);
             if (chest != null && rHand != null)
             {
-                // 박진웅이 부하에게 고개/손짓으로 사격 신호를 보내는 자세
-                Vector3 signalGoal = chest.position + transform.right * 0.38f + transform.forward * 0.32f + Vector3.up * (0.28f + Mathf.Sin(Time.time * 5f) * 0.05f);
+                // 박진웅이 고개를 살짝 돌리며 오른손을 들어 부하에게 발포 신호를 보내는 자연스러운 제스처
+                Vector3 signalGoal = chest.position + transform.right * 0.34f + transform.forward * 0.28f + Vector3.up * 0.22f;
                 SolveTwoBoneIK(
                     Animator.GetBoneTransform(HumanBodyBones.RightUpperArm),
                     Animator.GetBoneTransform(HumanBodyBones.RightLowerArm),
-                    rHand, Vector3.Lerp(rHand.position, signalGoal, weight), transform.right);
+                    rHand, Vector3.Lerp(rHand.position, signalGoal, weight), transform.right - Vector3.up * 0.4f);
             }
         }
 
@@ -470,10 +622,13 @@ namespace DeliveryService.Woong.Ch4
             var rUpper = Animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
             var rLower = Animator.GetBoneTransform(HumanBodyBones.RightLowerArm);
             var rHand = Animator.GetBoneTransform(HumanBodyBones.RightHand);
+            var lUpper = Animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+            var lLower = Animator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+            var lHand = Animator.GetBoneTransform(HumanBodyBones.LeftHand);
             var chest = Animator.GetBoneTransform(HumanBodyBones.Chest) ?? Animator.GetBoneTransform(HumanBodyBones.Spine);
             if (rUpper == null || rLower == null || rHand == null || chest == null) return;
 
-            Vector3 handGoal;
+            Vector3 rightPalmGoal;
             Quaternion batRot;
 
             if (BatSwingPhase > 0.001f)
@@ -481,68 +636,100 @@ namespace DeliveryService.Woong.Ch4
                 float p = Mathf.Clamp01(BatSwingPhase);
                 if (BatOverheadSmash)
                 {
-                    // 강력한 오버헤드 내리치기
-                    if (p < 0.35f)
+                    if (p < 0.36f)
                     {
-                        float t = Mathf.SmoothStep(0f, 1f, p / 0.35f);
-                        handGoal = Vector3.Lerp(
-                            chest.position + transform.right * 0.32f + Vector3.up * 0.25f + transform.forward * 0.12f,
-                            chest.position + transform.right * 0.16f + Vector3.up * 0.62f - transform.forward * 0.12f,
+                        float t = Mathf.SmoothStep(0f, 1f, p / 0.36f);
+                        rightPalmGoal = Vector3.Lerp(
+                            chest.position + transform.right * 0.22f + Vector3.up * 0.14f + transform.forward * 0.26f,
+                            chest.position + transform.right * 0.14f + Vector3.up * 0.56f + transform.forward * 0.04f,
                             t);
-                        batRot = transform.rotation * Quaternion.Euler(Mathf.Lerp(-30f, -125f, t), 0f, 12f);
+                        batRot = transform.rotation * Quaternion.Euler(Mathf.Lerp(26f, -108f, t), 10f, -12f);
                     }
                     else if (p < 0.62f)
                     {
-                        float t = Mathf.SmoothStep(0f, 1f, (p - 0.35f) / 0.27f);
-                        handGoal = Vector3.Lerp(
-                            chest.position + transform.right * 0.16f + Vector3.up * 0.62f - transform.forward * 0.12f,
-                            chest.position + transform.right * 0.05f - Vector3.up * 0.10f + transform.forward * 0.62f,
+                        float t = Mathf.SmoothStep(0f, 1f, (p - 0.36f) / 0.26f);
+                        rightPalmGoal = Vector3.Lerp(
+                            chest.position + transform.right * 0.14f + Vector3.up * 0.56f + transform.forward * 0.04f,
+                            chest.position + transform.right * 0.02f - Vector3.up * 0.06f + transform.forward * 0.52f,
                             t);
-                        batRot = transform.rotation * Quaternion.Euler(Mathf.Lerp(-125f, 92f, t), 0f, 4f);
+                        batRot = transform.rotation * Quaternion.Euler(Mathf.Lerp(-108f, 105f, t), 0f, -4f);
                     }
                     else
                     {
                         float t = Mathf.SmoothStep(0f, 1f, (p - 0.62f) / 0.38f);
-                        handGoal = Vector3.Lerp(
-                            chest.position + transform.right * 0.05f - Vector3.up * 0.10f + transform.forward * 0.62f,
-                            chest.position + transform.right * 0.30f + Vector3.up * 0.22f + transform.forward * 0.15f,
+                        rightPalmGoal = Vector3.Lerp(
+                            chest.position + transform.right * 0.02f - Vector3.up * 0.06f + transform.forward * 0.52f,
+                            chest.position + transform.right * 0.22f + Vector3.up * 0.14f + transform.forward * 0.26f,
                             t);
-                        batRot = transform.rotation * Quaternion.Euler(Mathf.Lerp(92f, -28f, t), 0f, 12f);
+                        batRot = transform.rotation * Quaternion.Euler(Mathf.Lerp(105f, 26f, t), 10f, -12f);
                     }
                 }
                 else
                 {
-                    // 빠른 가로/대각선 휘두르기
-                    if (p < 0.3f)
+                    if (p < 0.32f)
                     {
-                        float t = Mathf.SmoothStep(0f, 1f, p / 0.3f);
-                        handGoal = chest.position + transform.right * Mathf.Lerp(0.32f, 0.52f, t) + Vector3.up * 0.22f + transform.forward * Mathf.Lerp(0.18f, -0.05f, t);
-                        batRot = transform.rotation * Quaternion.Euler(20f, Mathf.Lerp(25f, 85f, t), -45f);
+                        float t = Mathf.SmoothStep(0f, 1f, p / 0.32f);
+                        rightPalmGoal = chest.position + transform.right * Mathf.Lerp(0.22f, 0.36f, t) + Vector3.up * 0.16f + transform.forward * Mathf.Lerp(0.26f, 0.10f, t);
+                        batRot = transform.rotation * Quaternion.Euler(Mathf.Lerp(26f, 15f, t), Mathf.Lerp(10f, 78f, t), Mathf.Lerp(-18f, -68f, t));
                     }
-                    else if (p < 0.6f)
+                    else if (p < 0.60f)
                     {
-                        float t = Mathf.SmoothStep(0f, 1f, (p - 0.3f) / 0.3f);
-                        handGoal = chest.position + transform.right * Mathf.Lerp(0.52f, -0.30f, t) + Vector3.up * Mathf.Lerp(0.22f, 0.02f, t) + transform.forward * 0.55f;
-                        batRot = transform.rotation * Quaternion.Euler(78f, Mathf.Lerp(85f, -75f, t), -20f);
+                        float t = Mathf.SmoothStep(0f, 1f, (p - 0.32f) / 0.28f);
+                        rightPalmGoal = chest.position + transform.right * Mathf.Lerp(0.36f, -0.22f, t) + Vector3.up * Mathf.Lerp(0.16f, 0.04f, t) + transform.forward * 0.46f;
+                        batRot = transform.rotation * Quaternion.Euler(82f, Mathf.Lerp(78f, -64f, t), -12f);
                     }
                     else
                     {
-                        float t = Mathf.SmoothStep(0f, 1f, (p - 0.6f) / 0.4f);
-                        handGoal = chest.position + transform.right * Mathf.Lerp(-0.30f, 0.32f, t) + Vector3.up * 0.20f + transform.forward * Mathf.Lerp(0.55f, 0.18f, t);
-                        batRot = transform.rotation * Quaternion.Euler(Mathf.Lerp(78f, -25f, t), Mathf.Lerp(-75f, 15f, t), 15f);
+                        float t = Mathf.SmoothStep(0f, 1f, (p - 0.60f) / 0.40f);
+                        rightPalmGoal = chest.position + transform.right * Mathf.Lerp(-0.22f, 0.22f, t) + Vector3.up * Mathf.Lerp(0.04f, 0.14f, t) + transform.forward * Mathf.Lerp(0.46f, 0.26f, t);
+                        batRot = transform.rotation * Quaternion.Euler(Mathf.Lerp(82f, 26f, t), Mathf.Lerp(-64f, 10f, t), -15f);
                     }
                 }
             }
             else
             {
-                // 돌진 대기 자세 (어깨 위로 방망이를 짊어지거나 들고 달려가는 자세)
-                float sway = Mathf.Sin(proceduralStridePhase) * 0.05f;
-                handGoal = chest.position + transform.right * 0.32f + Vector3.up * (0.24f + sway) + transform.forward * 0.16f;
-                batRot = transform.rotation * Quaternion.Euler(-28f, 12f, 16f);
+                float sway = Mathf.Sin(proceduralStridePhase) * 0.03f;
+                rightPalmGoal = chest.position + transform.right * 0.22f + Vector3.up * (0.12f + sway) + transform.forward * 0.26f;
+                batRot = transform.rotation * Quaternion.Euler(24f, 12f, -20f);
             }
 
-            SolveTwoBoneIK(rUpper, rLower, rHand, handGoal, transform.right - Vector3.up * 0.3f);
-            WeaponTransform.SetPositionAndRotation(rHand.position + batRot * WeaponConfig.localPositionOffset, batRot);
+            // 손목이 배트 그립보다 약간 뒤·옆에 오도록 배치해 손바닥 안에 배트가 자연스럽게 감기게 한다.
+            if (isSyntyHandRig)
+            {
+                ComputeSyntyRightHandBasis(batRot, true, rLower, rHand, out Quaternion rightHandRot, out Vector3 rightPalmOffset);
+                SolveTwoBoneIK(rUpper, rLower, rHand, rightPalmGoal - rightPalmOffset, transform.right * 0.5f - transform.forward * 0.5f - Vector3.up * 0.7f);
+                rHand.rotation = rightHandRot;
+                WeaponTransform.SetPositionAndRotation(rHand.position + rightPalmOffset, batRot);
+                SetSafeFingerCurl(true, 1f, false);
+            }
+            else
+            {
+                WeaponTransform.SetPositionAndRotation(rightPalmGoal, batRot);
+                Vector3 rightWristGoal = rightPalmGoal - (batRot * Vector3.forward) * 0.055f;
+                SolveTwoBoneIK(rUpper, rLower, rHand, rightWristGoal, transform.right * 0.7f - Vector3.up * 0.7f);
+                SetSafeFingerCurl(true, 0.92f, false);
+            }
+
+            if (lUpper != null && lLower != null && lHand != null)
+            {
+                Vector3 lowerGripPos = LeftHandGripTransform != null
+                    ? LeftHandGripTransform.position
+                    : WeaponTransform.TransformPoint(new Vector3(0f, -0.095f, 0f));
+
+                if (isSyntyHandRig)
+                {
+                    ComputeSyntyLeftHandBasis(batRot, false, true, lLower, lHand, out Quaternion leftHandRot, out Vector3 leftPalmOffset);
+                    SolveTwoBoneIK(lUpper, lLower, lHand, lowerGripPos - leftPalmOffset, -transform.right * 0.5f - transform.forward * 0.5f - Vector3.up * 0.7f);
+                    lHand.rotation = leftHandRot;
+                    SetSafeFingerCurl(false, 1f, false);
+                }
+                else
+                {
+                    Vector3 leftWristGoal = lowerGripPos - (batRot * Vector3.forward) * 0.055f;
+                    SolveTwoBoneIK(lUpper, lLower, lHand, leftWristGoal, -transform.right * 0.7f - Vector3.up * 0.7f);
+                    SetSafeFingerCurl(false, 0.92f, false);
+                }
+            }
         }
 
         private void ApplyFirearmPose()
@@ -550,6 +737,9 @@ namespace DeliveryService.Woong.Ch4
             var rUpper = Animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
             var rLower = Animator.GetBoneTransform(HumanBodyBones.RightLowerArm);
             var rHand = Animator.GetBoneTransform(HumanBodyBones.RightHand);
+            var lUpper = Animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+            var lLower = Animator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+            var lHand = Animator.GetBoneTransform(HumanBodyBones.LeftHand);
             var chest = Animator.GetBoneTransform(HumanBodyBones.Chest) ?? Animator.GetBoneTransform(HumanBodyBones.Spine);
             if (rUpper == null || rLower == null || rHand == null || chest == null) return;
 
@@ -557,58 +747,267 @@ namespace DeliveryService.Woong.Ch4
                            || ActiveWeaponType == Ch4EnemyWeaponType.Shotgun
                            || ActiveWeaponType == Ch4EnemyWeaponType.Sniper;
 
-            Vector3 aimTarget = AimWorldPoint.sqrMagnitude > 0.01f
-                ? AimWorldPoint
-                : chest.position + transform.forward * 15f;
+            float aimT = Mathf.SmoothStep(0f, 1f, aimPoseBlend);
 
-            // 조준 시 상체를 살짝 전술 각도로 돌려 자연스러운 견착 자세 구현
-            if (IsAiming && longGun)
+            if (aimT > 0.01f && longGun)
             {
-                chest.rotation = Quaternion.AngleAxis(-16f, transform.up) * chest.rotation;
+                chest.rotation = Quaternion.AngleAxis(-18f * aimT, transform.up) * chest.rotation;
             }
 
-            Vector3 dirToTarget = (aimTarget - (rUpper.position + Vector3.up * 0.02f)).normalized;
-            if (dirToTarget.sqrMagnitude < 0.001f) dirToTarget = transform.forward;
+            Vector3 shoulderAnchor = rUpper.position;
+            Vector3 aimTarget = AimWorldPoint.sqrMagnitude > 0.01f
+                ? AimWorldPoint
+                : chest.position + transform.forward * 16f;
 
-            // 조준 중/대기 중 오른손 목표 위치
-            Vector3 rightHandGoal;
-            Quaternion gunRotation;
+            // 조준 시: 권총은 오른팔을 자연스럽게 앞으로 뻗어 어깨 높이로 정확히 정조준, 장총은 오른어깨 앞 견착
+            Vector3 aimOrigin = longGun
+                ? shoulderAnchor + transform.forward * 0.26f - transform.right * 0.02f - Vector3.up * 0.03f
+                : shoulderAnchor + transform.forward * 0.44f - transform.right * 0.03f - Vector3.up * 0.02f;
 
-            if (IsAiming)
+            Vector3 aimDir = aimTarget - aimOrigin;
+            if (aimDir.sqrMagnitude < 0.04f) aimDir = transform.forward;
+            aimDir.Normalize();
+
+            Vector3 aimPalmPos = aimOrigin - aimDir * (RecoilKick * 0.04f) + Vector3.up * (RecoilKick * 0.016f);
+            Quaternion aimGunRot = Quaternion.LookRotation(aimDir, Vector3.up)
+                                   * Quaternion.Euler(-RecoilKick * (longGun ? 4.2f : 6.5f), 0f, 0f);
+
+            // 대기(경계) 포즈:
+            //   - 모든 캐릭터(Generic_Characters 포함)에서 실제 골반 높이를 사용해 바닥으로 총이 떨어지지 않도록 보정
+            //   - 장총: 가슴 앞을 비스듬히 가로지르는 전술 로우 레디 파지
+            //   - 권총: 오른팔꿈치를 몸통 옆·뒤로 자연스럽게 붙인 채, 오른손이 오른 허벅지 앞쪽 옆에서 권총 손잡이를 쥐고
+            //           총구를 아래 전방(38도)으로 자연스럽게 내린 경호원 대기 자세
+            float walkSway = Mathf.Sin(proceduralStridePhase) * 0.015f;
+            Vector3 pelvisPos = GetPelvisWorldPosition();
+            Vector3 pistolReadyAnchor = pelvisPos
+                + transform.right * 0.25f
+                + transform.forward * 0.19f
+                + Vector3.up * (-0.01f + walkSway);
+
+            Vector3 readyPalmPos = longGun
+                ? chest.position + transform.right * 0.14f + transform.forward * 0.25f + Vector3.up * (0.01f + walkSway)
+                : pistolReadyAnchor;
+
+            Quaternion readyGunRot = longGun
+                ? transform.rotation * Quaternion.Euler(20f, -32f, 4f)
+                : transform.rotation * Quaternion.Euler(38f, -8f, -5f);
+
+            Vector3 finalPalmPos = Vector3.Lerp(readyPalmPos, aimPalmPos, aimT);
+            Quaternion finalGunRot = Quaternion.Slerp(readyGunRot, aimGunRot, aimT);
+
+            // 팔꿈치 방향: 대기 중 권총은 팔꿈치가 옆으로 벌어지지 않고 몸통 옆·뒤로 자연스럽게 접히게 유도
+            Vector3 rightElbowBend = Vector3.Lerp(
+                -transform.forward * 0.88f + transform.right * 0.18f - Vector3.up * 0.28f,
+                transform.right * 0.48f - transform.forward * 0.45f - Vector3.up * 0.78f,
+                longGun ? 1f : aimT);
+
+            if (isSyntyHandRig)
             {
-                float forwardReach = longGun ? 0.36f : 0.52f;
-                float sideOffset = longGun ? 0.11f : 0.04f;
-                float verticalOffset = longGun ? -0.02f : -0.04f;
-                rightHandGoal = rUpper.position
-                                + dirToTarget * (forwardReach - RecoilKick * 0.045f)
-                                + transform.right * sideOffset
-                                + Vector3.up * (verticalOffset + RecoilKick * 0.025f);
-                gunRotation = Quaternion.LookRotation(dirToTarget, Vector3.up)
-                              * Quaternion.Euler(-RecoilKick * (longGun ? 4.5f : 7.5f), 0f, 0f);
+                ComputeSyntyRightHandBasis(finalGunRot, false, rLower, rHand, out Quaternion rightHandRot, out Vector3 rightPalmOffset);
+                SolveTwoBoneIK(rUpper, rLower, rHand, finalPalmPos - rightPalmOffset, rightElbowBend);
+                rHand.rotation = rightHandRot;
+                // 풀린 오른손바닥 중심에 총기 그립을 정확히 밀착해 손과 총 사이에 틈이 생기지 않게 한다.
+                WeaponTransform.SetPositionAndRotation(rHand.position + rightPalmOffset, finalGunRot);
+                SetSafeFingerCurl(true, 1f, true);
             }
             else
             {
-                // 경계/이동 자세 (총구를 아래로 살짝 내린 로우 레디 자세)
-                rightHandGoal = chest.position + transform.right * 0.22f + transform.forward * 0.30f - Vector3.up * 0.08f;
-                gunRotation = transform.rotation * Quaternion.Euler(28f, longGun ? -24f : -8f, 0f);
+                WeaponTransform.SetPositionAndRotation(finalPalmPos, finalGunRot);
+                Vector3 rightWristPos = finalPalmPos - (finalGunRot * Vector3.forward) * 0.058f - (finalGunRot * Vector3.up) * 0.016f;
+                SolveTwoBoneIK(rUpper, rLower, rHand, rightWristPos, rightElbowBend);
+                SetSafeFingerCurl(true, 1f, true);
             }
 
-            SolveTwoBoneIK(rUpper, rLower, rHand, rightHandGoal, transform.right - Vector3.up * 0.45f);
-
-            Quaternion finalGunRot = gunRotation * Quaternion.Euler(WeaponConfig.localEulerOffset);
-            Vector3 gunWorldPos = rHand.position + finalGunRot * WeaponConfig.localPositionOffset;
-            WeaponTransform.SetPositionAndRotation(gunWorldPos, finalGunRot);
-
-            // 양손 파지 (권총 2핸드 그립 또는 라이플/샷건/스나이퍼 총열 덮개 파지)
-            if (WeaponConfig.twoHanded)
+            // 왼손 IK:
+            //   - 장총: 항상 핸드가드/펌프(LeftHandGripTransform)를 받침
+            //   - 권총: 조준 시 양손 지지, 대기 중에는 Idle 애니메이션(또는 허벅지 옆 자연 하강)을 유지해 절대 T포즈가 되지 않게 함
+            if (lUpper != null && lLower != null && lHand != null)
             {
-                var lUpper = Animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
-                var lLower = Animator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
-                var lHand = Animator.GetBoneTransform(HumanBodyBones.LeftHand);
-                if (lUpper != null && lLower != null && lHand != null)
+                if (longGun)
                 {
-                    Vector3 forendWorld = WeaponTransform.TransformPoint(WeaponConfig.leftHandForendLocalOffset);
-                    SolveTwoBoneIK(lUpper, lLower, lHand, forendWorld, -transform.right - Vector3.up * 0.55f);
+                    Vector3 leftPalmPos = LeftHandGripTransform != null
+                        ? LeftHandGripTransform.position
+                        : WeaponTransform.TransformPoint(WeaponConfig.leftHandForendLocalOffset);
+
+                    if (isSyntyHandRig)
+                    {
+                        ComputeSyntyLeftHandBasis(finalGunRot, true, false, lLower, lHand, out Quaternion leftHandRot, out Vector3 leftPalmOffset);
+                        SolveTwoBoneIK(lUpper, lLower, lHand, leftPalmPos - leftPalmOffset, -transform.right * 0.40f - transform.forward * 0.35f - Vector3.up * 0.90f);
+                        lHand.rotation = leftHandRot;
+                        SetSafeFingerCurl(false, 0.85f, false);
+                    }
+                    else
+                    {
+                        Vector3 leftWristPos = leftPalmPos - (finalGunRot * Vector3.forward) * 0.055f - (finalGunRot * Vector3.up) * 0.025f;
+                        SolveTwoBoneIK(lUpper, lLower, lHand, leftWristPos, -transform.right * 0.45f - Vector3.up * 0.95f);
+                        SetSafeFingerCurl(false, 0.90f, false);
+                    }
+                }
+                else if (aimT > 0.2f)
+                {
+                    Vector3 supportPalm = WeaponTransform.position - (finalGunRot * Vector3.right) * 0.022f - (finalGunRot * Vector3.up) * 0.012f;
+                    if (isSyntyHandRig)
+                    {
+                        ComputeSyntyLeftHandBasis(finalGunRot, false, false, lLower, lHand, out Quaternion leftHandRot, out Vector3 leftPalmOffset);
+                        Vector3 blendedLeft = Vector3.Lerp(lHand.position, supportPalm - leftPalmOffset, aimT);
+                        SolveTwoBoneIK(lUpper, lLower, lHand, blendedLeft, -transform.right * 0.45f - transform.forward * 0.35f - Vector3.up * 0.85f);
+                        lHand.rotation = Quaternion.Slerp(lHand.rotation, leftHandRot, aimT);
+                        SetSafeFingerCurl(false, aimT * 0.9f, false);
+                    }
+                    else
+                    {
+                        Vector3 leftWristGoal = supportPalm - (finalGunRot * Vector3.forward) * 0.062f;
+                        Vector3 blendedLeft = Vector3.Lerp(lHand.position, leftWristGoal, aimT);
+                        SolveTwoBoneIK(lUpper, lLower, lHand, blendedLeft, -transform.right * 0.55f - Vector3.up * 0.85f);
+                        SetSafeFingerCurl(false, aimT * 0.9f, false);
+                    }
+                }
+                else if (!hasController || (Vector3.Distance(lHand.position, lUpper.position) > 0.45f && lHand.position.y > pelvisPos.y + 0.25f))
+                {
+                    // 혹시 왼팔이 T포즈 높이로 떠 있다면 강제로 왼쪽 허벅지 옆 자연 대기 위치로 내려준다.
+                    Vector3 lRelaxed = pelvisPos - transform.right * 0.24f - Vector3.up * 0.06f + transform.forward * 0.05f;
+                    SolveTwoBoneIK(lUpper, lLower, lHand, lRelaxed, -transform.forward * 0.7f - transform.right * 0.25f - Vector3.up * 0.4f);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Synty Hand_R 로컬 축(+X=손가락 끝, +Y=손바닥 정면, -Z=엄지, +Z=새끼손가락)을
+        /// 무기 손잡이에 맞춰 정확히 정렬하고, 손목(Hand_R)에서 손바닥 파지 중심까지의 월드 오프셋을 반환한다.
+        /// </summary>
+        private static void ComputeSyntyRightHandBasis(
+            Quaternion weaponRot,
+            bool isBat,
+            Transform rLower,
+            Transform rHand,
+            out Quaternion rightHandRot,
+            out Vector3 palmWorldOffset)
+        {
+            Vector3 gunRight = weaponRot * Vector3.right;
+            Vector3 gunUp = weaponRot * Vector3.up;
+            Vector3 gunForward = weaponRot * Vector3.forward;
+
+            // 손가락(+X)은 총구 전방(손잡이 각도 보정 포함), 손바닥(+Y)은 그립 안쪽(-gunRight), 새끼손가락(+Z)은 아래(-gunUp)
+            Vector3 fingerDir = isBat ? gunForward : (gunForward - gunUp * 0.14f).normalized;
+            Vector3 palmDir = -gunRight;
+            Vector3 pinkyDir = Vector3.Cross(fingerDir, palmDir).normalized;
+            palmDir = Vector3.Cross(pinkyDir, fingerDir).normalized;
+
+            // Unity Quaternion.LookRotation(Z, Y) => +Z = pinkyDir, +Y = palmDir, +X = Cross(Y, Z) = fingerDir
+            rightHandRot = Quaternion.LookRotation(pinkyDir, palmDir);
+
+            float handScale = (rLower != null && rHand != null)
+                ? Mathf.Clamp(Vector3.Distance(rLower.position, rHand.position) / 0.271f, 0.65f, 1.5f)
+                : 1f;
+
+            palmWorldOffset = isBat
+                ? (fingerDir * 0.080f + palmDir * 0.034f) * handScale
+                : (fingerDir * 0.082f + palmDir * 0.032f + pinkyDir * 0.005f) * handScale;
+        }
+
+        /// <summary>
+        /// Synty Hand_L 로컬 축(-X=손가락 끝, -Y=손바닥 정면, +Z=엄지)을
+        /// 장총 핸드가드 받침 / 권총 양손 지지 / 야구방망이 하단 파지에 맞춰 정렬한다.
+        /// </summary>
+        private static void ComputeSyntyLeftHandBasis(
+            Quaternion weaponRot,
+            bool isLongGunForend,
+            bool isBat,
+            Transform lLower,
+            Transform lHand,
+            out Quaternion leftHandRot,
+            out Vector3 palmWorldOffset)
+        {
+            Vector3 gunRight = weaponRot * Vector3.right;
+            Vector3 gunUp = weaponRot * Vector3.up;
+            Vector3 gunForward = weaponRot * Vector3.forward;
+
+            Vector3 fingerDir;
+            Vector3 palmDir;
+            if (isLongGunForend)
+            {
+                fingerDir = (gunForward * 0.50f + gunRight * 0.86f).normalized;
+                palmDir = (gunUp * 0.85f + gunRight * 0.30f).normalized;
+            }
+            else
+            {
+                fingerDir = isBat ? gunForward : (gunForward - gunUp * 0.14f).normalized;
+                palmDir = gunRight;
+            }
+
+            // Hand_L은 -X = fingerDir, -Y = palmDir 이므로 +X = -fingerDir, +Y = -palmDir, +Z = Cross(+X, +Y)
+            Vector3 xAxis = -fingerDir;
+            Vector3 zAxis = Vector3.Cross(xAxis, -palmDir).normalized;
+            Vector3 yAxis = Vector3.Cross(zAxis, xAxis).normalized;
+            leftHandRot = Quaternion.LookRotation(zAxis, yAxis);
+
+            float handScale = (lLower != null && lHand != null)
+                ? Mathf.Clamp(Vector3.Distance(lLower.position, lHand.position) / 0.271f, 0.65f, 1.5f)
+                : 1f;
+
+            palmWorldOffset = (fingerDir * 0.078f + palmDir * 0.030f) * handScale;
+        }
+
+        /// <summary>
+        /// 손가락 본을 절대 프레임마다 누적 회전시키지 않고, 초기 저장된 로컬 회전(savedLocalRotations)을
+        /// 기준으로만 안전하게 굽혀 그립을 감싼다. (총구 앞 손가락 폭발/왜곡 원천 차단)
+        /// </summary>
+        private void SetSafeFingerCurl(bool isRight, float gripStrength, bool triggerFingerIndex)
+        {
+            float s = Mathf.Clamp01(gripStrength);
+
+            // 1) Blender/단일 손가락 본 (Park Jinwoong / Transaction contact 등: Finger.R / Finger.L)
+            Transform singleFinger = isRight ? rightSingleFinger : leftSingleFinger;
+            if (singleFinger != null)
+            {
+                Quaternion rest = savedLocalRotations.TryGetValue(singleFinger, out Quaternion r) ? r : Quaternion.identity;
+                singleFinger.localRotation = rest * Quaternion.Euler(-68f * s, 0f, 0f);
+                return;
+            }
+
+            // 2) Synty 개별 손가락 본 (SM_Chr_Male_SuitVest_01 / SM_Gen_Chr_Business_Male_01 등):
+            //    양손 모두 로컬 +Z 회전이 정확히 손바닥 안쪽으로 감기는 축(바인드 포즈 쿼터니언 검증 완료).
+            var fingerList = isRight ? rightSyntyFingers : leftSyntyFingers;
+            for (int i = 0; i < fingerList.Count; i++)
+            {
+                var entry = fingerList[i];
+                if (entry.bone == null) continue;
+                Quaternion rest = savedLocalRotations.TryGetValue(entry.bone, out Quaternion r) ? r : entry.bone.localRotation;
+
+                switch (entry.fingerKind)
+                {
+                    case 0: // Thumb
+                        if (entry.segmentIndex == 1)
+                            entry.bone.localRotation = rest * Quaternion.Euler(0f, -32f * s, 28f * s);
+                        else if (entry.segmentIndex == 2)
+                            entry.bone.localRotation = rest * Quaternion.Euler(0f, -10f * s, 24f * s);
+                        else
+                            entry.bone.localRotation = rest * Quaternion.Euler(0f, 0f, 16f * s);
+                        break;
+
+                    case 1: // IndexFinger
+                        if (triggerFingerIndex)
+                        {
+                            float deg = entry.segmentIndex == 1 ? 40f : (entry.segmentIndex == 2 ? 54f : 36f);
+                            entry.bone.localRotation = rest * Quaternion.Euler(0f, 0f, deg * s);
+                        }
+                        else
+                        {
+                            float deg = entry.segmentIndex == 1 ? 68f : (entry.segmentIndex == 2 ? 64f : 40f);
+                            entry.bone.localRotation = rest * Quaternion.Euler(0f, 0f, deg * s);
+                        }
+                        break;
+
+                    case 2: // Middle / Ring / Pinky (Finger_01..03)
+                        {
+                            float deg = entry.segmentIndex == 1 ? 72f : (entry.segmentIndex == 2 ? 65f : 40f);
+                            entry.bone.localRotation = rest * Quaternion.Euler(0f, 0f, deg * s);
+                        }
+                        break;
+
+                    default: // Tip (_04)
+                        entry.bone.localRotation = rest;
+                        break;
                 }
             }
         }
@@ -638,4 +1037,3 @@ namespace DeliveryService.Woong.Ch4
         }
     }
 }
-

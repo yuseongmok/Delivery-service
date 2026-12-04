@@ -58,6 +58,14 @@ namespace DeliveryService.Woong.Ch4
             midBoss = FindFirstObjectByType<Ch4MidBossAI>(FindObjectsInactive.Include);
         }
 
+        public void RegisterUnit(Ch4EnemyUnit unit)
+        {
+            if (unit != null && !allUnits.Contains(unit))
+            {
+                allUnits.Add(unit);
+            }
+        }
+
         public List<Ch4EnemyUnit> GetUnitsInPart(Ch4CombatPart part)
         {
             var result = new List<Ch4EnemyUnit>();

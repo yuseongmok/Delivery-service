@@ -86,6 +86,7 @@ namespace DeliveryService.Woong.Ch4
         private Vector3 restPosition;
         private Quaternion restRotation;
         private Vector3 muzzleLocal;
+        private float weaponClock;
         private float nextFireTime;
         private float lastShotTime = -100f;
         private float overheatTimer;
@@ -160,7 +161,21 @@ namespace DeliveryService.Woong.Ch4
             IsOverheated = false;
             overheatTimer = 0f;
             nextFireTime = 0f;
+            lastShotTime = -100f;
+            barrelSpinSpeed = 0f;
             ForceDrawWeapon();
+        }
+
+        /// <summary>
+        /// 슬로우 모션 종료 후 타이머·진동·냉각 상태를 깔끔하게 동기화해
+        /// 격발 불가 및 잔여 진동 버그를 방지한다.
+        /// </summary>
+        public void SyncAfterSlowMo()
+        {
+            AllowUnscaledSlowMoFire = false;
+            nextFireTime = weaponClock;
+            lastShotTime = weaponClock - 10f;
+            barrelSpinSpeed = 0f;
         }
 
         private void BuildHeldWeaponModel()
@@ -279,7 +294,8 @@ namespace DeliveryService.Woong.Ch4
             if (Time.timeScale <= 0f) return;
 
             float dt = AllowUnscaledSlowMoFire ? Time.unscaledDeltaTime : Time.deltaTime;
-            float now = AllowUnscaledSlowMoFire ? Time.unscaledTime : Time.time;
+            weaponClock += dt;
+            float now = weaponClock;
 
             UpdateGatlingCooling(dt, now);
             UpdateHeldVisual(dt, now);
@@ -546,7 +562,7 @@ namespace DeliveryService.Woong.Ch4
 
             if (SelectedWeapon == WeaponKind.Gatling)
             {
-                bool firing = age < 0.14f;
+                bool firing = age >= 0f && age < 0.14f;
                 Vector3 adsPos = new Vector3(0.16f, -0.39f, 0.32f);
                 pos = Vector3.Lerp(restPosition, adsPos, aim);
                 rot = Quaternion.Slerp(restRotation, Quaternion.Euler(0f, -2f, 0f), aim);
@@ -573,7 +589,7 @@ namespace DeliveryService.Woong.Ch4
                 pos = Vector3.Lerp(restPosition, adsPos, aim);
                 rot = Quaternion.Slerp(restRotation, Quaternion.identity, aim);
 
-                if (age < 0.22f)
+                if (age >= 0f && age < 0.22f)
                 {
                     float kick = Mathf.Sin(Mathf.Clamp01(age / 0.22f) * Mathf.PI) * Mathf.Exp(-age * 6f);
                     pos += new Vector3(0f, 0.016f, -0.045f) * kick;

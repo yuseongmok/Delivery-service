@@ -167,9 +167,10 @@ namespace DeliveryService.Woong.Ch4
                 : FindFirstObjectByType<Ch4WeaponPrefabLibrary>(FindObjectsInactive.Include);
 
             Ch4WeaponVisualConfig config;
+            Transform leftGrip = null;
             if (lib != null)
             {
-                weaponInstance = lib.InstantiateEnemyWeapon(weaponType, weaponPrefabOverride, transform, out muzzlePoint, out config);
+                weaponInstance = lib.InstantiateEnemyWeapon(weaponType, weaponPrefabOverride, transform, out muzzlePoint, out leftGrip, out config);
             }
             else
             {
@@ -178,11 +179,12 @@ namespace DeliveryService.Woong.Ch4
                 tmp.transform.SetParent(transform, false);
                 weaponInstance = tmp;
                 muzzlePoint = tmp.transform;
-                config = new Ch4WeaponVisualConfig { localScale = Vector3.one, twoHanded = weaponType != Ch4EnemyWeaponType.BaseballBat };
+                config = new Ch4WeaponVisualConfig { localScale = Vector3.one, twoHanded = true };
             }
 
             rig.ActiveWeaponType = weaponType;
             rig.WeaponTransform = weaponInstance.transform;
+            rig.LeftHandGripTransform = leftGrip;
             rig.WeaponConfig = config;
         }
 

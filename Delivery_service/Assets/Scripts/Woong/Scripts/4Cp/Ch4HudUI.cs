@@ -337,14 +337,14 @@ namespace DeliveryService.Woong.Ch4
             // 5) 좌측 하단 플레이어 HP & 은엄폐 안내
             var pPanel = MakeRect(go.transform, "PlayerPanel", new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f));
             pPanel.anchoredPosition = new Vector2(32f, 32f);
-            pPanel.sizeDelta = new Vector2(340f, 94f);
+            pPanel.sizeDelta = new Vector2(380f, 96f);
             pPanel.gameObject.AddComponent<Image>().color = new Color(0.04f, 0.06f, 0.09f, 0.82f);
 
-            playerHpText = MakeText(pPanel, "HPText", new Vector2(16f, -10f), new Vector2(308f, 28f), font, 21, Color.white, TextAnchor.MiddleLeft);
+            playerHpText = MakeText(pPanel, "HPText", new Vector2(16f, -10f), new Vector2(348f, 28f), font, 21, Color.white, TextAnchor.MiddleLeft);
 
             var pHpBg = MakeRect(pPanel, "HPBg", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f));
             pHpBg.anchoredPosition = new Vector2(16f, -42f);
-            pHpBg.sizeDelta = new Vector2(308f, 14f);
+            pHpBg.sizeDelta = new Vector2(348f, 14f);
             pHpBg.gameObject.AddComponent<Image>().color = new Color(0.2f, 0.2f, 0.22f, 0.9f);
 
             var pHpFillRt = MakeRect(pHpBg, "Fill", Vector2.zero, Vector2.one, new Vector2(0f, 0.5f));
@@ -355,7 +355,7 @@ namespace DeliveryService.Woong.Ch4
             playerHpFill.fillMethod = Image.FillMethod.Horizontal;
             playerHpFill.color = new Color(0.26f, 0.86f, 0.42f, 1f);
 
-            coverHintText = MakeText(pPanel, "CoverHint", new Vector2(16f, -62f), new Vector2(312f, 26f), font, 17, new Color(0.76f, 0.88f, 1f), TextAnchor.MiddleLeft);
+            coverHintText = MakeText(pPanel, "CoverHint", new Vector2(16f, -63f), new Vector2(352f, 26f), font, 16, new Color(0.76f, 0.88f, 1f), TextAnchor.MiddleLeft);
 
             // 6) 우측 하단 무기 상태 + 게틀링 과열 게이지
             var wPanel = MakeRect(go.transform, "WeaponPanel", new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(1f, 0f));

@@ -249,11 +249,13 @@ namespace DeliveryService.Woong.Ch4
             coordinator.DiscoverSceneUnits();
             coordinator.BindPlayer(playerInstance.transform);
 
-            // 입구 경비원은 대기 상태로 표시, 파트 1~3 적은 순차 활성화를 위해 대기
+            // 모든 파트의 배치 적들을 씬에 대기 상태(공격 X, 무적 대기)로 표시하고,
+            // 각 파트의 연출이 끝난 시점에만 공격을 개시하도록 통제한다.
+            EnsureEntranceGuardsReady(spawnIfMissing: false);
             coordinator.SetPartStandby(Ch4CombatPart.EntranceGuard, true);
-            coordinator.SetPartStandby(Ch4CombatPart.Part1, false);
-            coordinator.SetPartStandby(Ch4CombatPart.Part2, false);
-            coordinator.SetPartStandby(Ch4CombatPart.Part3, false);
+            coordinator.SetPartStandby(Ch4CombatPart.Part1, true);
+            coordinator.SetPartStandby(Ch4CombatPart.Part2, true);
+            coordinator.SetPartStandby(Ch4CombatPart.Part3, true);
 
             var guards = coordinator.GetUnitsInPart(Ch4CombatPart.EntranceGuard);
             foreach (var g in guards)
@@ -446,9 +448,16 @@ namespace DeliveryService.Woong.Ch4
 
             yield return StartCoroutine(cutscenePlayer.PlayDialogueSequence(scene02Lines, HandleScene02Beat, keepLetterboxAfter: true));
 
-            // 마지막 대사 종료 후 페이드 아웃 → 플레이어 시점 복귀 → 페이드 인
+            // 마지막 대사 종료 후 페이드 아웃 → 씬02 연출 부하/박진웅 정리 → 경비원 3명 정면 배치 → 페이드 인
             yield return StartCoroutine(cutscenePlayer.FadeOut(0.75f));
+
+            // 두목을 쏜 연출용 부하는 연출 종료와 함께 회담장에서 퇴장(비활성화)
+            if (scene02ShooterHenchman != null) scene02ShooterHenchman.SetActive(false);
+            // 박진웅은 연출 2(SCENE 03) 진입 전까지 잠시 숨김 (쓰러진 두목은 바닥에 유지)
+            if (parkJinwoongActor != null) parkJinwoongActor.SetActive(false);
+
             cutscenePlayer.RestorePlayerCamera();
+            FramePlayerInFrontOfEntranceGuards();
             yield return StartCoroutine(cutscenePlayer.FadeIn(0.65f));
         }
 
@@ -474,12 +483,15 @@ namespace DeliveryService.Woong.Ch4
                 if (yamazakiBossActor != null) FaceActor(parkJinwoongActor.transform, yamazakiBossActor.transform.position);
                 if (lib != null && parkRig.WeaponTransform == null)
                 {
-                    var gun = lib.InstantiateEnemyWeapon(Ch4EnemyWeaponType.Pistol, null, parkJinwoongActor.transform, out parkWeaponMuzzle, out var cfg);
+                    var gun = lib.InstantiateEnemyWeapon(Ch4EnemyWeaponType.Pistol, null, parkJinwoongActor.transform, out parkWeaponMuzzle, out var leftGrip, out var cfg);
                     parkRig.ActiveWeaponType = Ch4EnemyWeaponType.Pistol;
                     parkRig.WeaponTransform = gun.transform;
+                    parkRig.LeftHandGripTransform = leftGrip;
                     parkRig.WeaponConfig = cfg;
-                    parkRig.IsAiming = false;
                 }
+                // 회담 초반 대화 중에는 총을 꺼내지 않고 자연스럽게 대화하다가, 사살 순간에 권총을 뽑아 겨눈다.
+                parkRig.IsAiming = false;
+                parkRig.WeaponVisible = false;
             }
 
             if (scene02ShooterHenchman != null)
@@ -489,9 +501,10 @@ namespace DeliveryService.Woong.Ch4
                 if (yamazakiBossActor != null) FaceActor(scene02ShooterHenchman.transform, yamazakiBossActor.transform.position);
                 if (lib != null && shooterRig.WeaponTransform == null)
                 {
-                    var rifle = lib.InstantiateEnemyWeapon(Ch4EnemyWeaponType.Rifle, null, scene02ShooterHenchman.transform, out shooterWeaponMuzzle, out var cfg);
+                    var rifle = lib.InstantiateEnemyWeapon(Ch4EnemyWeaponType.Rifle, null, scene02ShooterHenchman.transform, out shooterWeaponMuzzle, out var leftGrip, out var cfg);
                     shooterRig.ActiveWeaponType = Ch4EnemyWeaponType.Rifle;
                     shooterRig.WeaponTransform = rifle.transform;
+                    shooterRig.LeftHandGripTransform = leftGrip;
                     shooterRig.WeaponConfig = cfg;
                     shooterRig.IsAiming = false;
                 }
@@ -548,11 +561,15 @@ namespace DeliveryService.Woong.Ch4
                     break;
 
                 case "Scene02_HenchmanShot":
-                    // 2) 부하의 선제 발포 (회담장이 총격에 휩싸임)
+                    // 2) 부하의 선제 발포 (정확히 야마자키파 두목 방향을 겨냥해 발포)
                     if (parkRig != null) parkRig.SignalWeight = 0f;
                     if (scene02ActionCameraAnchor != null && !skipping)
                     {
                         cutscenePlayer.MoveCutsceneCamera(scene02ActionCameraAnchor.position, scene02ActionCameraAnchor.rotation, 46f);
+                    }
+                    if (scene02ShooterHenchman != null)
+                    {
+                        FaceActor(scene02ShooterHenchman.transform, bossTargetPos);
                     }
                     if (shooterRig != null)
                     {
@@ -566,18 +583,28 @@ namespace DeliveryService.Woong.Ch4
                     break;
 
                 case "Scene02_ParkKillsBoss":
-                    // 3) 박진웅이 야마자키파 두목을 직접 사살
+                    // 3) 박진웅이 권총을 꺼내 야마자키파 두목을 직접 사살
+                    if (parkJinwoongActor != null)
+                    {
+                        FaceActor(parkJinwoongActor.transform, bossTargetPos);
+                    }
                     if (parkRig != null)
                     {
+                        parkRig.SignalWeight = 0f;
+                        parkRig.WeaponVisible = true;
                         parkRig.IsAiming = true;
                         parkRig.AimWorldPoint = bossTargetPos;
-                        parkRig.AddRecoilKick(1.3f);
+                        parkRig.AddRecoilKick(1.1f);
                     }
                     if (!skipping)
                     {
                         Vector3 start = parkWeaponMuzzle != null ? parkWeaponMuzzle.position : (parkJinwoongActor != null ? parkJinwoongActor.transform.position + Vector3.up * 1.35f : bossTargetPos - Vector3.forward * 2f);
                         GunshotSound.Play(parkJinwoongActor != null ? parkJinwoongActor : gameObject, false);
-                        PrologueTracer.Spawn(start, bossTargetPos, new Color(1f, 0.72f, 0.2f));
+                        Ch4BulletTracer.SpawnPistol(start, bossTargetPos, true);
+                        if (parkRig != null && parkRig.WeaponTransform != null && parkWeaponMuzzle != null)
+                        {
+                            GunShotFeedback.Fire(parkRig.WeaponTransform, parkWeaponMuzzle.localPosition, null);
+                        }
                         cutscenePlayer.ShakeCutsceneCamera(1.4f, 0.35f);
                     }
                     if (bossRig != null)
@@ -591,75 +618,216 @@ namespace DeliveryService.Woong.Ch4
 
         private IEnumerator Scene02HenchmanBurstRoutine(Vector3 targetPos)
         {
+            // 조준 자세가 두목 쪽으로 정렬되도록 한 프레임 대기 후 발사
+            yield return new WaitForSecondsRealtime(0.16f);
+
             for (int i = 0; i < 4; i++)
             {
-                if (scene02ShooterHenchman == null) yield break;
-                Vector3 origin = shooterWeaponMuzzle != null ? shooterWeaponMuzzle.position : scene02ShooterHenchman.transform.position + Vector3.up * 1.4f;
-                Vector3 end = targetPos + Random.insideUnitSphere * 0.7f;
+                if (scene02ShooterHenchman == null || !scene02ShooterHenchman.activeInHierarchy) yield break;
+                FaceActor(scene02ShooterHenchman.transform, targetPos);
+                if (shooterRig != null)
+                {
+                    shooterRig.IsAiming = true;
+                    shooterRig.AimWorldPoint = targetPos;
+                }
+
+                Vector3 origin = shooterWeaponMuzzle != null
+                    ? shooterWeaponMuzzle.position
+                    : scene02ShooterHenchman.transform.position + scene02ShooterHenchman.transform.forward * 0.7f + Vector3.up * 1.35f;
+                Vector3 end = targetPos + Random.insideUnitSphere * 0.45f;
+
                 GunshotSound.Play(scene02ShooterHenchman, false);
-                PrologueTracer.Spawn(origin, end, new Color(1f, 0.65f, 0.2f));
-                if (shooterRig != null) shooterRig.AddRecoilKick(0.9f);
+                Ch4BulletTracer.SpawnGatling(origin, end, true);
+                if (shooterRig != null)
+                {
+                    if (shooterRig.WeaponTransform != null && shooterWeaponMuzzle != null)
+                    {
+                        GunShotFeedback.Fire(shooterRig.WeaponTransform, shooterWeaponMuzzle.localPosition, null);
+                    }
+                    shooterRig.AddRecoilKick(0.9f);
+                }
                 cutscenePlayer.ShakeCutsceneCamera(0.75f, 0.2f);
                 yield return new WaitForSecondsRealtime(0.14f);
+            }
+        }
+
+        private List<Ch4EnemyUnit> EnsureEntranceGuardsReady(bool spawnIfMissing)
+        {
+            var guards = coordinator.GetUnitsInPart(Ch4CombatPart.EntranceGuard);
+            if (guards.Count > 0) return guards;
+
+            // 입구 근처(16m 이내)에 배치했지만 CombatPart를 EntranceGuard로 바꾸지 않은 적 3명이 있으면 자동 인식
+            Vector3 refPos = entranceDestinationPoint != null ? entranceDestinationPoint.position : transform.position;
+            var allSceneUnits = FindObjectsByType<Ch4EnemyUnit>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            var nearby = new List<Ch4EnemyUnit>();
+            foreach (var u in allSceneUnits)
+            {
+                if (u == null) continue;
+                float d = Vector3.Distance(new Vector3(u.transform.position.x, 0f, u.transform.position.z), new Vector3(refPos.x, 0f, refPos.z));
+                if (d <= 16f) nearby.Add(u);
+            }
+            nearby.Sort((a, b) => Vector3.Distance(a.transform.position, refPos).CompareTo(Vector3.Distance(b.transform.position, refPos)));
+
+            int promoteCount = Mathf.Min(3, nearby.Count);
+            for (int i = 0; i < promoteCount; i++)
+            {
+                nearby[i].combatPart = Ch4CombatPart.EntranceGuard;
+                coordinator.RegisterUnit(nearby[i]);
+            }
+
+            guards = coordinator.GetUnitsInPart(Ch4CombatPart.EntranceGuard);
+            if (guards.Count > 0 || !spawnIfMissing) return guards;
+
+            // 씬에 입구 경비원이 아예 없다면 입구 목적지 앞에 3명을 자동 스폰해 슬로우 모션 연출이 절대 생략되지 않게 보장
+            Vector3 hallDir = GetConferenceHallDirectionPoint() - refPos;
+            hallDir.y = 0f;
+            if (hallDir.sqrMagnitude < 0.01f) hallDir = entranceDestinationPoint != null ? entranceDestinationPoint.forward : Vector3.forward;
+            hallDir.Normalize();
+            Vector3 right = Vector3.Cross(Vector3.up, hallDir).normalized;
+
+            Vector3[] offsets = { -right * 1.85f, hallDir * 0.45f, right * 1.85f };
+            GameObject guardPrefab = henchmanPrefab != null ? henchmanPrefab : yamazakiBossPrefab;
+
+            for (int i = 0; i < 3; i++)
+            {
+                Vector3 pos = SnapToGround(refPos + offsets[i]);
+                GameObject go;
+                if (guardPrefab != null)
+                {
+                    go = Instantiate(guardPrefab, pos, Quaternion.LookRotation(-hallDir, Vector3.up));
+                }
+                else
+                {
+                    go = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+                    go.transform.SetPositionAndRotation(pos + Vector3.up * 0.9f, Quaternion.LookRotation(-hallDir, Vector3.up));
+                }
+                go.name = "Ch4_EntranceGuard_" + (i + 1);
+                var unit = go.GetComponent<Ch4EnemyUnit>() ?? go.AddComponent<Ch4EnemyUnit>();
+                unit.combatPart = Ch4CombatPart.EntranceGuard;
+                unit.weaponType = i == 1 ? Ch4EnemyWeaponType.Rifle : Ch4EnemyWeaponType.Pistol;
+                coordinator.RegisterUnit(unit);
+            }
+
+            return coordinator.GetUnitsInPart(Ch4CombatPart.EntranceGuard);
+        }
+
+        private Vector3 GetConferenceHallDirectionPoint()
+        {
+            if (conferenceHallDirectionPoint != null) return conferenceHallDirectionPoint.position;
+            if (scene02BossSeatPoint != null) return scene02BossSeatPoint.position;
+            if (entranceDestinationPoint != null) return entranceDestinationPoint.position + entranceDestinationPoint.forward * 20f;
+            return playerInstance.transform.position + playerInstance.transform.forward * 25f;
+        }
+
+        private Vector3 SnapToGround(Vector3 pos)
+        {
+            if (Physics.Raycast(pos + Vector3.up * 3f, Vector3.down, out RaycastHit hit, 12f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            {
+                return hit.point;
+            }
+            return pos;
+        }
+
+        private void FramePlayerInFrontOfEntranceGuards()
+        {
+            var guards = EnsureEntranceGuardsReady(spawnIfMissing: true);
+            if (guards.Count == 0) return;
+
+            Vector3 guardsCenter = Vector3.zero;
+            foreach (var g in guards)
+            {
+                g.gameObject.SetActive(true);
+                guardsCenter += g.transform.position;
+            }
+            guardsCenter /= guards.Count;
+
+            // 회담장 안쪽 방향의 반대편(입구 바깥 정면)에서 경비원 3명을 한눈에 바라보도록 플레이어 위치와 시선을 정렬한다.
+            Vector3 hallPoint = GetConferenceHallDirectionPoint();
+            Vector3 awayFromHall = guardsCenter - hallPoint;
+            awayFromHall.y = 0f;
+            if (awayFromHall.sqrMagnitude < 0.01f)
+            {
+                awayFromHall = playerInstance.transform.position - guardsCenter;
+                awayFromHall.y = 0f;
+            }
+            if (awayFromHall.sqrMagnitude < 0.01f) awayFromHall = -Vector3.forward;
+            awayFromHall.Normalize();
+
+            Vector3 desiredStand = SnapToGround(guardsCenter + awayFromHall * 4.8f);
+            var cc = playerInstance.GetComponent<CharacterController>();
+            float footLift = cc != null ? Mathf.Max(0f, cc.height * 0.5f - cc.center.y) + 0.05f : 0.05f;
+
+            Quaternion lookAtGuards = Quaternion.LookRotation(-awayFromHall, Vector3.up);
+            playerMotor.TeleportAndLook(desiredStand + Vector3.up * footLift, lookAtGuards, 0f);
+            playerMotor.LookAtWorldPoint(guardsCenter + Vector3.up * 1.45f);
+
+            foreach (var g in guards)
+            {
+                g.SetEntranceGuardStandoff(playerInstance.transform.position);
             }
         }
 
         private IEnumerator Phase_GuardStandoffAndSlowMoAmbush()
         {
             CurrentPhase = Ch4MissionPhase.GuardStandoff;
-            var guards = coordinator.GetUnitsInPart(Ch4CombatPart.EntranceGuard);
+            var guards = EnsureEntranceGuardsReady(spawnIfMissing: true);
 
-            // 경비원 중 중앙/가장 가까운 경비원을 향해 시선을 맞춤
+            // 경비원 3명이 시야 정면에 뚜렷하게 보이는 상태에서 검문 대사 출력
             if (guards.Count > 0)
             {
                 Vector3 center = Vector3.zero;
-                foreach (var g in guards) center += g.transform.position;
+                foreach (var g in guards)
+                {
+                    g.gameObject.SetActive(true);
+                    g.SetEntranceGuardStandoff(playerInstance.transform.position);
+                    center += g.transform.position;
+                }
                 center /= guards.Count;
                 playerMotor.LookAtWorldPoint(center + Vector3.up * 1.45f);
-                foreach (var g in guards) g.SetEntranceGuardStandoff(playerInstance.transform.position);
             }
 
             // 레터박스 유지 상태에서 경비병 검문 대사
             yield return StartCoroutine(cutscenePlayer.PlayDialogueSequence(entranceGuardLines, null, keepLetterboxAfter: true));
 
-            // 회담장 안쪽에서 갑작스러운 총성 발사 + 경비원 3명이 뒤돌아보며 당황!
-            Vector3 hallDirPoint = conferenceHallDirectionPoint != null
-                ? conferenceHallDirectionPoint.position
-                : (scene02BossSeatPoint != null ? scene02BossSeatPoint.position : playerInstance.transform.position + playerInstance.transform.forward * 25f);
+            // 회담장 안쪽에서 총성이 울림과 동시에 경비원 3명이 회담장 쪽으로 뒤돌아보며 당황!
+            Vector3 hallDirPoint = GetConferenceHallDirectionPoint();
+            AudioClip shotClip = SuppliedAudio.Current != null && SuppliedAudio.Current.gunshot != null
+                ? SuppliedAudio.Current.gunshot
+                : Ch4SharedAssets.SniperCrackClip;
 
-            for (int i = 0; i < 3; i++)
-            {
-                Ch4SharedAssets.PlayOneShotAt(
-                    SuppliedAudio.Current != null && SuppliedAudio.Current.gunshot != null ? SuppliedAudio.Current.gunshot : Ch4SharedAssets.SniperCrackClip,
-                    hallDirPoint,
-                    0.95f,
-                    Random.Range(0.85f, 1.0f),
-                    false);
-                playerMotor.AddHitPunch(0.65f);
-                yield return new WaitForSecondsRealtime(0.16f);
-            }
-
+            // 첫 총성과 동시에 경비원 3명 일제히 뒤돌아봄 시작
+            Ch4SharedAssets.PlayOneShotAt(shotClip, hallDirPoint, 1.0f, 0.92f, false);
+            playerMotor.AddHitPunch(0.75f);
             foreach (var g in guards)
             {
                 g.TriggerStartledTurn(hallDirPoint);
             }
-            yield return new WaitForSecondsRealtime(0.55f);
+
+            // 연속 총성 2발이 울리는 동안 경비원들이 돌아서는 연출 (약 0.36초)
+            yield return new WaitForSecondsRealtime(0.14f);
+            Ch4SharedAssets.PlayOneShotAt(shotClip, hallDirPoint, 0.95f, 1.02f, false);
+            playerMotor.AddHitPunch(0.55f);
+            yield return new WaitForSecondsRealtime(0.14f);
+            Ch4SharedAssets.PlayOneShotAt(shotClip, hallDirPoint, 0.9f, 0.88f, false);
+            yield return new WaitForSecondsRealtime(0.22f);
 
             // 슬로우 모션 3명 제압 시퀀스 (실패 시 자동 재도전 루프)
             CurrentPhase = Ch4MissionPhase.SlowMoAmbush;
             cutscenePlayer.EndCutsceneOverlay();
+            hud.SetObjective("회담장 입구 · 기습 기회", "지금이다! 뒤돌아선 경비원 3명을 모두 제압하세요!");
 
             if (guards.Count == 0)
             {
-                // 씬에 입구 경비원이 아직 배치되지 않은 경우에도 진행 막힘 방지
                 yield break;
             }
 
+            float effectiveSlowMoSeconds = Mathf.Max(slowMoRealSeconds, 6.0f);
             int attempt = 0;
             while (true)
             {
                 // 첫 시도에는 이미 뒤돌아 당황한 경비원을 그대로 제압 대상으로 전환하고,
                 // 재도전 시에는 초기 위치에서 곧바로 뒤돌아선 당황 상태로 리셋한다.
+                Vector3 guardCenter = Vector3.zero;
                 foreach (var g in guards)
                 {
                     g.gameObject.SetActive(true);
@@ -669,25 +837,31 @@ namespace DeliveryService.Woong.Ch4
                         g.SnapStartledTowardHall(hallDirPoint);
                     }
                     g.SetAmbushVulnerable(true);
+                    guardCenter += g.transform.position;
                 }
+                guardCenter /= guards.Count;
                 attempt++;
 
                 playerWeapon.ResetWeaponStateForRetry();
+                playerWeapon.ForceDrawWeapon();
                 playerWeapon.WeaponsLocked = false;
                 playerWeapon.AllowUnscaledSlowMoFire = true;
                 playerMotor.SetControlLocked(false);
                 playerMotor.SetMovementLocked(true); // 슬로우 모션 조준에 집중 (시점·사격 자유)
+                playerMotor.LookAtWorldPoint(guardCenter + Vector3.up * 1.4f);
+                Cursor.lockState = CursorLockMode.Locked;
+                Cursor.visible = false;
 
                 Time.timeScale = slowMoTimeScale;
                 Time.fixedDeltaTime = 0.02f * Time.timeScale;
 
-                float remaining = slowMoRealSeconds;
+                float remaining = effectiveSlowMoSeconds;
                 bool allEliminated = false;
 
                 while (remaining > 0f)
                 {
                     int alive = coordinator.GetAliveCount(Ch4CombatPart.EntranceGuard, false);
-                    hud.SetSlowMoAmbushUI(true, remaining / slowMoRealSeconds, alive, guards.Count, guards);
+                    hud.SetSlowMoAmbushUI(true, remaining / effectiveSlowMoSeconds, alive, guards.Count, guards);
 
                     if (alive <= 0)
                     {
@@ -702,12 +876,14 @@ namespace DeliveryService.Woong.Ch4
                 // 슬로우 모션 종료
                 Time.timeScale = 1f;
                 Time.fixedDeltaTime = 0.02f;
-                playerWeapon.AllowUnscaledSlowMoFire = false;
+                playerWeapon.SyncAfterSlowMo();
                 playerMotor.SetMovementLocked(false);
                 hud.SetSlowMoAmbushUI(false, 0f, 0, guards.Count, null);
 
                 if (allEliminated)
                 {
+                    // 3명 제압 완료 직후 짧은 여운 뒤 다음 독백으로 연결
+                    yield return new WaitForSecondsRealtime(0.45f);
                     break;
                 }
 
@@ -772,10 +948,15 @@ namespace DeliveryService.Woong.Ch4
 
             yield return StartCoroutine(cutscenePlayer.FadeOut(0.65f));
 
+            // 연출 2 동안 파트 2 적들은 보이지만 공격하지 않도록 대기 상태 고정
+            coordinator.SetPartStandby(Ch4CombatPart.Part2, true);
+
             // 연출 2 액터 및 카메라 배치
             if (scene03PlayerStandPoint != null)
             {
-                playerMotor.TeleportAndLook(scene03PlayerStandPoint.position, scene03PlayerStandPoint.rotation);
+                var cc = playerInstance.GetComponent<CharacterController>();
+                float footLift = cc != null ? Mathf.Max(0f, cc.height * 0.5f - cc.center.y) + 0.05f : 0.05f;
+                playerMotor.TeleportAndLook(scene03PlayerStandPoint.position + Vector3.up * footLift, scene03PlayerStandPoint.rotation);
             }
             if (parkJinwoongActor != null && scene03ParkStandPoint != null)
             {
@@ -784,6 +965,7 @@ namespace DeliveryService.Woong.Ch4
                 FaceActor(parkJinwoongActor.transform, playerInstance.transform.position);
                 if (parkRig != null)
                 {
+                    parkRig.WeaponVisible = true;
                     parkRig.IsAiming = true;
                     parkRig.AimWorldPoint = playerInstance.transform.position + Vector3.up * 1.4f;
                 }

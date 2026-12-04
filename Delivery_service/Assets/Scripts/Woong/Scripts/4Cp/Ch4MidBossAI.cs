@@ -93,10 +93,12 @@ namespace DeliveryService.Woong.Ch4
 
         private GameObject batInstance;
         private Transform batTip;
+        private Transform batLeftGrip;
         private Ch4WeaponVisualConfig batConfig;
 
         private GameObject pistolInstance;
         private Transform pistolMuzzle;
+        private Transform pistolLeftGrip;
         private Ch4WeaponVisualConfig pistolConfig;
 
         private Vector3 initialPos;
@@ -144,8 +146,8 @@ namespace DeliveryService.Woong.Ch4
 
             if (lib != null)
             {
-                batInstance = lib.InstantiateEnemyWeapon(Ch4EnemyWeaponType.BaseballBat, batPrefabOverride, transform, out batTip, out batConfig);
-                pistolInstance = lib.InstantiateEnemyWeapon(Ch4EnemyWeaponType.Pistol, pistolPrefabOverride, transform, out pistolMuzzle, out pistolConfig);
+                batInstance = lib.InstantiateEnemyWeapon(Ch4EnemyWeaponType.BaseballBat, batPrefabOverride, transform, out batTip, out batLeftGrip, out batConfig);
+                pistolInstance = lib.InstantiateEnemyWeapon(Ch4EnemyWeaponType.Pistol, pistolPrefabOverride, transform, out pistolMuzzle, out pistolLeftGrip, out pistolConfig);
             }
             else
             {
@@ -169,6 +171,7 @@ namespace DeliveryService.Woong.Ch4
 
             rig.ActiveWeaponType = type;
             rig.WeaponTransform = useBat ? (batInstance != null ? batInstance.transform : null) : (pistolInstance != null ? pistolInstance.transform : null);
+            rig.LeftHandGripTransform = useBat ? batLeftGrip : pistolLeftGrip;
             rig.WeaponConfig = useBat ? batConfig : pistolConfig;
             rig.BatSwingPhase = 0f;
         }
