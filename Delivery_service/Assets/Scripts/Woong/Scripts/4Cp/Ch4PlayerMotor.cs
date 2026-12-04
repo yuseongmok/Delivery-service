@@ -1,0 +1,491 @@
+using DeliveryService.Mok;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace DeliveryService.Woong.Ch4
+{
+    /// <summary>
+    /// 챕터 4 전용 플레이어 1인칭 이동·시점·달리기 화면 흔들림·반동/진동 통합 컨트롤러.
+    /// - 타인 스크립트(PlayerMove, CameraMove, PlayerMovement 등)를 수정하지 않고 런타임에 일시 비활성화한 뒤
+    ///   무기별 이속 버프/디버프, Shift 달리기 흔들림, Z 은엄폐, 슬로우 모션 조준을 충돌 없이 처리한다.
+    /// </summary>
+    [RequireComponent(typeof(CharacterController))]
+    public sealed class Ch4PlayerMotor : MonoBehaviour
+    {
+        [Header("기본 이동 속도")]
+        [Min(1f)] public float baseWalkSpeed = 4.4f;
+        [Min(1f)] public float baseSprintSpeed = 7.0f;
+        [Range(0.3f, 1f)] public float crouchSpeedMultiplier = 0.55f;
+        [Range(0.4f, 1f)] public float adsSpeedMultiplier = 0.65f;
+        public float gravity = -22f;
+        [Min(0.2f)] public float jumpHeight = 1.15f;
+
+        [Header("마우스 시점")]
+        [Min(0.1f)] public float mouseSensitivity = 2.1f;
+        public float minPitch = -80f;
+        public float maxPitch = 80f;
+        public float normalFov = 60f;
+        public float adsFov = 44f;
+
+        [Header("Shift 달리기 화면 흔들림 (헤드밥)")]
+        [Range(0f, 0.15f)] public float sprintBobVertical = 0.055f;
+        [Range(0f, 0.1f)] public float sprintBobHorizontal = 0.032f;
+        [Range(0f, 3f)] public float sprintBobRollDegrees = 1.35f;
+        [Min(1f)] public float sprintBobFrequency = 11.5f;
+
+        [Header("일반 보행 미세 흔들림")]
+        [Range(0f, 0.06f)] public float walkBobVertical = 0.018f;
+        [Min(1f)] public float walkBobFrequency = 7.2f;
+
+        [Header("반동/진동 감쇠")]
+        [Min(1f)] public float recoilRecoverySpeed = 10f;
+        [Min(1f)] public float shakeDecaySpeed = 12f;
+
+        public Camera PlayerCamera { get; private set; }
+        public CharacterController Controller { get; private set; }
+        public bool ControlLocked { get; private set; }
+        public bool MovementLocked { get; private set; }
+        public bool IsSprinting { get; private set; }
+        public bool IsCrouching { get; private set; }
+        public float AimBlend { get; private set; }
+        public float HorizontalSpeed { get; private set; }
+
+        private Ch4PlayerWeaponController weaponController;
+        private Ch4PlayerCover cover;
+        private PlayerMove stockPlayerMove;
+        private PlayerMovement stockWoongMovement;
+        private CameraMove stockCameraMove;
+        private PlayerTacticalStance stockStance;
+        private PlayerCombat stockCombat;
+
+        private float pitch;
+        private float verticalVelocity;
+        private float baseHeight;
+        private Vector3 baseCenter;
+        private Vector3 baseCameraLocalPos;
+
+        // 반동 및 화면 진동 상태
+        private float recoilPitch;
+        private float recoilYaw;
+        private float recoilRoll;
+        private float vibrationIntensity;
+        private float hitPunchIntensity;
+        private float bobPhase;
+        private float bobWeight;
+        private float stepAccumulator;
+        private AudioSource footstepAudio;
+
+        private void Awake()
+        {
+            Controller = GetComponent<CharacterController>();
+            weaponController = GetComponent<Ch4PlayerWeaponController>();
+            cover = GetComponent<Ch4PlayerCover>();
+
+            baseHeight = Controller.height;
+            baseCenter = Controller.center;
+
+            BindCamera();
+            DisableConflictingStockScripts();
+            SetupFootstepAudio();
+        }
+
+        private void BindCamera()
+        {
+            stockCombat = GetComponent<PlayerCombat>();
+            if (stockCombat != null && stockCombat.View != null)
+            {
+                PlayerCamera = stockCombat.View;
+            }
+            if (PlayerCamera == null)
+            {
+                PlayerCamera = GetComponentInChildren<Camera>(true);
+            }
+            if (PlayerCamera == null)
+            {
+                var camGo = new GameObject("Ch4PlayerCamera");
+                camGo.transform.SetParent(transform, false);
+                camGo.transform.localPosition = new Vector3(0f, baseHeight * 0.42f, 0f);
+                PlayerCamera = camGo.AddComponent<Camera>();
+                camGo.AddComponent<AudioListener>();
+                camGo.tag = "MainCamera";
+            }
+
+            PlayerCamera.nearClipPlane = Mathf.Min(PlayerCamera.nearClipPlane, 0.05f);
+            normalFov = PlayerCamera.fieldOfView > 20f ? PlayerCamera.fieldOfView : 60f;
+            baseCameraLocalPos = PlayerCamera.transform.localPosition;
+            pitch = Mathf.Clamp(Mathf.DeltaAngle(0f, PlayerCamera.transform.localEulerAngles.x), minPitch, maxPitch);
+        }
+
+        private void DisableConflictingStockScripts()
+        {
+            stockPlayerMove = GetComponent<PlayerMove>();
+            if (stockPlayerMove != null) stockPlayerMove.enabled = false;
+
+            stockWoongMovement = GetComponent<PlayerMovement>();
+            if (stockWoongMovement != null) stockWoongMovement.enabled = false;
+
+            stockStance = GetComponent<PlayerTacticalStance>();
+            if (stockStance != null) stockStance.enabled = false;
+
+            if (PlayerCamera != null)
+            {
+                stockCameraMove = PlayerCamera.GetComponent<CameraMove>();
+                if (stockCameraMove != null) stockCameraMove.enabled = false;
+            }
+
+            // 기존 무기/근접 발차기가 챕터 4 사격과 충돌하지 않도록 비활성화
+            var stockWeapon = GetComponent<PlayerWeapon>();
+            if (stockWeapon != null) stockWeapon.enabled = false;
+
+            if (stockCombat != null)
+            {
+                stockCombat.AttacksLocked = true;
+            }
+
+            // 1인칭 시야를 가리지 않도록 본체 캡슐 메쉬만 숨김 (Synty 휴머노이드가 아닌 경우)
+            var ownMesh = GetComponent<MeshRenderer>();
+            if (ownMesh != null) ownMesh.enabled = false;
+        }
+
+        private void SetupFootstepAudio()
+        {
+            footstepAudio = gameObject.AddComponent<AudioSource>();
+            footstepAudio.playOnAwake = false;
+            footstepAudio.spatialBlend = 0f;
+            footstepAudio.volume = 0.25f;
+        }
+
+        public void SetControlLocked(bool locked, bool unlockCursor = false)
+        {
+            ControlLocked = locked;
+            if (locked)
+            {
+                IsSprinting = false;
+                if (cover != null) cover.SetEnabledForGameplay(false);
+            }
+            else
+            {
+                if (cover != null) cover.SetEnabledForGameplay(true);
+            }
+
+            if (stockPlayerMove != null)
+            {
+                stockPlayerMove.isControllable = !locked;
+            }
+
+            if (locked && unlockCursor)
+            {
+                Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
+            }
+            else if (!locked)
+            {
+                Cursor.lockState = CursorLockMode.Locked;
+                Cursor.visible = false;
+            }
+        }
+
+        public void SetMovementLocked(bool locked)
+        {
+            MovementLocked = locked;
+            if (locked)
+            {
+                IsSprinting = false;
+                if (cover != null) cover.ForceExitCover();
+            }
+        }
+
+        public void TeleportAndLook(Vector3 position, Quaternion rotation, float initialPitch = 0f)
+        {
+            bool wasEnabled = Controller != null && Controller.enabled;
+            if (Controller != null) Controller.enabled = false;
+            transform.SetPositionAndRotation(position, Quaternion.Euler(0f, rotation.eulerAngles.y, 0f));
+            if (Controller != null) Controller.enabled = wasEnabled;
+            verticalVelocity = 0f;
+            pitch = Mathf.Clamp(initialPitch, minPitch, maxPitch);
+            SyncCameraImmediate();
+        }
+
+        public void LookAtWorldPoint(Vector3 worldPoint)
+        {
+            Vector3 flat = worldPoint - transform.position;
+            flat.y = 0f;
+            if (flat.sqrMagnitude > 0.001f)
+            {
+                transform.rotation = Quaternion.LookRotation(flat.normalized, Vector3.up);
+            }
+
+            if (PlayerCamera != null)
+            {
+                Vector3 toTarget = worldPoint - PlayerCamera.transform.position;
+                float horiz = new Vector2(toTarget.x, toTarget.z).magnitude;
+                if (horiz > 0.01f)
+                {
+                    pitch = Mathf.Clamp(-Mathf.Atan2(toTarget.y, horiz) * Mathf.Rad2Deg, minPitch, maxPitch);
+                }
+            }
+            SyncCameraImmediate();
+        }
+
+        public void AddRecoil(float pitchKick, float yawKick, float rollKick)
+        {
+            recoilPitch = Mathf.Min(11f, recoilPitch + pitchKick);
+            recoilYaw = Mathf.Clamp(recoilYaw + yawKick, -3.5f, 3.5f);
+            recoilRoll = Mathf.Clamp(recoilRoll + rollKick, -3.2f, 3.2f);
+        }
+
+        public void AddVibrationShake(float intensity)
+        {
+            vibrationIntensity = Mathf.Clamp(Mathf.Max(vibrationIntensity, intensity), 0f, 3.5f);
+        }
+
+        public void AddHitPunch(float intensity)
+        {
+            hitPunchIntensity = Mathf.Clamp(hitPunchIntensity + intensity, 0f, 4.5f);
+        }
+
+        private void Update()
+        {
+            if (Time.timeScale <= 0f) return;
+
+            if (weaponController == null) weaponController = GetComponent<Ch4PlayerWeaponController>();
+            if (cover == null) cover = GetComponent<Ch4PlayerCover>();
+
+            // 컷신 등 잠금 상태에서도 중력은 유지해 공중 정지를 방지한다.
+            if (ControlLocked)
+            {
+                ApplyGravityOnly();
+                RecoverEffects(Time.unscaledDeltaTime);
+                SyncCameraImmediate();
+                return;
+            }
+
+            // 에디터/창 포커스 복귀 시 좌클릭으로 마우스 잠금 복구
+            if (Cursor.lockState != CursorLockMode.Locked)
+            {
+                if (Ch4Input.MousePressed(0))
+                {
+                    Cursor.lockState = CursorLockMode.Locked;
+                    Cursor.visible = false;
+                }
+            }
+
+            UpdateLook();
+            UpdateMovementAndCrouch();
+            RecoverEffects(Time.unscaledDeltaTime);
+            UpdateCameraTransform();
+        }
+
+        private void UpdateLook()
+        {
+            if (Cursor.lockState != CursorLockMode.Locked) return;
+
+            Vector2 look = Ch4Input.LookDelta();
+            float sens = mouseSensitivity * Ch4Input.SettingsMouseSensitivity();
+            // 슬로우 모션(Time.timeScale < 1)에서도 부드럽게 조준 가능하도록 보정
+            float scale = Time.timeScale < 0.95f ? 0.9f : 1f;
+
+            float yawDelta = look.x * sens * scale;
+            float pitchDelta = look.y * sens * scale;
+
+            transform.Rotate(Vector3.up, yawDelta, Space.World);
+            pitch = Mathf.Clamp(pitch - pitchDelta, minPitch, maxPitch);
+        }
+
+        private void UpdateMovementAndCrouch()
+        {
+            bool inCover = cover != null && cover.IsInCover;
+            bool wantsAim = Ch4Input.MouseHeld(1) && weaponController != null && weaponController.IsWeaponDrawn;
+            AimBlend = Mathf.Lerp(AimBlend, wantsAim ? 1f : 0f, 1f - Mathf.Exp(-14f * Time.unscaledDeltaTime));
+
+            // 수동 웅크리기 (Ctrl) — 은엄폐 중이 아닐 때
+            bool wantsCrouch = !inCover && (Ch4Input.KeyHeld(Key.LeftCtrl, KeyCode.LeftControl) || Ch4Input.KeyHeld(Key.RightCtrl, KeyCode.RightControl));
+            IsCrouching = wantsCrouch;
+
+            // 콜라이더 높이 조정 (은엄폐 또는 수동 웅크리기)
+            float coverDrop = cover != null ? cover.GetHeightDrop() : 0f;
+            float crouchDrop = IsCrouching ? Mathf.Min(0.65f, baseHeight * 0.35f) : 0f;
+            float totalDrop = Mathf.Max(coverDrop, crouchDrop);
+            float targetHeight = Mathf.Max(Controller.radius * 2f + 0.1f, baseHeight - totalDrop);
+            Controller.height = Mathf.Lerp(Controller.height, targetHeight, 1f - Mathf.Exp(-14f * Time.deltaTime));
+            Controller.center = baseCenter - Vector3.up * ((baseHeight - Controller.height) * 0.5f);
+
+            if (MovementLocked || inCover)
+            {
+                HorizontalSpeed = 0f;
+                IsSprinting = false;
+                if (!inCover) ApplyGravityOnly();
+                return;
+            }
+
+            Vector2 input = Ch4Input.MoveAxis();
+            Vector3 moveDir = transform.right * input.x + transform.forward * input.y;
+            if (moveDir.sqrMagnitude > 1f) moveDir.Normalize();
+
+            bool shiftHeld = Ch4Input.KeyHeld(Key.LeftShift, KeyCode.LeftShift);
+            bool movingForwardOrSide = moveDir.sqrMagnitude > 0.04f;
+            IsSprinting = shiftHeld && movingForwardOrSide && !IsCrouching && !wantsAim && Controller.isGrounded;
+
+            float weaponSpeedMult = weaponController != null ? weaponController.CurrentMoveSpeedMultiplier : 1f;
+            float speed = IsSprinting ? baseSprintSpeed : baseWalkSpeed;
+            speed *= weaponSpeedMult;
+            if (IsCrouching) speed *= crouchSpeedMultiplier;
+            if (wantsAim) speed *= adsSpeedMultiplier;
+
+            if (Controller.isGrounded && verticalVelocity < 0f)
+            {
+                verticalVelocity = -2f;
+            }
+
+            if (!IsCrouching && Controller.isGrounded && Ch4Input.KeyPressed(Key.Space, KeyCode.Space))
+            {
+                verticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravity);
+            }
+
+            verticalVelocity += gravity * Time.deltaTime;
+            Vector3 velocity = moveDir * speed;
+            velocity.y = verticalVelocity;
+
+            if (Controller.enabled)
+            {
+                Controller.Move(velocity * Time.deltaTime);
+            }
+
+            HorizontalSpeed = new Vector3(velocity.x, 0f, velocity.z).magnitude;
+            UpdateFootstepAndBob(Time.deltaTime);
+        }
+
+        private void UpdateFootstepAndBob(float dt)
+        {
+            bool movingOnGround = Controller.isGrounded && HorizontalSpeed > 0.2f && !MovementLocked;
+            float targetWeight = movingOnGround ? 1f : 0f;
+            bobWeight = Mathf.Lerp(bobWeight, targetWeight, 1f - Mathf.Exp(-10f * dt));
+
+            if (movingOnGround)
+            {
+                float freq = IsSprinting ? sprintBobFrequency : walkBobFrequency;
+                bobPhase += dt * freq;
+
+                float strideLength = IsSprinting ? 1.85f : 1.55f;
+                stepAccumulator += HorizontalSpeed * dt;
+                if (stepAccumulator >= strideLength)
+                {
+                    stepAccumulator %= strideLength;
+                    PlayFootstepSound();
+                }
+            }
+            else
+            {
+                stepAccumulator = 0f;
+            }
+        }
+
+        private void PlayFootstepSound()
+        {
+            if (footstepAudio == null) return;
+            AudioClip clip = null;
+            if (SuppliedAudio.Current != null)
+            {
+                var clips = SuppliedAudio.Current.streetSteps;
+                if (clips == null || clips.Length == 0) clips = SuppliedAudio.Current.indoorSteps;
+                if (clips != null && clips.Length > 0) clip = clips[Random.Range(0, clips.Length)];
+            }
+            if (clip == null) clip = Resources.Load<AudioClip>("MokWalk/BootStep");
+            if (clip == null) return;
+
+            footstepAudio.pitch = Random.Range(0.92f, 1.08f) * (IsSprinting ? 1.1f : 0.96f);
+            footstepAudio.PlayOneShot(clip, (IsSprinting ? 0.34f : 0.2f) * SuppliedAudio.Volume);
+        }
+
+        private void ApplyGravityOnly()
+        {
+            if (Controller == null || !Controller.enabled) return;
+            if (Controller.isGrounded && verticalVelocity < 0f) verticalVelocity = -2f;
+            verticalVelocity += gravity * Time.deltaTime;
+            Controller.Move(new Vector3(0f, verticalVelocity, 0f) * Time.deltaTime);
+        }
+
+        private void RecoverEffects(float udt)
+        {
+            float rec = 1f - Mathf.Exp(-recoilRecoverySpeed * udt);
+            recoilPitch = Mathf.Lerp(recoilPitch, 0f, rec);
+            recoilYaw = Mathf.Lerp(recoilYaw, 0f, rec);
+            recoilRoll = Mathf.Lerp(recoilRoll, 0f, rec);
+
+            vibrationIntensity = Mathf.MoveTowards(vibrationIntensity, 0f, shakeDecaySpeed * udt);
+            hitPunchIntensity = Mathf.MoveTowards(hitPunchIntensity, 0f, 8.5f * udt);
+        }
+
+        private void UpdateCameraTransform()
+        {
+            if (PlayerCamera == null) return;
+
+            // 1) 위치 오프셋: 기본 눈높이 + 은엄폐/웅크리기 + 달리기/보행 헤드밥 + 게틀링 진동
+            Vector3 offset = baseCameraLocalPos;
+
+            if (cover != null && cover.CoverBlend > 0.001f)
+            {
+                offset += cover.GetCameraLocalOffset();
+            }
+            else if (IsCrouching)
+            {
+                offset.y -= 0.52f;
+            }
+
+            // 달리기 시 확실히 체감되는 화면 흔들림 (보행 시에는 은은하게)
+            float bobVertAmp = IsSprinting ? sprintBobVertical : walkBobVertical;
+            float bobHorizAmp = IsSprinting ? sprintBobHorizontal : walkBobVertical * 0.45f;
+            float aimDamp = Mathf.Lerp(1f, 0.2f, AimBlend);
+            if (bobWeight > 0.001f)
+            {
+                offset.x += Mathf.Sin(bobPhase * 0.5f) * bobHorizAmp * bobWeight * aimDamp;
+                offset.y += Mathf.Sin(bobPhase) * bobVertAmp * bobWeight * aimDamp;
+            }
+
+            // 게틀링건 연사 진동(고주파 떨림)
+            float vibRoll = 0f;
+            float vibPitch = 0f;
+            float vibYaw = 0f;
+            if (vibrationIntensity > 0.001f)
+            {
+                float t = Time.unscaledTime;
+                offset.x += Mathf.Sin(t * 78f) * 0.014f * vibrationIntensity;
+                offset.y += Mathf.Cos(t * 92f) * 0.014f * vibrationIntensity;
+                vibPitch = Mathf.Sin(t * 85f) * 0.65f * vibrationIntensity;
+                vibYaw = Mathf.Cos(t * 73f) * 0.55f * vibrationIntensity;
+                vibRoll = Mathf.Sin(t * 64f) * 0.9f * vibrationIntensity;
+            }
+
+            // 피격 펀치
+            float hitRoll = 0f;
+            float hitPitch = 0f;
+            if (hitPunchIntensity > 0.001f)
+            {
+                float t = Time.unscaledTime;
+                hitPitch = -hitPunchIntensity * 1.4f;
+                hitRoll = Mathf.Sin(t * 41f) * hitPunchIntensity * 2.1f;
+            }
+
+            float sprintRoll = (IsSprinting ? Mathf.Sin(bobPhase * 0.5f) * sprintBobRollDegrees * bobWeight : 0f);
+
+            PlayerCamera.transform.localPosition = offset;
+            PlayerCamera.transform.localRotation = Quaternion.Euler(
+                pitch - recoilPitch + vibPitch + hitPitch,
+                recoilYaw + vibYaw,
+                recoilRoll + sprintRoll + vibRoll + hitRoll);
+
+            // 조준 시 FOV 줌
+            float targetFov = Mathf.Lerp(normalFov, adsFov, AimBlend);
+            if (IsSprinting) targetFov += 4.5f;
+            PlayerCamera.fieldOfView = Mathf.Lerp(PlayerCamera.fieldOfView, targetFov, 1f - Mathf.Exp(-12f * Time.unscaledDeltaTime));
+        }
+
+        private void SyncCameraImmediate()
+        {
+            if (PlayerCamera == null) return;
+            PlayerCamera.transform.localPosition = baseCameraLocalPos;
+            PlayerCamera.transform.localRotation = Quaternion.Euler(pitch, 0f, 0f);
+        }
+    }
+}
+
