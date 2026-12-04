@@ -11,9 +11,9 @@ namespace DeliveryService.Yun
 {
     // First finale beat only: captivity handoff, shutters, stored weapon, call, opening defense.
     [DefaultExecutionOrder(20000)]
-    public sealed class ChapterThreeSiege : MonoBehaviour
+    public sealed partial class ChapterThreeSiege : MonoBehaviour
     {
-        public enum Phase { Idle, Intro, Shutter, Weapon, Call, Defending, OpeningSecured, Reopening, Arrival }
+        public enum Phase { Idle, Intro, Shutter, Weapon, Call, Defending, OpeningSecured, Reopening, Arrival, Failed }
         public Phase State { get; private set; }
         public YamajakiCaptivityMission previous;
         public PlayerCombat player;
@@ -274,16 +274,17 @@ namespace DeliveryService.Yun
             }
             if (State == Phase.Defending)
             {
+                TickBattle();
+                if(State!=Phase.Defending)return;
                 if(Time.time>=nextPopulationCheck) {HideCivilians();nextPopulationCheck=Time.time+.5f;}
                 int slot=0;
                 foreach(var entry in coverActors)
                 {
                     if(!entry.Key || !entry.Value || !entry.Key.IsAggressive)continue;
                     // Alternating groups of three retain the chapter-one peek/crouch cycle.
-                    bool allow=(slot++%2)==(Mathf.FloorToInt(Time.time/5.4f)%2);
+                    bool allow=entry.Value.SideGuard || (slot++%5)==(Mathf.FloorToInt(Time.time/2.7f)%5) || (slot-1)%5==(Mathf.FloorToInt(Time.time/2.7f)+1)%5;
                     entry.Value.Tick(allow && !player.IsDown,player);
                 }
-                if(player.IsDown) return;
                 DefenseRemaining = Mathf.Max(0, DefenseRemaining-Time.deltaTime);
                 SetObjective("매장 방어 · 박진웅 일행이 도착할 때까지 버티세요.\n" + Mathf.CeilToInt(DefenseRemaining) + "초 남음 · 탄약 무제한");
                 if(DefenseRemaining<=0) { State=Phase.Arrival; StartCoroutine(Arrival()); }
@@ -350,7 +351,7 @@ namespace DeliveryService.Yun
             attackers.Clear();coverActors.Clear();
             foreach (var enemy in openingEnemies) if(enemy) enemy.gameObject.SetActive(false);
             DefenseRemaining=Mathf.Max(1,defenseSeconds); vacantSince.Clear();occupiedSlots.Clear();
-            State = Phase.Defending; busy = false; FillAttackers();
+            State = Phase.Defending; busy = false; InitializeBattle();FillAttackers();
             onDefenseStarted?.Invoke();
         }
         bool SkipAction()
@@ -404,6 +405,7 @@ namespace DeliveryService.Yun
             for(int attempt=0;ActiveAttackers<Mathf.Clamp(maximumAttackers,1,6)&&attempt<defenseCoverPoints.Length;attempt++)
             {
                 int index=spawnIndex++%defenseCoverPoints.Length;
+                if(!SlotUnlocked(index))continue;
                 var point=defenseCoverPoints[index];
                 if(coverActors.Any(e=>e.Key && e.Key.Health>0 && !e.Key.Npc.IsDead && e.Value && e.Value.cover==point))continue;
                 bool replacement=occupiedSlots.Contains(point);
@@ -418,6 +420,7 @@ namespace DeliveryService.Yun
                 enemy.missionEnemy=true;enemy.usesFirearm=true;enemy.ExternalAttackControl=true;
                 enemy.gameObject.SetActive(true); enemy.Provoke(player);
                 var cover=enemy.GetComponent<SiegeCoverActor>();if(!cover)cover=enemy.gameObject.AddComponent<SiegeCoverActor>();
+                cover.SideGuard=index==5;cover.combatTarget=index==5?previous.chapter.mingiActor.animator.GetBoneTransform(HumanBodyBones.Head):null;
                 cover.cover=point;cover.phase=index*.6f;cover.Tick(false,player);
                 coverActors.Add(enemy,cover);attackers.Add(enemy); replacements.Add(enemy);
                 occupiedSlots.Add(point);vacantSince.Remove(point);
@@ -465,6 +468,7 @@ namespace DeliveryService.Yun
         }
         IEnumerator Arrival()
         {
+            StopBattlePresentation();
             busy=true; Lock(); skip.Skipping=false;
             foreach(var cover in coverActors.Values)if(cover)cover.Stop();
             SetBattleCoverVisible(false);
@@ -519,6 +523,7 @@ namespace DeliveryService.Yun
         void SetObjective(string text) { objective.gameObject.SetActive(true); objective.text = text; }
         void LateUpdate()
         {
+            RefreshBattlePresentation();
             if(State==Phase.Defending && Time.timeScale>0)
             {
                 var weapon=player.GetComponent<PlayerWeapon>();
@@ -548,7 +553,7 @@ namespace DeliveryService.Yun
             if (objectiveCard)
             {
                 objective.enabled = false;
-                bool show = State != Phase.Idle && !busy && !dialogueRoot.activeSelf;
+                bool show = State != Phase.Idle && State!=Phase.Defending && State!=Phase.Failed && !busy && !dialogueRoot.activeSelf;
                 objectiveCard.SetActive(show);
                 if (show)
                 {
@@ -596,6 +601,7 @@ namespace DeliveryService.Yun
         }
         void OnDisable()
         {
+            StopBattlePresentation();
             SetBattleCoverVisible(false);
             StopAllCoroutines(); StoryCutscene.Exit(this); Unlock();
             if(stagingFade && previous && previous.chapter.blackout)previous.chapter.blackout.color=stagingFadeOriginal;

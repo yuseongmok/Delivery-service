@@ -889,3 +889,27 @@ MonoBehaviour:
     spatialMode: 1
     minDistance: 1
     maxDistance: 25
+  - id: 930
+    category: 0
+    clips:
+    - {fileID: 8300000, guid: d673cbd4787ccef408bf436f39dd2560, type: 3}
+    volume: 0.65
+    pitchRange: {x: 1, y: 1}
+    loop: 1
+    startSeconds: 0
+    durationSeconds: 0
+    spatialMode: 0
+    minDistance: 1
+    maxDistance: 25
+  - id: 931
+    category: 1
+    clips:
+    - {fileID: 8300000, guid: 998f56cb1518949458a41dc3732863e8, type: 3}
+    volume: 0.5
+    pitchRange: {x: 1, y: 1}
+    loop: 0
+    startSeconds: 0
+    durationSeconds: 0
+    spatialMode: 0
+    minDistance: 1
+    maxDistance: 25

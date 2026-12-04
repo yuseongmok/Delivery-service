@@ -174,6 +174,10 @@ namespace DeliveryService.Yun.Audio
         [InspectorName("예약/수배 시작")]
         WantedStart = 914,
         [InspectorName("예약/추격 해제")]
-        ChaseEnd = 915
+        ChaseEnd = 915,
+        [InspectorName("챕터 3/매장 방어 BGM")]
+        ShopDefenseMusic = 930,
+        [InspectorName("챕터 3/매장 방어 경고")]
+        ShopDefenseWarning = 931
     }
 }

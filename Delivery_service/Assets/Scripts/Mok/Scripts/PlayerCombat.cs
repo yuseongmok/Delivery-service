@@ -14,7 +14,7 @@ namespace DeliveryService.Mok
         public int HitsTaken { get; private set; }
         public int BulletHitsTaken { get; private set; }
         public bool CanReceiveBullet => CanReceiveHit && Time.time >= recoveryUntil;
-        public bool ReceiveBullet(Vector3 direction) { if (ParkEscapeSequence.Protects(this)) return ReceiveProtectedHit(direction); if (DeveloperCheats.Invincible || !CanReceiveBullet) return false; BulletHitsTaken++; if (BulletHitsTaken >= 3) HitsTaken = 2; ReceivePunch(34, direction); return true; }
+        public bool ReceiveBullet(Vector3 direction) { if (ParkEscapeSequence.Protects(this)) return ReceiveProtectedHit(direction); if (DeveloperCheats.Invincible || !CanReceiveBullet) return false; var siege=FindFirstObjectByType<DeliveryService.Yun.ChapterThreeSiege>();if(siege && siege.RegisterPlayerHit(this))return true; BulletHitsTaken++; if (BulletHitsTaken >= 3) HitsTaken = 2; ReceivePunch(34, direction); return true; }
         public int Health { get; private set; }
         public bool IsDown { get; private set; }
         public bool IsKicking { get; private set; }

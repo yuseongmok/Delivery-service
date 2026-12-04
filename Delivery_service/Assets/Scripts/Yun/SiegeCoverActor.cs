@@ -5,6 +5,7 @@ namespace DeliveryService.Yun {
 [DefaultExecutionOrder(2050)]
 public sealed class SiegeCoverActor : MonoBehaviour {
  public Transform cover;public float phase;
+ public bool SideGuard; public Transform combatTarget;
  [Min(1)] public float firingRange=40;
  public int Shots {get;private set;}
  public int BulletHits {get;private set;}
@@ -12,7 +13,7 @@ public sealed class SiegeCoverActor : MonoBehaviour {
  float nextShot;
  void Shoot(){
   if(!gun || !gun.gun || !playerTarget || !playerTarget.View || !playerTarget.CanReceiveHit)return;
-  var target=playerTarget.View.transform.position;
+  var target=combatTarget?combatTarget.position:playerTarget.View.transform.position;
   var flat=Vector3.ProjectOnPlane(target-transform.position,Vector3.up);
   if(Vector3.Angle(transform.forward,flat)>15)return;
   // Use the same rig, muzzle, obstruction test and damage receiver as Chapter 1.
@@ -29,9 +30,9 @@ public sealed class SiegeCoverActor : MonoBehaviour {
    BulletImpactFeedback.Play(wall);if(!IsPlayer(wall.transform)){end=wall.point;hit=false;}
   }
   PrologueTracer.Spawn(start,end,new Color(1,.65f,.2f));
-  if(hit)playerTarget.ReceiveBullet(delta.normalized);
+  if(hit && !SideGuard)playerTarget.ReceiveBullet(delta.normalized);
  }
- bool IsPlayer(Transform hit)=>hit.IsChildOf(playerTarget.transform)||(playerTarget.RiddenBike&&hit.IsChildOf(playerTarget.RiddenBike.transform));
+ bool IsPlayer(Transform hit)=>combatTarget ? hit.IsChildOf(combatTarget.GetComponentInParent<AftermathActor>().transform) : hit.IsChildOf(playerTarget.transform)||(playerTarget.RiddenBike&&hit.IsChildOf(playerTarget.RiddenBike.transform));
  public bool AtCover=>cover&&Vector3.ProjectOnPlane(transform.position-cover.position,Vector3.up).magnitude<.65f;
  public bool CanFire{get;private set;}
  CitizenCombat combat;NavMeshAgent agent;Animator animator;GangFirearm gun;
@@ -47,7 +48,7 @@ public sealed class SiegeCoverActor : MonoBehaviour {
   if(!cover)return;
   if(!AtCover){crouch=Mathf.MoveTowards(crouch,0,Time.deltaTime*4);Move();return;}
   if(agent&&agent.enabled&&agent.isOnNavMesh){agent.isStopped=true;agent.ResetPath();}Speed(0);
-  var aim=player?player.View.transform.position:cover.position+cover.forward*10;
+  var aim=combatTarget?combatTarget.position:player?player.View.transform.position:cover.position+cover.forward*10;
   if(!combat)aim=cover.position+cover.forward*10;
   var d=Vector3.ProjectOnPlane(aim-transform.position,Vector3.up);if(d.sqrMagnitude>.01f)transform.rotation=Quaternion.RotateTowards(transform.rotation,Quaternion.LookRotation(d),Time.deltaTime*180);
   bool expose=allowFire&&Mathf.Repeat(Time.time+phase,5.4f)>3.1f;
@@ -73,7 +74,7 @@ if(!activePose||!hips||!animator.enabled||crouch<=0||combat&&(combat.Npc.IsKnock
  }
  void Bend(Transform a,Transform b,Transform c,Vector3 target){float l1=Vector3.Distance(a.position,b.position),l2=Vector3.Distance(b.position,c.position);var delta=target-a.position;float length=Mathf.Clamp(delta.magnitude,.01f,l1+l2-.001f);var axis=delta.normalized;float x=(l1*l1-l2*l2+length*length)/(2*length);float h=Mathf.Sqrt(Mathf.Max(0,l1*l1-x*x));var knee=a.position+axis*x+Vector3.ProjectOnPlane(transform.forward,axis).normalized*h;a.rotation=Quaternion.FromToRotation(b.position-a.position,knee-a.position)*a.rotation;b.rotation=Quaternion.FromToRotation(c.position-b.position,target-b.position)*b.rotation;}
  void RestorePose(){if(!posed||!hips)return;hips.localPosition=hipRest;for(int i=0;i<legs.Length;i++)if(legs[i])legs[i].localRotation=rotations[i];posed=false;}
- public void Stop(){requested=false;RestorePose();activePose=false;crouch=0;CanFire=false;if(gun)gun.LowerWeapon();Speed(0);}
+ public void Stop(){requested=false;RestorePose();activePose=false;crouch=0;CanFire=false;if(gun)gun.LowerWeapon();if(agent&&agent.enabled&&agent.isOnNavMesh){agent.isStopped=true;agent.ResetPath();}Speed(0);}
  void OnDisable(){Stop();}
 }
 }

@@ -15,14 +15,14 @@ using UnityEngine.UI;
 namespace DeliveryService.Yun.Editor
 {
     [InitializeOnLoad]
-    public static class ChapterThreeSiegeSetup
+    public static partial class ChapterThreeSiegeSetup
     {
         static IEnumerator checks; static double next, deadline; static int frame;
         static ChapterThreeSiegeSetup()
         {
             EditorApplication.playModeStateChanged += state => {
                 if (!SessionState.GetBool("Yun.Siege.Test", false)) return;
-                if (state == PlayModeStateChange.EnteredPlayMode) { checks = CheckPlay(); next = EditorApplication.timeSinceStartup + 5; deadline = next + 240; EditorApplication.update += Tick; }
+                if (state == PlayModeStateChange.EnteredPlayMode) { checks = CheckPlay(); next = EditorApplication.timeSinceStartup + 5; deadline = next + 420; EditorApplication.update += Tick; }
                 if (state == PlayModeStateChange.EnteredEditMode) { SessionState.SetBool("Yun.Siege.Test", false); EditorApplication.Exit(SessionState.GetInt("Yun.Siege.Result", 1)); }
             };
         }
@@ -226,7 +226,7 @@ namespace DeliveryService.Yun.Editor
             Require(m.DialogueCameraClear,"Opening Mingi shot is unobstructed at return doorway");
             ScreenCapture.CaptureScreenshot("Logs/siege-camera-opening-mingi.png"); yield return 2.5f;
             Require(!m.conversationCamera.enabled && m.player.View.enabled,"Opening restores gameplay camera");
-            foreach (var kind in new[] { WeaponKind.Pistol, WeaponKind.Gatling })
+            foreach (var kind in SessionState.GetBool("Yun.Siege.Gatling",false)?new[]{WeaponKind.Gatling}:new[] { WeaponKind.Pistol, WeaponKind.Gatling })
             {
                 selection.SetValue(null, (WeaponKind?)kind);
                 typeof(ChapterThreeSiege).GetField("<State>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(m, ChapterThreeSiege.Phase.Idle);
@@ -279,12 +279,16 @@ namespace DeliveryService.Yun.Editor
                     {ScreenCapture.CaptureScreenshot("Logs/siege-shutter-rising.png");shutterCaptured=true;}
                     yield return .3f;
                 }
-                Require(m.State == ChapterThreeSiege.Phase.Defending && m.ActiveAttackers==6 && !m.entranceBlocker.enabled, "Normal or skipped reopening starts six attackers with open entrance");
+                Require(m.State == ChapterThreeSiege.Phase.Defending && m.ActiveAttackers==3 && !m.entranceBlocker.enabled, "Reopening starts three front attackers with open entrance");
                 Require(m.BattleCoverVisible,"Indoor and outdoor cover activated for gunfight");
                 Require(m.additionalShutters[0].blocker.enabled && m.additionalShutters.Skip(1).All(s=>!s.blocker.enabled && !s.obstacle.enabled),"All three front shutters open while side entrance stays closed");
                 Require(m.HiddenCivilianCount>0 && !UnityEngine.Object.FindObjectsByType<NPCControl>(FindObjectsSortMode.None).Any(n=>!n.transform.IsChildOf(m.transform)&&n.GetComponent<AftermathActor>()!=mingi),"Wandering civilians hidden during battle");
                 Require(m.player.GetComponent<PlayerWeapon>().Equipped == kind && move.isControllable && !m.dialogueRoot.activeSelf, "Selected weapon and controls restored");
                 Require(!m.conversationCamera.enabled && m.player.View.enabled,"Skip restores gameplay camera");
+                if(SessionState.GetBool("Yun.Siege.Modern",false)){
+                    var modern=CheckModernBattle(m);while(modern.MoveNext())yield return modern.Current;
+                    yield break;
+                }
                 if(SessionState.GetBool("Yun.Siege.Recovery",false)){
                     SessionState.SetBool("Yun.Siege.Recovery",false);
                     foreach(var actor in m.GetComponentsInChildren<SiegeCoverActor>()){actor.Stop();actor.enabled=false;}
