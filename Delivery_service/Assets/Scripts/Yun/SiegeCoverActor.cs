@@ -41,17 +41,21 @@ public sealed class SiegeCoverActor : MonoBehaviour {
   var start=gun.gun.TransformPoint(muzzle);var delta=target-start;
   if(delta.magnitude>firingRange || Time.time<nextShot)return;
   if(FirearmBallistics.Cast(start,delta.normalized,delta.magnitude,transform,out var obstruction) && !IsPlayer(obstruction.transform))return;
-  nextShot=Time.time+2.6f+Random.value;Shots++;
+  nextShot=Time.time+(opposingActor?.32f+Random.value*.25f:2.6f+Random.value);Shots++;
   GunshotSound.Play(gameObject,true);GunShotFeedback.Fire(gun.gun,muzzle);
-  bool hit=Random.value<.35f;var end=target+(hit?Vector3.zero:transform.right*.9f);
+  bool hit=Random.value<(opposingActor?.12f:.35f);var end=target+(hit?Vector3.zero:transform.right*.9f);
   if(FirearmBallistics.Cast(start,(end-start).normalized,Vector3.Distance(start,end),transform,out var wall)){
    BulletImpactFeedback.Play(wall);if(!IsPlayer(wall.transform)){end=wall.point;hit=false;}
   }
   PrologueTracer.Spawn(start,end,new Color(1,.65f,.2f));
-  if(hit && opposingActor)opposingActor.ReceiveEscapeImpact(50,delta.normalized);
+  if(hit && opposingActor)opposingActor.ReceiveEscapeImpact(10,delta.normalized);
   else if(hit && !SideGuard)playerTarget.ReceiveBullet(delta.normalized);
  }
- bool IsPlayer(Transform hit)=>opposingActor ? hit.IsChildOf(opposingActor.transform) : combatTarget ? hit.IsChildOf(combatTarget.GetComponentInParent<AftermathActor>().transform) : hit.IsChildOf(playerTarget.transform)||(playerTarget.RiddenBike&&hit.IsChildOf(playerTarget.RiddenBike.transform));
+ bool IsPlayer(Transform hit){
+  if(opposingActor)return hit.IsChildOf(opposingActor.transform);
+  if(combatTarget){var actor=combatTarget.GetComponentInParent<AftermathActor>();return actor && hit.IsChildOf(actor.transform);}
+  return playerTarget && (hit.IsChildOf(playerTarget.transform)||(playerTarget.RiddenBike&&hit.IsChildOf(playerTarget.RiddenBike.transform)));
+ }
  public bool AtCover=>cover&&Vector3.ProjectOnPlane(transform.position-cover.position,Vector3.up).magnitude<.65f;
  public bool CanFire{get;private set;}
  CitizenCombat combat;NavMeshAgent agent;Animator animator;GangFirearm gun;
@@ -70,7 +74,7 @@ public sealed class SiegeCoverActor : MonoBehaviour {
   var aim=combatTarget?combatTarget.position:player?player.View.transform.position:cover.position+cover.forward*10;
   if(!combat)aim=cover.position+cover.forward*10;
   var d=Vector3.ProjectOnPlane(aim-transform.position,Vector3.up);if(d.sqrMagnitude>.01f)transform.rotation=Quaternion.RotateTowards(transform.rotation,Quaternion.LookRotation(d),Time.deltaTime*180);
-  bool expose=allowFire&&Mathf.Repeat(Time.time+phase,5.4f)>3.1f;
+  bool expose=allowFire&&Mathf.Repeat(Time.time+phase,opposingActor?3.2f:5.4f)>(opposingActor?.65f:3.1f);
   crouch=Mathf.MoveTowards(crouch,expose?0:1,Time.deltaTime*3.5f);CanFire=expose&&crouch<.08f;
   // Shooting is deferred until LateUpdate, after the standing/crouching pose.
  }

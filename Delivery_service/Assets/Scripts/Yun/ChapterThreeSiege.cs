@@ -214,6 +214,44 @@ namespace DeliveryService.Yun
             if (State != Phase.Idle || busy) return;
             StartCoroutine(Begin());
         }
+        // Called only after the cheat reloads this scene, so retries never reuse a
+        // half-finished fight, ragdoll, camera lock or destroyed reinforcement.
+        public IEnumerator DeveloperPrepareDefense()
+        {
+            previous.StopAllCoroutines();previous.enabled=false;
+            var chapter=previous.chapter;chapter.StopAllCoroutines();chapter.enabled=false;
+            StoryCutscene.Exit(previous);StoryCutscene.Exit(chapter);
+            if(previous.roomRoot)previous.roomRoot.SetActive(false);
+            chapter.dialogueText.gameObject.SetActive(false);chapter.skipHint.gameObject.SetActive(false);
+            foreach(var bar in chapter.letterbox)if(bar)bar.gameObject.SetActive(false);
+            chapter.blackout.color=Color.clear;chapter.cinemaCamera.SetActive(false);
+            if(chapter.cinematicOnlyObjects!=null)foreach(var item in chapter.cinematicOnlyObjects)if(item)item.SetActive(false);
+            if(chapter.gameplayCanvas)chapter.gameplayCanvas.SetActive(true);
+            player.gameObject.SetActive(true);player.View.gameObject.SetActive(true);player.View.enabled=true;
+            // Camera/stance rigs initialize when the previously inactive player starts.
+            // Aim after that initialization, rather than from the temporary root height.
+            yield return null;
+            yield return new WaitForEndOfFrame();
+            var actor=chapter.mingiActor;actor.gameObject.SetActive(true);
+            var agent=actor.GetComponent<UnityEngine.AI.NavMeshAgent>();cinematicAgent=agent;cinematicAgentWasEnabled=agent&&agent.enabled;if(agent)agent.enabled=false;
+            actor.transform.SetPositionAndRotation(introMingiStand.position,introMingiStand.rotation);
+            actor.walkSpeed=0;actor.reach=0;actor.leftContact=null;actor.rightContact=null;actor.lookTarget=null;
+            var cc=player.GetComponent<CharacterController>();if(cc)cc.enabled=false;
+            player.transform.position=weaponPoint.position-weaponPoint.forward*1.2f;
+            float foot=cc?cc.height*.5f-cc.center.y+cc.skinWidth+.02f:0;
+            player.transform.position=new Vector3(player.transform.position.x,introPlayerStand.position.y+foot,player.transform.position.z);
+            player.transform.LookAt(new Vector3(weaponPoint.position.x,player.transform.position.y,weaponPoint.position.z));
+            player.View.transform.LookAt(weaponPoint);player.GetComponentInChildren<CameraMove>(true)?.SyncViewFromTransform();if(cc)cc.enabled=true;
+            var movement=player.GetComponent<PlayerMove>();movement.enabled=true;movement.isControllable=true;
+            selected=ChapterThreeArmsMission.PurchasedWeapon??WeaponKind.Pistol;if(selected!=WeaponKind.Gatling)selected=WeaponKind.Pistol;
+            closedPositions=shutterPanels.Select(t=>t.localPosition).ToArray();
+            SetEntranceClosed(1);foreach(var shutter in additionalShutters)shutter.SetClosed(1);
+            previous.backDoorLeaf.localRotation=Quaternion.Euler(0,previous.backDoorClosedYaw,0);
+            pistolDisplay.SetActive(selected==WeaponKind.Pistol);gatlingDisplay.SetActive(selected==WeaponKind.Gatling);
+            player.GetComponent<PlayerWeapon>().Equip(WeaponKind.None);
+            SetBattleCoverVisible(false);dialogueRoot.SetActive(false);State=Phase.Weapon;busy=false;
+            SetObjective("매장 방어 · 보관함에서 "+WeaponCatalog.Names[(int)selected]+" 꺼내기");Physics.SyncTransforms();
+        }
         IEnumerator Begin()
         {
             busy = true;
@@ -472,8 +510,14 @@ namespace DeliveryService.Yun
         IEnumerator Arrival()
         {
             StopBattlePresentation();
-            busy=true; Lock(); skip.Skipping=false;
+            HideCivilians();
+            busy=true;
             foreach(var cover in coverActors.Values)if(cover)cover.Stop();
+            // Recovery owns the camera until its ragdoll has finished. Capturing its
+            // temporary disabled state here would leave mouse look disabled on release.
+            while(player.IsDown || player.avatar && player.avatar.IsPhysical)yield return null;
+            Lock(); skip.Skipping=false;
+            StartArrivalMusic();
             // Keep cover and civilian suppression during the ensuing faction fight.
             foreach(var enemy in attackers) if(enemy && enemy.isActiveAndEnabled)
             { enemy.EndFight(); enemy.Npc.ExternalControl=true; var a=enemy.GetComponent<UnityEngine.AI.NavMeshAgent>(); if(a && a.enabled && a.isOnNavMesh) a.isStopped=true; }
@@ -523,6 +567,7 @@ namespace DeliveryService.Yun
         void SetObjective(string text) { objective.gameObject.SetActive(true); objective.text = text; }
         void LateUpdate()
         {
+            RefreshFightMarkers();
             TickFactionFight();
             UpdateEscapeMarker();
             RefreshBattlePresentation();

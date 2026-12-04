@@ -57,18 +57,20 @@ public sealed class DeveloperCheats : MonoBehaviour {
   if(!Application.CanStreamedLevelBeLoaded(PrisonPreviewTransition.SceneName)){message="빌드 씬 목록에 PrisonChapter가 필요합니다.";return false;}
   Close();Time.timeScale=1;SetInvincible(false);return PrisonFinaleJump.Begin();
  }
- public bool StartChapterThree(){
+ public bool StartChapterThreeDefense(){
   if(startingChapterThree||PrisonFinaleJump.Running||PrisonPreviewTransition.IsLoading||FindFirstObjectByType<DeliveryService.Mok.NewCity.HarborTunnelFade>()){message="현재 씬 이동 중입니다. 이동이 끝난 뒤 사용하세요.";return false;}
-  if(!Application.CanStreamedLevelBeLoaded("NewHarborCity")){message="빌드 씬 목록에 NewHarborCity가 필요합니다.";return false;}
+  if(!Application.CanStreamedLevelBeLoaded("YamajakiChapter")){message="빌드 씬 목록에 YamajakiChapter가 필요합니다.";return false;}
   Close();Time.timeScale=1;SetInvincible(false);GameModeSession.Select(false);
-  DeliveryService.Yun.ChapterThreeArmsMission.PrepareChapterRestart();
   startingChapterThree=true;StartCoroutine(LoadChapterThree());return true;
  }
  System.Collections.IEnumerator LoadChapterThree(){
   try{
-   yield return SceneManager.LoadSceneAsync("NewHarborCity",LoadSceneMode.Single);
+   yield return SceneManager.LoadSceneAsync("YamajakiChapter",LoadSceneMode.Single);
    yield return null;
-   Time.timeScale=1;Cursor.lockState=CursorLockMode.Locked;Cursor.visible=false;message="챕터 3 · 새 매장에서 처음부터 시작";
+   var siege=FindFirstObjectByType<DeliveryService.Yun.ChapterThreeSiege>();
+   if(!siege){message="매장 방어 미션을 찾을 수 없습니다.";yield break;}
+   yield return siege.DeveloperPrepareDefense();
+   Time.timeScale=1;Cursor.lockState=CursorLockMode.Locked;Cursor.visible=false;message="챕터 3 · 총격전 준비 (보관함에서 무기 꺼내기)";
   }finally{startingChapterThree=false;}
  }
  void Update(){
@@ -88,7 +90,7 @@ public sealed class DeveloperCheats : MonoBehaviour {
   else if(index==4)StartFinalDelivery();
   else if(index==5)StartPrisonChapter();
   else if(index==6)StartPrisonFinale();
-  else if(index==7)StartChapterThree();
+  else if(index==7)StartChapterThreeDefense();
   else Close();
  }
  void OnGUI(){if(!IsOpen)return;float scale=Mathf.Clamp(Screen.height/900f,.6f,2f);var matrix=GUI.matrix;GUI.matrix=Matrix4x4.TRS(Vector3.zero,Quaternion.identity,Vector3.one*scale);float width=Screen.width/scale,height=Screen.height/scale;
@@ -96,7 +98,7 @@ public sealed class DeveloperCheats : MonoBehaviour {
   GUI.Box(new Rect((width-620)/2,(height-720)/2,620,720),"");GUILayout.BeginArea(new Rect((width-570)/2,(height-680)/2,570,680));
   GUILayout.Label("발표용 치트 · Ctrl + Shift + F12",label);GUILayout.Space(10);GUILayout.Label("스킵 대상: "+SkipTarget,label);
   GUILayout.Label("무적: "+(Invincible?"ON":"OFF")+" · 공격 피해와 피격 레그돌 방지",label);GUILayout.Space(14);
-  string[] buttons={"+ 100,000원","+ 1,000,000원",Invincible?"무적 끄기":"무적 켜기",confirmSkip?"정말 완료 처리하기":"미션 스킵 (완료 처리)","마지막 배달 미션 바로 시작","감옥 챕터 처음부터 시작","감옥 탈옥 피날레 바로 시작","챕터 3 처음부터 시작","닫기"};
+  string[] buttons={"+ 100,000원","+ 1,000,000원",Invincible?"무적 끄기":"무적 켜기",confirmSkip?"정말 완료 처리하기":"미션 스킵 (완료 처리)","마지막 배달 미션 바로 시작","감옥 챕터 처음부터 시작","감옥 탈옥 피날레 바로 시작","챕터 3 총격전 직전으로 이동","닫기"};
   for(int i=0;i<buttons.Length;i++)if(GUILayout.Button((selection==i?"▶ ":"")+buttons[i],button,GUILayout.Height(48)))Activate(i);
   GUILayout.Space(10);GUILayout.Label(message,label);GUILayout.Label("↑↓ 선택 · Enter 실행 · 마우스 클릭 가능",label);GUILayout.EndArea();GUI.skin.font=oldFont;GUI.matrix=matrix;
  }

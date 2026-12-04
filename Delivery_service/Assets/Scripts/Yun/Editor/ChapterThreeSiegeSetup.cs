@@ -216,6 +216,19 @@ namespace DeliveryService.Yun.Editor
             m.player.transform.SetPositionAndRotation(m.previous.insideShop.position+Vector3.up*.1f,m.previous.insideShop.rotation);playerCollider.enabled=true;Physics.SyncTransforms();
             m.lineSeconds=2;
             m.previous.backDoorLeaf.localRotation=Quaternion.Euler(0,m.previous.backDoorClosedYaw,0);
+            if(SessionState.GetBool("Yun.Siege.EscapeOnly",false)){
+                mingi.transform.SetPositionAndRotation(m.mingiBattleStand.position,m.mingiBattleStand.rotation);
+                if(SessionState.GetBool("Yun.Siege.ArrivalRecovery",false)){
+                    DeveloperCheats.SetInvincible(false);
+                    typeof(ChapterThreeSiege).GetField("<State>k__BackingField",BindingFlags.NonPublic|BindingFlags.Instance).SetValue(m,ChapterThreeSiege.Phase.Defending);
+                    Require(m.player.ReceiveBullet(Vector3.back),"Final defense hit starts real knockdown");
+                }
+                typeof(ChapterThreeSiege).GetField("<State>k__BackingField",BindingFlags.NonPublic|BindingFlags.Instance).SetValue(m,ChapterThreeSiege.Phase.Arrival);
+                typeof(ChapterThreeSiege).GetMethod("SetBattleCoverVisible",BindingFlags.NonPublic|BindingFlags.Instance).Invoke(m,new object[]{true});
+                m.StartCoroutine((IEnumerator)typeof(ChapterThreeSiege).GetMethod("Arrival",BindingFlags.NonPublic|BindingFlags.Instance).Invoke(m,null));
+                var escapeOnly=CheckRearEscape(m);while(escapeOnly.MoveNext())yield return escapeOnly.Current;
+                yield break;
+            }
             m.previous.onSiege.Invoke();
             for(int n=0;n<60 && !m.subtitle.text.Contains("앞도 뒤도");n++)yield return .1f;
             Require(Vector3.Distance(mingi.transform.position,m.introMingiStand.position)<.1f && mingi.walkSpeed==0,"Mingi starts stationary at saved dialogue stand");
@@ -285,6 +298,10 @@ namespace DeliveryService.Yun.Editor
                 Require(m.HiddenCivilianCount>0 && !UnityEngine.Object.FindObjectsByType<NPCControl>(FindObjectsSortMode.None).Any(n=>!n.transform.IsChildOf(m.transform)&&n.GetComponent<AftermathActor>()!=mingi),"Wandering civilians hidden during battle");
                 Require(m.player.GetComponent<PlayerWeapon>().Equipped == kind && move.isControllable && !m.dialogueRoot.activeSelf, "Selected weapon and controls restored");
                 Require(!m.conversationCamera.enabled && m.player.View.enabled,"Skip restores gameplay camera");
+                if(SessionState.GetBool("Yun.Siege.Escape",false)){
+                    var escape=CheckRearEscape(m);while(escape.MoveNext())yield return escape.Current;
+                    yield break;
+                }
                 if(SessionState.GetBool("Yun.Siege.Modern",false)){
                     var modern=CheckModernBattle(m);while(modern.MoveNext())yield return modern.Current;
                     yield break;

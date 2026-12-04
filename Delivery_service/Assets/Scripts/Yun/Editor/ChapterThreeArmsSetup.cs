@@ -241,6 +241,7 @@ namespace DeliveryService.Yun.Editor
             var cheat = DeveloperCheats.Current;
             Require(cheat, "Existing developer menu is available");
             FocusPlayer(UnityEngine.Object.FindFirstObjectByType<PlayerCombat>());
+            yield return .5f;
             var keyboard = UnityEngine.InputSystem.Keyboard.current;
             UnityEngine.InputSystem.InputSystem.QueueStateEvent(keyboard, new UnityEngine.InputSystem.LowLevel.KeyboardState(UnityEngine.InputSystem.Key.LeftCtrl, UnityEngine.InputSystem.Key.LeftShift, UnityEngine.InputSystem.Key.F12));
             yield return .3f;
@@ -255,20 +256,32 @@ namespace DeliveryService.Yun.Editor
             // Invoke the same dispatch used by the mouse button, independently of desktop focus.
             typeof(DeveloperCheats).GetMethod("Activate", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(cheat, new object[] { 7 });
             yield return 5f;
-            Require(SceneManager.GetActiveScene().name == "NewHarborCity", "Chapter three button loads the new-store scene");
-            var intro = UnityEngine.Object.FindFirstObjectByType<MissionManager>();
-            var relay = UnityEngine.Object.FindFirstObjectByType<ChapterThreeArmsMission>();
-            Require(intro && intro.State == MissionManager.MissionState.DeliverPizza, "Chapter three begins at its first delivery");
-            Require(relay && relay.State == ChapterThreeArmsMission.Stage.Meet && relay.MissionCredit == 0 && !relay.Available, "Previous weapon quest and credit are cleared");
+            for(int i=0;i<120 && SceneManager.GetActiveScene().name!="YamajakiChapter";i++)yield return .3f;
+            yield return 1f;
+            Require(SceneManager.GetActiveScene().name == "YamajakiChapter", "Defense cheat loads finale scene");
+            var siege=UnityEngine.Object.FindFirstObjectByType<ChapterThreeSiege>();
+            Require(siege && siege.State==ChapterThreeSiege.Phase.Weapon,"Cheat prepares stored weapon checkpoint");
+            Require(siege.entranceBlocker.enabled && siege.additionalShutters.All(s=>s.blocker.enabled) && !siege.BattleCoverVisible,"Shutters closed and combat not started");
+            Require(siege.player.View.enabled && siege.player.GetComponent<PlayerMove>().isControllable && !siege.dialogueRoot.activeSelf,"Gameplay camera and controls restored");
             Require(!cheat.IsOpen && Time.timeScale == 1 && !GameModeSession.IsChallenge && !DeveloperCheats.Invincible, "Menu, pause, challenge mode and invincibility are reset");
-            typeof(MissionManager).GetField("currentState", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(intro, MissionManager.MissionState.GoToDestination);
-            yield return .3f; Require(relay.Available, "Old scene is unlocked before testing restart");
-            cheat.Open(); Require(cheat.StartChapterThree(), "Restart also works while already in chapter three");
-            Require(!cheat.StartChapterThree(), "Double activation cannot load the scene twice");
+            ScreenCapture.CaptureScreenshot("Logs/defense-cheat-checkpoint.png");yield return .3f;
+            Debug.Log("CHEAT_POSITION player="+siege.player.transform.position+" view="+siege.player.View.transform.position+" forward="+siege.player.View.transform.forward+" target="+siege.weaponPoint.position+" canAct="+siege.player.CanAct+" cameraLocal="+siege.player.View.transform.localEulerAngles);
+            var aim=siege.weaponPoint.position-siege.player.View.transform.position;
+            if(Physics.Raycast(siege.player.View.transform.position,aim.normalized,out var blocker,aim.magnitude,~0,QueryTriggerInteraction.Ignore))Debug.Log("CHEAT_BLOCKER "+blocker.collider.name+" at "+blocker.point);
+            siege.InteractCurrent();yield return 1f;
+            Require(siege.State==ChapterThreeSiege.Phase.Call,"Weapon interaction enters phone sequence");
+            ((StoryCutscene.LineSkip)typeof(ChapterThreeSiege).GetField("skip",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(siege)).Skipping=true;
+            for(int i=0;i<100 && siege.State!=ChapterThreeSiege.Phase.Defending;i++)yield return .2f;
+            Require(siege.State==ChapterThreeSiege.Phase.Defending && siege.ActiveAttackers==3,"Checkpoint reaches actual defense battle");
+            var source=UnityEngine.Object.FindObjectsByType<AudioSource>(FindObjectsSortMode.None).FirstOrDefault(s=>s.clip && s.clip.name=="ShopDefenseSuspense" && s.isPlaying);
+            Require(source && source.loop,"Uploaded music plays and loops in defense");
+            typeof(ChapterThreeArmsMission).GetField("purchasedWeapon",BindingFlags.Static|BindingFlags.NonPublic).SetValue(null,WeaponKind.Gatling);
+            cheat.Open(); Require(cheat.StartChapterThreeDefense(), "Checkpoint restart works during battle");
+            Require(!cheat.StartChapterThreeDefense(), "Double activation cannot load the scene twice");
             yield return 5f;
-            relay = UnityEngine.Object.FindFirstObjectByType<ChapterThreeArmsMission>();
-            intro = UnityEngine.Object.FindFirstObjectByType<MissionManager>();
-            Require(relay && !relay.Available && intro.State == MissionManager.MissionState.DeliverPizza, "Old handoff OnDisable cannot unlock a fresh chapter after restart");
+            for(int i=0;i<120 && (!UnityEngine.Object.FindFirstObjectByType<ChapterThreeSiege>() || UnityEngine.Object.FindFirstObjectByType<ChapterThreeSiege>().State!=ChapterThreeSiege.Phase.Weapon);i++)yield return .3f;
+            siege=UnityEngine.Object.FindFirstObjectByType<ChapterThreeSiege>();
+            Require(siege.State==ChapterThreeSiege.Phase.Weapon && siege.gatlingDisplay.activeSelf && !siege.pistolDisplay.activeSelf,"Restart preserves purchased gatling choice and resets fight");
             Debug.Log("YUN_CHAPTER3_CHEAT_PASS");
         }
         static void TickChecks()

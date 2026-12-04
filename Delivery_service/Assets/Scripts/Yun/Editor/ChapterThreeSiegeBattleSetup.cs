@@ -14,6 +14,19 @@ namespace DeliveryService.Yun.Editor
 {
     public static partial class ChapterThreeSiegeSetup
     {
+        public static void ReplaceDefenseMusicBatch()
+        {
+            try{
+                const string path="Assets/Scripts/Yun/Audio/Clips/ShopDefenseSuspense.mp3";
+                AssetDatabase.ImportAsset(path,ImportAssetOptions.ForceSynchronousImport);
+                var clip=AssetDatabase.LoadAssetAtPath<AudioClip>(path);Require(clip,"Uploaded suspense MP3 imported");
+                var library=AssetDatabase.LoadAssetAtPath<SoundLibrary>("Assets/Scripts/Yun/SoundLibrary.asset");
+                Require(library.TryGetEntry(SoundId.ShopDefenseMusic,out var music),"Existing defense music slot");
+                music.clips=new[]{clip};music.loop=true;music.category=SoundCategory.Bgm;music.spatialMode=SoundSpatialMode.TwoDimensional;music.startSeconds=0;music.durationSeconds=0;
+                EditorUtility.SetDirty(library);AssetDatabase.SaveAssets();
+                Debug.Log("YUN_DEFENSE_MUSIC_REPLACED");ChapterThreeArmsSetup.RunCheatBatch();
+            }catch(Exception ex){Debug.LogException(ex);EditorApplication.Exit(1);}
+        }
         public static void InstallModernBattleBatch()
         {
             try{
@@ -72,7 +85,7 @@ namespace DeliveryService.Yun.Editor
                 m.failurePanel.SetActive(false);m.battleHud.SetActive(false);
                 var library=AssetDatabase.LoadAssetAtPath<SoundLibrary>("Assets/Scripts/Yun/SoundLibrary.asset");library.FillMissingEntries();
                 Require(library.TryGetEntry(SoundId.ShopDefenseMusic,out var music),"Defense music slot");
-                music.clips=new[]{AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Scripts/Mok/Art/SuppliedAudio/missionMusic.wav")};music.category=SoundCategory.Bgm;music.spatialMode=SoundSpatialMode.TwoDimensional;music.loop=true;music.volume=.65f;
+                music.clips=new[]{AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Scripts/Yun/Audio/Clips/ShopDefenseSuspense.mp3")};music.category=SoundCategory.Bgm;music.spatialMode=SoundSpatialMode.TwoDimensional;music.loop=true;music.volume=.65f;
                 Require(music.clips[0],"Existing mission music assigned");
                 library.TryGetEntry(SoundId.ShopDefenseWarning,out var warning);warning.clips=new[]{AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Resources/PrisonDetailAudio/Message.wav")};warning.category=SoundCategory.Sfx;warning.spatialMode=SoundSpatialMode.TwoDimensional;warning.volume=.5f;
                 EditorUtility.SetDirty(library);EditorUtility.SetDirty(m);EditorSceneManager.MarkSceneDirty(scene);EditorSceneManager.SaveScene(scene);AssetDatabase.SaveAssets();

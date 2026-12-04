@@ -178,6 +178,10 @@ namespace DeliveryService.Yun.Audio
         [InspectorName("챕터 3/매장 방어 BGM")]
         ShopDefenseMusic = 930,
         [InspectorName("챕터 3/매장 방어 경고")]
-        ShopDefenseWarning = 931
+        ShopDefenseWarning = 931,
+        [InspectorName("챕터 3/탈출 뒷문 열기")]
+        RearEscapeDoor = 932,
+        [InspectorName("챕터 3/총격전 이후 컷신 BGM")]
+        ShopArrivalMusic = 933
     }
 }

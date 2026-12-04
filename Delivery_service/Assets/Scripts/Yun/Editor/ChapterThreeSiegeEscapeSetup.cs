@@ -1,0 +1,141 @@
+#if UNITY_EDITOR
+using System;
+using System.Collections;
+using System.Linq;
+using System.Reflection;
+using DeliveryService.Mok;
+using UnityEngine;
+using UnityEngine.UI;
+using UnityEngine.AI;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+
+namespace DeliveryService.Yun.Editor
+{
+    public static partial class ChapterThreeSiegeSetup
+    {
+        public static void PolishArrivalBatch()
+        {
+            try{
+                var scene=EditorSceneManager.OpenScene("Assets/Scenes/YamajakiChapter.unity");
+                EditorSceneManager.SaveScene(scene,"Logs/SiegeBackups/Yamajaki-arrival-polish-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".unity",true);
+                var m=UnityEngine.Object.FindFirstObjectByType<ChapterThreeSiege>();
+                var probe=new GameObject("Shot validation").AddComponent<Camera>();probe.enabled=false;probe.fieldOfView=75;probe.aspect=16f/9;
+                var targets=m.defenseCoverPoints.Take(3).Concat(m.parkCoverPoints).Select(p=>p.position+Vector3.up*1.4f).ToArray();
+                float best=-1;Vector3 chosen=Vector3.zero;Quaternion rotation=Quaternion.identity;
+                foreach(float x in new[]{-16f,-10f,-4f,2f,8f,14f,20f,26f})foreach(float z in new[]{-25f,-22f,-19f,-3f})foreach(float y in new[]{2.6f,3.5f}){
+                    var p=new Vector3(x,y,z);probe.transform.position=p;probe.transform.LookAt(new Vector3(8,1.1f,-10));
+                    bool Visible(Vector3 target){var v=probe.WorldToViewportPoint(target);if(v.z<=0||v.x<.08f||v.x>.92f||v.y<.16f||v.y>.84f)return false;
+                        return !Physics.RaycastAll(p,(target-p).normalized,Vector3.Distance(p,target)-.2f,~0,QueryTriggerInteraction.Ignore).Any(h=>!h.transform.GetComponentInParent<NPCControl>()&&!h.transform.GetComponentInParent<AftermathActor>()&&!h.transform.GetComponentInParent<PlayerCombat>());}
+                    int left=targets.Take(3).Count(Visible),right=targets.Skip(3).Count(Visible);
+                    if(left<2||right<2)continue;float score=left+right-Vector3.Distance(p,new Vector3(8,1,-10))*.015f;
+                    if(score>best){best=score;chosen=p;rotation=probe.transform.rotation;}
+                }
+                UnityEngine.Object.DestroyImmediate(probe.gameObject);Require(best>0,"Unobstructed street shot sees both factions");
+                m.factionShot.SetPositionAndRotation(chosen,rotation);m.factionShotSeconds=7;
+                const string audioPath="Assets/Scripts/Yun/Audio/Clips/ShopArrivalThriller.mp3";AssetDatabase.ImportAsset(audioPath,ImportAssetOptions.ForceSynchronousImport);
+                var library=AssetDatabase.LoadAssetAtPath<Audio.SoundLibrary>("Assets/Scripts/Yun/SoundLibrary.asset");library.FillMissingEntries();library.TryGetEntry(Audio.SoundId.ShopArrivalMusic,out var entry);
+                entry.clips=new[]{AssetDatabase.LoadAssetAtPath<AudioClip>(audioPath)};Require(entry.clips[0],"Arrival MP3 imported");entry.category=Audio.SoundCategory.Bgm;entry.loop=true;entry.volume=.65f;entry.spatialMode=Audio.SoundSpatialMode.TwoDimensional;
+                EditorUtility.SetDirty(library);EditorUtility.SetDirty(m);EditorSceneManager.MarkSceneDirty(scene);EditorSceneManager.SaveScene(scene);AssetDatabase.SaveAssets();
+                Debug.Log("ARRIVAL_SHOT "+chosen);SessionState.SetBool("Yun.Siege.ArrivalRecovery",true);EscapeOnlyTestBatch();
+            }catch(Exception ex){Debug.LogException(ex);EditorApplication.Exit(1);}
+        }
+        public static void InstallEscapeBatch()
+        {
+            try {
+                var scene=EditorSceneManager.OpenScene("Assets/Scenes/YamajakiChapter.unity");
+                System.IO.Directory.CreateDirectory("Logs/SiegeBackups");
+                EditorSceneManager.SaveScene(scene,"Logs/SiegeBackups/Yamajaki-escape-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".unity",true);
+                var m=UnityEngine.Object.FindFirstObjectByType<ChapterThreeSiege>();
+                foreach(var surface in UnityEngine.Object.FindObjectsByType<Unity.AI.Navigation.NavMeshSurface>(FindObjectsSortMode.None))surface.AddData();
+                if(m.arrivalCast)UnityEngine.Object.DestroyImmediate(m.arrivalCast);
+                Transform Point(string name,Transform parent,Vector3 p){var t=new GameObject(name).transform;t.SetParent(parent);t.position=p;return t;}
+                var root=Point("박진웅 도착과 두 조직 교전",m.transform,Vector3.zero);m.arrivalCast=root.gameObject;
+                m.factionShot=Point("두 조직 교전 전경",root,new Vector3(2,2.6f,-22));m.factionShot.LookAt(new Vector3(8,1.1f,-10));
+                AftermathActor Leader(string name,string asset,Vector3 p,Vector3 forward){
+                    var go=(GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(asset),scene);go.name=name;go.transform.SetParent(root);go.transform.position=p;go.transform.forward=forward;
+                    var a=go.AddComponent<AftermathActor>();a.animator=go.GetComponentInChildren<Animator>();a.animator.runtimeAnimatorController=m.previous.boss.animator.runtimeAnimatorController;return a;
+                }
+                m.arrivalPark=Leader("박진웅","Assets/Synty/PolygonCity/Prefabs/Characters/Character_BusinessMan_Suit.prefab",new Vector3(18,.08f,-5),Vector3.left);
+                // Preserve the established Cha character and rig from the kidnapping scene.
+                m.arrivalCha=UnityEngine.Object.Instantiate(m.previous.boss,root);m.arrivalCha.name="차문석 · 매장 앞";
+                m.arrivalCha.transform.SetPositionAndRotation(new Vector3(5,.08f,-10),Quaternion.LookRotation(Vector3.right));
+                m.arrivalCha.gameObject.SetActive(true);m.arrivalCha.reach=0;m.arrivalCha.seated=0;m.arrivalCha.walkSpeed=0;m.arrivalCha.leftContact=null;m.arrivalCha.rightContact=null;m.arrivalCha.lookTarget=null;
+                m.parkFighters=new CitizenCombat[3];m.parkCoverPoints=new Transform[3];
+                for(int i=0;i<3;i++){
+                    var p=new Vector3(14+i*2,0,-10-i*2);
+                    Require(NavMesh.SamplePosition(p,out var hit,4,NavMesh.AllAreas),"Park cover navigation "+i);
+                    m.parkCoverPoints[i]=Point("박진웅파 엄폐 위치 "+i,root,hit.position);
+                    var f=UnityEngine.Object.Instantiate(m.reinforcementPrefab,root);f.name="박진웅파 사수 "+(i+1);f.transform.position=hit.position+Vector3.right*3;f.missionEnemy=true;f.usesFirearm=true;
+                    var actor=f.GetComponent<SiegeCoverActor>();if(!actor)actor=f.gameObject.AddComponent<SiegeCoverActor>();actor.cover=m.parkCoverPoints[i];actor.phase=i*.7f;
+                    m.parkFighters[i]=f;f.gameObject.SetActive(true);
+                    // A saved burgundy shoulder sash distinguishes this faction without changing its rig.
+                    var sash=GameObject.CreatePrimitive(PrimitiveType.Cube);sash.name="박진웅파 자주색 식별띠";sash.transform.SetParent(f.transform);sash.transform.localPosition=new Vector3(0,1.25f,0);sash.transform.localScale=new Vector3(.53f,.14f,.3f);UnityEngine.Object.DestroyImmediate(sash.GetComponent<Collider>());
+                    const string matPath="Assets/Scripts/Yun/ChapterThreeArmsArt/ParkFaction.mat";
+                    var mat=AssetDatabase.LoadAssetAtPath<Material>(matPath);if(!mat){mat=new Material(Shader.Find("Universal Render Pipeline/Lit"));mat.color=new Color(.35f,.025f,.1f);AssetDatabase.CreateAsset(mat,matPath);}sash.GetComponent<Renderer>().sharedMaterial=mat;
+                    var crate=(GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Synty/PolygonGeneric/Prefabs/Props/SM_Gen_Prop_Crate_01.prefab"),scene);crate.name="박진웅파 엄폐 상자 "+i;crate.transform.SetParent(root);crate.transform.position=hit.position+Vector3.left*.9f;crate.transform.localScale=Vector3.one;
+                }
+                var old=m.transform.Find("민기 뒷문 탈출 경로");if(old)UnityEngine.Object.DestroyImmediate(old.gameObject);
+                var pathRoot=Point("민기 뒷문 탈출 경로",m.transform,Vector3.zero);
+                m.previous.backDoorLeaf.localRotation=Quaternion.Euler(0,m.previous.backDoorClosedYaw,0);
+                var goal=new Vector3(10.35f,.08f,17.35f);
+                var route=ShopWalkRoute(m.mingiBattleStand.position,goal);
+                m.mingiEscapePath=route.Select((p,i)=>Point("탈출 경로 "+i,pathRoot,p)).ToArray();
+                m.escapeExit=Point("골목 합류 · 이번 구현 종료",pathRoot,m.previous.backDoorKnock.position-m.previous.backDoorKnock.forward*3);
+                if(m.escapeDoorHandle)UnityEngine.Object.DestroyImmediate(m.escapeDoorHandle.gameObject);
+                m.escapeDoorHandle=Point("뒷문 손잡이 접촉",m.previous.backDoorLeaf,new Vector3(10.7f,1.1f,17.94f));
+                var grip=GameObject.CreatePrimitive(PrimitiveType.Cube);grip.name="탈출 뒷문 손잡이";grip.transform.SetParent(m.escapeDoorHandle,false);grip.transform.localScale=new Vector3(.18f,.045f,.055f);UnityEngine.Object.DestroyImmediate(grip.GetComponent<Collider>());
+                if(m.escapeMarker)UnityEngine.Object.DestroyImmediate(m.escapeMarker.gameObject);
+                m.escapeMarker=UnityEngine.Object.Instantiate(m.previous.backDoorMarker?m.previous.backDoorMarker:m.previous.chapter.marker,m.dialogueRoot.transform.parent);m.escapeMarker.name="뒷문 탈출 목표 마커";
+                var cue=m.escapeMarker.GetComponent<StoryInteractionCue>();if(cue)UnityEngine.Object.DestroyImmediate(cue);
+                m.escapeMarker.text="매장 뒷문";m.escapeMarker.gameObject.SetActive(false);
+                var library=AssetDatabase.LoadAssetAtPath<Audio.SoundLibrary>("Assets/Scripts/Yun/SoundLibrary.asset");library.FillMissingEntries();
+                library.TryGetEntry(Audio.SoundId.RearEscapeDoor,out var doorSound);doorSound.clips=new[]{AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Sounds/차문 열기.mp3")};doorSound.category=Audio.SoundCategory.Sfx;doorSound.spatialMode=Audio.SoundSpatialMode.ThreeDimensional;doorSound.volume=.45f;EditorUtility.SetDirty(library);
+                root.gameObject.SetActive(false);
+                Debug.Log("ESCAPE_POINTS inside="+goal+" knock="+m.previous.backDoorKnock.position+" exit="+m.escapeExit.position+" leaf="+m.previous.backDoorLeaf.position+" route="+route.Length);
+                EditorUtility.SetDirty(m);EditorSceneManager.MarkSceneDirty(scene);EditorSceneManager.SaveScene(scene);AssetDatabase.SaveAssets();
+                Debug.Log("YUN_ESCAPE_INSTALL_PASS");EditorApplication.Exit(0);
+            } catch(Exception ex){Debug.LogException(ex);EditorApplication.Exit(1);}
+        }
+        public static void EscapeTestBatch(){SessionState.SetBool("Yun.Siege.Escape",true);TestBatch();}
+        public static void EscapeOnlyTestBatch(){SessionState.SetBool("Yun.Siege.EscapeOnly",true);EscapeTestBatch();}
+        public static void ArrivalRecoveryTestBatch(){SessionState.SetBool("Yun.Siege.ArrivalRecovery",true);EscapeOnlyTestBatch();}
+        public static void EscapeSkipTestBatch(){SessionState.SetBool("Yun.Siege.EscapeSkip",true);ArrivalRecoveryTestBatch();}
+        static IEnumerator CheckRearEscape(ChapterThreeSiege m)
+        {
+            typeof(ChapterThreeSiege).GetField("<DefenseRemaining>k__BackingField",BindingFlags.NonPublic|BindingFlags.Instance).SetValue(m,1f);
+            bool captured=false,fightCaptured=false,musicChecked=false;int parkShots=0,otherShots=0;
+            for(int i=0;i<180 && m.State!=ChapterThreeSiege.Phase.RearEscape;i++){
+                if(m.State==ChapterThreeSiege.Phase.Arrival && SessionState.GetBool("Yun.Siege.EscapeSkip",false))
+                    ((StoryCutscene.LineSkip)typeof(ChapterThreeSiege).GetField("skip",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(m)).Skipping=true;
+                if(m.subtitle.text.Contains("박진웅:") && !captured){Require(m.DialogueCameraClear && m.dialogueHint.enabled,"Arrival speaker camera clear with subtitle hint");ScreenCapture.CaptureScreenshot("Logs/siege-arrival-park.png");captured=true;}
+                if(m.ShowingFactionFight && !fightCaptured){ScreenCapture.CaptureScreenshot("Logs/siege-faction-street.png");fightCaptured=true;}
+                if(m.ShowingFactionFight){parkShots=m.parkFighters.Where(f=>f).Sum(f=>f.GetComponent<SiegeCoverActor>().Shots);otherShots=m.FactionShots-parkShots;}
+                if(m.subtitle.text.Contains("박진웅:")&&!musicChecked){Require(UnityEngine.Object.FindObjectsByType<AudioSource>(FindObjectsSortMode.None).Any(s=>s.isPlaying&&s.clip&&s.clip.name=="ShopArrivalThriller"),"New arrival BGM plays during dialogue");musicChecked=true;}
+                yield return .2f;
+            }
+            Require(m.State==ChapterThreeSiege.Phase.RearEscape,"Arrival hands control to rear escape");
+            Require(captured || SessionState.GetBool("Yun.Siege.EscapeSkip",false),"Normal arrival displays Park dialogue");
+            Require(SessionState.GetBool("Yun.Siege.EscapeSkip",false) || parkShots>0&&otherShots>0,"Both factions visibly fire during the establishing shot: "+parkShots+"/"+otherShots);
+            Require(m.FactionFightActive && m.arrivalCast.activeSelf && m.HiddenCivilianCount>0,"Faction fight active and civilians remain hidden");
+            Require(m.player.View.enabled && !m.dialogueRoot.activeSelf && m.player.GetComponent<PlayerMove>().isControllable,"Dialogue camera and controls released");
+            yield return .3f;
+            var look=m.player.GetComponentInChildren<CameraMove>(true);Require(look.enabled && look.isControllable && Cursor.lockState==CursorLockMode.Locked && !m.player.IsDown,"Mouse look restored after last-second knockdown and cinematic");
+            Require(!UnityEngine.Object.FindObjectsByType<AudioSource>(FindObjectsSortMode.None).Any(s=>s.isPlaying&&s.clip&&s.clip.name=="ShopArrivalThriller"),"Cutscene BGM stops on gameplay handoff");
+            var mingi=m.previous.chapter.mingiActor;
+            var pausedPosition=mingi.transform.position;Time.timeScale=0;yield return .5f;Require(Vector3.Distance(pausedPosition,mingi.transform.position)<.01f,"Pause freezes escape movement");Time.timeScale=1;
+            var cc=m.player.GetComponent<CharacterController>();
+            for(int i=0;i<240 && m.State==ChapterThreeSiege.Phase.RearEscape;i++){
+                cc.enabled=false;m.player.transform.position=mingi.transform.position-mingi.transform.forward*1.4f+Vector3.up*.1f;cc.enabled=true;
+                yield return .2f;
+            }
+            Require(m.EscapeDoorOpen,"Companion opens saved rear door");
+            Require(m.State==ChapterThreeSiege.Phase.RearEscapeComplete,"Both characters reach alley");
+            Require(!m.escapeMarker.gameObject.activeSelf,"Escape objective marker cleared");
+            Require(m.FactionShots>0,"Both faction firing controllers run during escape");
+            ScreenCapture.CaptureScreenshot("Logs/siege-rear-escape.png");yield return .3f;
+            Debug.Log("YUN_REAR_ESCAPE_PASS shots="+m.FactionShots);
+        }
+    }
+}
+#endif

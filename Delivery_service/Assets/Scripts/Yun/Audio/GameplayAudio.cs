@@ -11,7 +11,9 @@ namespace DeliveryService.Yun.Audio
     public sealed class GameplayAudio : MonoBehaviour
     {
         public static SoundHandle StartShopDefenseMusic() => AudioManager.Instance ? AudioManager.Instance.Play(SoundId.ShopDefenseMusic) : SoundHandle.Invalid;
+        public static SoundHandle StartShopArrivalMusic() => AudioManager.Instance ? AudioManager.Instance.Play(SoundId.ShopArrivalMusic) : SoundHandle.Invalid;
         public static void ShopDefenseWarning(){if(AudioManager.Instance)AudioManager.Instance.Play(SoundId.ShopDefenseWarning);}
+        public static void RearEscapeDoor(Vector3 position){if(AudioManager.Instance)AudioManager.Instance.PlayAt(SoundId.RearEscapeDoor,position);}
         private static readonly FieldInfo BakingField = typeof(Oven).GetField("isBaking", BindingFlags.Instance | BindingFlags.NonPublic);
         private static readonly FieldInfo PizzaField = typeof(Oven).GetField("currentPizza", BindingFlags.Instance | BindingFlags.NonPublic);
         private Oven oven;

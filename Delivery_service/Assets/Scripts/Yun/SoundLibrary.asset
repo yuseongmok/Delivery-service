@@ -892,7 +892,7 @@ MonoBehaviour:
   - id: 930
     category: 0
     clips:
-    - {fileID: 8300000, guid: d673cbd4787ccef408bf436f39dd2560, type: 3}
+    - {fileID: 8300000, guid: e5082cad1899f9e4bb89fe8feeb3eed8, type: 3}
     volume: 0.65
     pitchRange: {x: 1, y: 1}
     loop: 1
@@ -908,6 +908,30 @@ MonoBehaviour:
     volume: 0.5
     pitchRange: {x: 1, y: 1}
     loop: 0
+    startSeconds: 0
+    durationSeconds: 0
+    spatialMode: 0
+    minDistance: 1
+    maxDistance: 25
+  - id: 932
+    category: 1
+    clips:
+    - {fileID: 8300000, guid: e33e31d106f4cc841818462524b32ad5, type: 3}
+    volume: 0.45
+    pitchRange: {x: 1, y: 1}
+    loop: 0
+    startSeconds: 0
+    durationSeconds: 0
+    spatialMode: 1
+    minDistance: 1
+    maxDistance: 25
+  - id: 933
+    category: 0
+    clips:
+    - {fileID: 8300000, guid: 5422ada0bfcfaa245b270bc283cccc15, type: 3}
+    volume: 0.65
+    pitchRange: {x: 1, y: 1}
+    loop: 1
     startSeconds: 0
     durationSeconds: 0
     spatialMode: 0

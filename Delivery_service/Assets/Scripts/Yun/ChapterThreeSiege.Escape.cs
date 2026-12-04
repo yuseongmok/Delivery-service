@@ -14,8 +14,17 @@ namespace DeliveryService.Yun
         public GameObject arrivalCast;
         public AftermathActor arrivalPark, arrivalCha;
         public CitizenCombat[] parkFighters;
+        public CitizenCombat[] yamajakiCrowd;
+        public GameObject factionCrowdRoot;
+        public Transform parkRetreat, chaRetreat;
+        readonly System.Collections.Generic.HashSet<EnemyLocationMarker> hiddenFightMarkers=new System.Collections.Generic.HashSet<EnemyLocationMarker>();
+        void RefreshFightMarkers(){
+            if(dialogueRoot.activeSelf && State==Phase.Arrival){foreach(var marker in FindObjectsByType<EnemyLocationMarker>(FindObjectsSortMode.None))if(marker.enabled){hiddenFightMarkers.Add(marker);marker.enabled=false;}}
+            else RestoreFightMarkers();
+        }
+        void RestoreFightMarkers(){foreach(var marker in hiddenFightMarkers)if(marker)marker.enabled=true;hiddenFightMarkers.Clear();}
         public Transform[] parkCoverPoints, mingiEscapePath;
-        public Transform escapeDoorHandle, escapeExit;
+        public Transform escapeDoorHandle, escapeExit, factionShot;
         public Text escapeMarker;
         public UnityEvent onRearEscapeComplete;
         [TextArea] public string[] arrivalConfrontation={
@@ -27,6 +36,10 @@ namespace DeliveryService.Yun
         public bool EscapeDoorOpen {get;private set;}
         public int FactionShots=>GetComponentsInChildren<SiegeCoverActor>().Where(a=>a.opposingActor).Sum(a=>a.Shots);
         int escapeWaypoint; bool escapeDoorBusy;
+        Audio.SoundHandle arrivalMusic=Audio.SoundHandle.Invalid;
+        [Min(1)] public float factionShotSeconds=7;
+        public bool ShowingFactionFight {get;private set;}
+        void StartArrivalMusic(){arrivalMusic.Stop();arrivalMusic=Audio.GameplayAudio.StartShopArrivalMusic();}
 
         IEnumerator BeginRearEscape()
         {
@@ -35,22 +48,37 @@ namespace DeliveryService.Yun
             foreach(var fighter in parkFighters)if(fighter){fighter.gameObject.SetActive(true);fighter.ExternalAttackControl=true;fighter.Npc.ExternalControl=true;}
             // A skipped car approach must still initialize the next required story state.
             yield return Dialogue(arrivalConfrontation,false,false);
+            if(parkRetreat)arrivalPark.transform.SetPositionAndRotation(parkRetreat.position,parkRetreat.rotation);
+            if(chaRetreat)arrivalCha.transform.SetPositionAndRotation(chaRetreat.position,chaRetreat.rotation);
+            arrivalPark.gameObject.SetActive(false);arrivalCha.gameObject.SetActive(false);
             StartFactionFight();onParkArrived?.Invoke();onOpeningSecured?.Invoke();
+            subtitle.text="";Shot(factionShot);conversationCamera.fieldOfView=75;ShowingFactionFight=true;
+            for(float t=0;t<factionShotSeconds&&!SkipAction();t+=Time.deltaTime)yield return null;
+            ShowingFactionFight=false;conversationCamera.fieldOfView=originalCameraFov;
+            arrivalPark.gameObject.SetActive(true);
             yield return Dialogue(escapeSignal,false,false);
+            arrivalPark.gameObject.SetActive(false);
             EndDialogueCamera();subtitle.text="";dialogueRoot.SetActive(false);
             EscapeDoorOpen=false;escapeDoorBusy=false;
             previous.backDoorLeaf.localRotation=Quaternion.Euler(0,previous.backDoorClosedYaw,0);
             escapeWaypoint=Enumerable.Range(0,mingiEscapePath.Length).OrderBy(i=>Vector3.Distance(previous.chapter.mingiActor.transform.position,mingiEscapePath[i].position)).First();
             State=Phase.RearEscape;
             SetObjective("뒷문 탈출 · 민기와 함께 뒷문으로 이동하세요.");
-            yield return Release();busy=false;
+            yield return Release();
+            var look=player.GetComponentInChildren<CameraMove>(true);
+            if(look){look.SyncViewFromTransform();look.enabled=true;look.SetControl(true);}
+            var movement=player.GetComponent<PlayerMove>();movement.enabled=true;movement.isControllable=true;
+            player.View.enabled=true;arrivalMusic.Stop();arrivalMusic=Audio.SoundHandle.Invalid;busy=false;
         }
         void StartFactionFight()
         {
+            if(factionCrowdRoot)factionCrowdRoot.SetActive(true);
+            foreach(var enemy in yamajakiCrowd??new CitizenCombat[0])if(enemy){enemy.gameObject.SetActive(true);enemy.missionEnemy=true;enemy.usesFirearm=true;enemy.Provoke(player);enemy.ExternalAttackControl=true;coverActors[enemy]=enemy.GetComponent<SiegeCoverActor>();}
             // If the final defender was killed just as the timer ended, seed opponents
             // outside the shop so the story never depends on leaving one enemy alive.
-            if(!coverActors.Any(p=>p.Key && p.Key.Health>0)){
+            {
                 for(int i=0;i<3;i++){
+                    if(coverActors.Any(p=>p.Key && p.Key.Health>0 && p.Value.cover==defenseCoverPoints[i]))continue;
                     var enemy=Instantiate(reinforcementPrefab,defenseCoverPoints[i].position,defenseCoverPoints[i].rotation,transform);enemy.gameObject.SetActive(true);
                     enemy.missionEnemy=true;enemy.usesFirearm=true;enemy.ExternalAttackControl=true;enemy.Provoke(player);
                     var actor=enemy.GetComponent<SiegeCoverActor>();if(!actor)actor=enemy.gameObject.AddComponent<SiegeCoverActor>();actor.cover=defenseCoverPoints[i];
@@ -74,9 +102,9 @@ namespace DeliveryService.Yun
                 for(int i=0;i<group.Length;i++){
                     var actor=group[i].GetComponent<SiegeCoverActor>();
                     if(enemies.Length==0){actor.Stop();continue;}
-                    var enemy=enemies.OrderBy(e=>Vector3.Distance(e.transform.position,actor.transform.position)).First();
+                    var enemy=enemies[i%enemies.Length];
                     actor.opposingActor=enemy;actor.combatTarget=enemy.GetComponentInChildren<Animator>().GetBoneTransform(HumanBodyBones.Head);actor.SideGuard=false;
-                    actor.Tick(i==Mathf.FloorToInt(Time.time/3)%group.Length,player);
+                    actor.Tick(ShowingFactionFight ? (i+Mathf.FloorToInt(Time.time))%group.Length<6 : i==Mathf.FloorToInt(Time.time/3)%group.Length,player);
                 }
             }
             Group(yamajaki,park);Group(park,yamajaki);
@@ -108,8 +136,11 @@ namespace DeliveryService.Yun
         IEnumerator OpenEscapeDoor()
         {
             escapeDoorBusy=true;var actor=previous.chapter.mingiActor;actor.walkSpeed=0;
+            var facing=Vector3.ProjectOnPlane(escapeDoorHandle.position-actor.transform.position,Vector3.up);
+            if(facing.sqrMagnitude>.01f)actor.transform.rotation=Quaternion.LookRotation(facing);
             actor.rightContact=escapeDoorHandle;actor.leftContact=null;
             for(float t=0;t<.35f;t+=Time.deltaTime){actor.reach=t/.35f;yield return null;}
+            Audio.GameplayAudio.RearEscapeDoor(escapeDoorHandle.position);
             for(float t=0;t<.8f;t+=Time.deltaTime){previous.backDoorLeaf.localRotation=Quaternion.Euler(0,Mathf.Lerp(previous.backDoorClosedYaw,previous.backDoorOpenYaw,Mathf.SmoothStep(0,1,t/.8f)),0);yield return null;}
             previous.backDoorLeaf.localRotation=Quaternion.Euler(0,previous.backDoorOpenYaw,0);
             actor.reach=0;actor.rightContact=null;EscapeDoorOpen=true;escapeDoorBusy=false;
@@ -124,6 +155,8 @@ namespace DeliveryService.Yun
         }
         void StopRearEscape()
         {
+            arrivalMusic.Stop();arrivalMusic=Audio.SoundHandle.Invalid;ShowingFactionFight=false;
+            RestoreFightMarkers();if(factionCrowdRoot)factionCrowdRoot.SetActive(false);
             FactionFightActive=false;
             if(escapeMarker)escapeMarker.gameObject.SetActive(false);
             if(arrivalCast)arrivalCast.SetActive(false);
