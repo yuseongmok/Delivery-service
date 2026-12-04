@@ -13,7 +13,7 @@ namespace DeliveryService.Yun
     [DefaultExecutionOrder(20000)]
     public sealed partial class ChapterThreeSiege : MonoBehaviour
     {
-        public enum Phase { Idle, Intro, Shutter, Weapon, Call, Defending, OpeningSecured, Reopening, Arrival, Failed }
+        public enum Phase { Idle, Intro, Shutter, Weapon, Call, Defending, OpeningSecured, Reopening, Arrival, Failed, RearEscape, RearEscapeComplete }
         public Phase State { get; private set; }
         public YamajakiCaptivityMission previous;
         public PlayerCombat player;
@@ -113,6 +113,7 @@ namespace DeliveryService.Yun
         readonly Dictionary<Camera, bool> dialogueCameras = new Dictionary<Camera, bool>();
         Transform dialogueSpeaker;
         Vector3 dialogueAim;
+        string framedDialogue="민기:";
         StoryCutsceneOverlay sharedDialogueOverlay;
         bool sharedOverlayWasEnabled;
         float originalCameraFov;
@@ -122,8 +123,9 @@ namespace DeliveryService.Yun
         void FrameSpeaker(string line)
         {
             if (!conversationCamera) return;
+            framedDialogue=line;
             bool isPlayer = line.TrimStart().StartsWith("플레이어:");
-            var mingi = previous.chapter.mingiActor;
+            var mingi = line.Contains("차문석:") && arrivalCha ? arrivalCha : line.StartsWith("박진웅:") && arrivalPark ? arrivalPark : previous.chapter.mingiActor;
             var avatar = player.GetComponentInChildren<PlayerAvatar>(true);
             Animator animator = isPlayer ? (avatar ? avatar.animator : null) : (mingi ? mingi.animator : null);
             dialogueSpeaker = isPlayer ? player.transform : mingi.transform;
@@ -266,6 +268,7 @@ namespace DeliveryService.Yun
             if (State == Phase.Idle || Time.timeScale <= 0) return;
             prompt.text = "";
             if (busy) return;
+            if(State==Phase.RearEscape){TickRearEscape();return;}
             var target = State == Phase.Shutter ? shutterSwitch : State == Phase.Weapon ? weaponPoint : null;
             if (target && Near(target))
             {
@@ -471,7 +474,7 @@ namespace DeliveryService.Yun
             StopBattlePresentation();
             busy=true; Lock(); skip.Skipping=false;
             foreach(var cover in coverActors.Values)if(cover)cover.Stop();
-            SetBattleCoverVisible(false);
+            // Keep cover and civilian suppression during the ensuing faction fight.
             foreach(var enemy in attackers) if(enemy && enemy.isActiveAndEnabled)
             { enemy.EndFight(); enemy.Npc.ExternalControl=true; var a=enemy.GetComponent<UnityEngine.AI.NavMeshAgent>(); if(a && a.enabled && a.isOnNavMesh) a.isStopped=true; }
             BeginDialogueCamera(); dialogueRoot.SetActive(true); Shot(arrivalShot);
@@ -491,10 +494,7 @@ namespace DeliveryService.Yun
             { for(int i=0;i<arrivalVehicles.Length;i++) arrivalVehicles[i].position=Vector3.Lerp(arrivalStarts[i].position,ends[i],Mathf.SmoothStep(0,1,t/3)); yield return null; }
             for(int i=0;i<arrivalVehicles.Length;i++)arrivalVehicles[i].position=ends[i];
             for(float t=0;t<1.2f&&!SkipAction();t+=Time.deltaTime) yield return null;
-            EndDialogueCamera(); dialogueRoot.SetActive(false); subtitle.text="";
-            State=Phase.OpeningSecured; SetObjective("매장 방어 · 박진웅 일행 도착");
-            yield return Release(); busy=false; onOpeningSecured?.Invoke(); onParkArrived?.Invoke();
-            RestoreCivilians();
+            yield return BeginRearEscape();
         }
         IEnumerator Dialogue(string[] lines, bool release = true, bool resetSkip = true)
         {
@@ -523,6 +523,8 @@ namespace DeliveryService.Yun
         void SetObjective(string text) { objective.gameObject.SetActive(true); objective.text = text; }
         void LateUpdate()
         {
+            TickFactionFight();
+            UpdateEscapeMarker();
             RefreshBattlePresentation();
             if(State==Phase.Defending && Time.timeScale>0)
             {
@@ -530,7 +532,7 @@ namespace DeliveryService.Yun
                 weapon.GrantMissionAmmo(Mathf.Max(0,90-weapon.Ammo));
             }
             if (dialogueSpeaker && conversationCamera && conversationCamera.enabled)
-                FrameSpeaker(dialogueSpeaker==player.transform ? "플레이어:" : "민기:");
+                FrameSpeaker(framedDialogue);
             // The shared white overlay already owns the hint during captivity.
             // Chapter-local hints must not be drawn over it.
             var legacyHint = previous ? previous.chapter.skipHint : null;
@@ -601,6 +603,7 @@ namespace DeliveryService.Yun
         }
         void OnDisable()
         {
+            StopRearEscape();
             StopBattlePresentation();
             SetBattleCoverVisible(false);
             StopAllCoroutines(); StoryCutscene.Exit(this); Unlock();

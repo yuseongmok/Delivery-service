@@ -1,0 +1,133 @@
+using System.Collections;
+using System.Linq;
+using DeliveryService.Mok;
+using UnityEngine;
+using UnityEngine.AI;
+using UnityEngine.Events;
+using UnityEngine.UI;
+
+namespace DeliveryService.Yun
+{
+    public sealed partial class ChapterThreeSiege
+    {
+        [Header("Arrival and rear-door escape")]
+        public GameObject arrivalCast;
+        public AftermathActor arrivalPark, arrivalCha;
+        public CitizenCombat[] parkFighters;
+        public Transform[] parkCoverPoints, mingiEscapePath;
+        public Transform escapeDoorHandle, escapeExit;
+        public Text escapeMarker;
+        public UnityEvent onRearEscapeComplete;
+        [TextArea] public string[] arrivalConfrontation={
+            "야마자키파 간부 차문석: 뭐야.. 지원을 불렀어? 야 쟤들도 쏴버려!",
+            "박진웅: 야마자키파 놈들이다! 결국 저쪽에 붙었나.",
+            "박진웅: 길부터 열어. 안에 있는 두 놈 놓치지 마!"};
+        [TextArea] public string[] escapeSignal={"박진웅: 야 너네는 두 놈 도망가는거 추격해","민기: 지금이야 뒷문으로!"};
+        public bool FactionFightActive {get;private set;}
+        public bool EscapeDoorOpen {get;private set;}
+        public int FactionShots=>GetComponentsInChildren<SiegeCoverActor>().Where(a=>a.opposingActor).Sum(a=>a.Shots);
+        int escapeWaypoint; bool escapeDoorBusy;
+
+        IEnumerator BeginRearEscape()
+        {
+            if(!arrivalCast || !arrivalPark || !arrivalCha || !escapeExit){Debug.LogError("Saved rear escape references missing",this);yield break;}
+            arrivalCast.SetActive(true);
+            foreach(var fighter in parkFighters)if(fighter){fighter.gameObject.SetActive(true);fighter.ExternalAttackControl=true;fighter.Npc.ExternalControl=true;}
+            // A skipped car approach must still initialize the next required story state.
+            yield return Dialogue(arrivalConfrontation,false,false);
+            StartFactionFight();onParkArrived?.Invoke();onOpeningSecured?.Invoke();
+            yield return Dialogue(escapeSignal,false,false);
+            EndDialogueCamera();subtitle.text="";dialogueRoot.SetActive(false);
+            EscapeDoorOpen=false;escapeDoorBusy=false;
+            previous.backDoorLeaf.localRotation=Quaternion.Euler(0,previous.backDoorClosedYaw,0);
+            escapeWaypoint=Enumerable.Range(0,mingiEscapePath.Length).OrderBy(i=>Vector3.Distance(previous.chapter.mingiActor.transform.position,mingiEscapePath[i].position)).First();
+            State=Phase.RearEscape;
+            SetObjective("뒷문 탈출 · 민기와 함께 뒷문으로 이동하세요.");
+            yield return Release();busy=false;
+        }
+        void StartFactionFight()
+        {
+            // If the final defender was killed just as the timer ended, seed opponents
+            // outside the shop so the story never depends on leaving one enemy alive.
+            if(!coverActors.Any(p=>p.Key && p.Key.Health>0)){
+                for(int i=0;i<3;i++){
+                    var enemy=Instantiate(reinforcementPrefab,defenseCoverPoints[i].position,defenseCoverPoints[i].rotation,transform);enemy.gameObject.SetActive(true);
+                    enemy.missionEnemy=true;enemy.usesFirearm=true;enemy.ExternalAttackControl=true;enemy.Provoke(player);
+                    var actor=enemy.GetComponent<SiegeCoverActor>();if(!actor)actor=enemy.gameObject.AddComponent<SiegeCoverActor>();actor.cover=defenseCoverPoints[i];
+                    coverActors[enemy]=actor;attackers.Add(enemy);replacements.Add(enemy);
+                }
+            }
+            foreach(var pair in coverActors){if(!pair.Key || pair.Key.Health<=0)continue;pair.Key.Provoke(player);pair.Key.ExternalAttackControl=true;pair.Value.enabled=true;pair.Value.SideGuard=false;pair.Value.combatTarget=null;}
+            for(int i=0;i<parkFighters.Length;i++){
+                var fighter=parkFighters[i];fighter.missionEnemy=true;fighter.usesFirearm=true;fighter.ExternalAttackControl=true;fighter.Provoke(player);
+                var actor=fighter.GetComponent<SiegeCoverActor>();actor.enabled=true;actor.cover=parkCoverPoints[i];actor.phase=i*.7f;
+            }
+            FactionFightActive=true;
+        }
+        void TickFactionFight()
+        {
+            if(!FactionFightActive || Time.timeScale<=0)return;
+            if(Time.time>=nextPopulationCheck){HideCivilians();nextPopulationCheck=Time.time+.5f;}
+            var yamajaki=coverActors.Keys.Where(e=>e && e.Health>0 && !e.Npc.IsDead).ToArray();
+            var park=parkFighters.Where(e=>e && e.Health>0 && !e.Npc.IsDead).ToArray();
+            void Group(CitizenCombat[] group,CitizenCombat[] enemies){
+                for(int i=0;i<group.Length;i++){
+                    var actor=group[i].GetComponent<SiegeCoverActor>();
+                    if(enemies.Length==0){actor.Stop();continue;}
+                    var enemy=enemies.OrderBy(e=>Vector3.Distance(e.transform.position,actor.transform.position)).First();
+                    actor.opposingActor=enemy;actor.combatTarget=enemy.GetComponentInChildren<Animator>().GetBoneTransform(HumanBodyBones.Head);actor.SideGuard=false;
+                    actor.Tick(i==Mathf.FloorToInt(Time.time/3)%group.Length,player);
+                }
+            }
+            Group(yamajaki,park);Group(park,yamajaki);
+        }
+        void TickRearEscape()
+        {
+            var actor=previous.chapter.mingiActor;
+            if(escapeDoorBusy)return;
+            bool inside=escapeWaypoint<mingiEscapePath.Length;
+            Vector3 goal=inside?mingiEscapePath[escapeWaypoint].position:escapeExit.position;
+            if(Vector3.Distance(actor.transform.position,player.transform.position)>8){actor.walkSpeed=0;actor.lookTarget=player.transform;actor.lookWeight=.65f;return;}
+            actor.lookTarget=null;actor.lookWeight=0;
+            if(!inside && !EscapeDoorOpen){StartCoroutine(OpenEscapeDoor());return;}
+            var heading=Vector3.ProjectOnPlane(goal-actor.transform.position,Vector3.up);
+            if(heading.magnitude<.2f){
+                actor.walkSpeed=0;
+                if(inside){escapeWaypoint++;return;}
+                if(Vector3.ProjectOnPlane(player.transform.position-escapeExit.position,Vector3.up).magnitude<2){
+                    State=Phase.RearEscapeComplete;SetObjective("뒷문 탈출 · 민기와 함께 매장을 빠져나왔습니다.");
+                    if(escapeMarker)escapeMarker.gameObject.SetActive(false);onRearEscapeComplete?.Invoke();
+                }
+                return;
+            }
+            // Do not walk through the player when they stop in the companion's path.
+            if(Vector3.ProjectOnPlane(player.transform.position-actor.transform.position,Vector3.up).magnitude<.8f && Vector3.Dot(heading.normalized,(player.transform.position-actor.transform.position).normalized)>.2f){actor.walkSpeed=0;return;}
+            actor.transform.rotation=Quaternion.RotateTowards(actor.transform.rotation,Quaternion.LookRotation(heading),Time.deltaTime*220);
+            actor.transform.position=Vector3.MoveTowards(actor.transform.position,goal,Time.deltaTime*2.4f);actor.walkSpeed=2.4f;
+        }
+        IEnumerator OpenEscapeDoor()
+        {
+            escapeDoorBusy=true;var actor=previous.chapter.mingiActor;actor.walkSpeed=0;
+            actor.rightContact=escapeDoorHandle;actor.leftContact=null;
+            for(float t=0;t<.35f;t+=Time.deltaTime){actor.reach=t/.35f;yield return null;}
+            for(float t=0;t<.8f;t+=Time.deltaTime){previous.backDoorLeaf.localRotation=Quaternion.Euler(0,Mathf.Lerp(previous.backDoorClosedYaw,previous.backDoorOpenYaw,Mathf.SmoothStep(0,1,t/.8f)),0);yield return null;}
+            previous.backDoorLeaf.localRotation=Quaternion.Euler(0,previous.backDoorOpenYaw,0);
+            actor.reach=0;actor.rightContact=null;EscapeDoorOpen=true;escapeDoorBusy=false;
+            SetObjective("뒷문 탈출 · 민기를 따라 골목으로 빠져나가세요.");
+        }
+        void UpdateEscapeMarker()
+        {
+            if(!escapeMarker)return;bool show=State==Phase.RearEscape && !dialogueRoot.activeSelf;
+            escapeMarker.gameObject.SetActive(show);if(!show)return;
+            var target=EscapeDoorOpen?escapeExit.position:previous.mingiInside.position;
+            StoryTargetDiamond.Place(escapeMarker,player.View,target+Vector3.up*1.4f,player.transform.position,EscapeDoorOpen?"탈출 골목":"매장 뒷문");
+        }
+        void StopRearEscape()
+        {
+            FactionFightActive=false;
+            if(escapeMarker)escapeMarker.gameObject.SetActive(false);
+            if(arrivalCast)arrivalCast.SetActive(false);
+            foreach(var fighter in parkFighters??new CitizenCombat[0])if(fighter){var actor=fighter.GetComponent<SiegeCoverActor>();if(actor)actor.Stop();}
+        }
+    }
+}

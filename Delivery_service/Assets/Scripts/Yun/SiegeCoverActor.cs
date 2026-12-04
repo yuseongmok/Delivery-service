@@ -23,6 +23,7 @@ public sealed class SiegeCoverActor : MonoBehaviour {
  }
  public Transform cover;public float phase;
  public bool SideGuard; public Transform combatTarget;
+ public CitizenCombat opposingActor;
  [Min(1)] public float firingRange=40;
  public int Shots {get;private set;}
  public int BulletHits {get;private set;}
@@ -47,9 +48,10 @@ public sealed class SiegeCoverActor : MonoBehaviour {
    BulletImpactFeedback.Play(wall);if(!IsPlayer(wall.transform)){end=wall.point;hit=false;}
   }
   PrologueTracer.Spawn(start,end,new Color(1,.65f,.2f));
-  if(hit && !SideGuard)playerTarget.ReceiveBullet(delta.normalized);
+  if(hit && opposingActor)opposingActor.ReceiveEscapeImpact(50,delta.normalized);
+  else if(hit && !SideGuard)playerTarget.ReceiveBullet(delta.normalized);
  }
- bool IsPlayer(Transform hit)=>combatTarget ? hit.IsChildOf(combatTarget.GetComponentInParent<AftermathActor>().transform) : hit.IsChildOf(playerTarget.transform)||(playerTarget.RiddenBike&&hit.IsChildOf(playerTarget.RiddenBike.transform));
+ bool IsPlayer(Transform hit)=>opposingActor ? hit.IsChildOf(opposingActor.transform) : combatTarget ? hit.IsChildOf(combatTarget.GetComponentInParent<AftermathActor>().transform) : hit.IsChildOf(playerTarget.transform)||(playerTarget.RiddenBike&&hit.IsChildOf(playerTarget.RiddenBike.transform));
  public bool AtCover=>cover&&Vector3.ProjectOnPlane(transform.position-cover.position,Vector3.up).magnitude<.65f;
  public bool CanFire{get;private set;}
  CitizenCombat combat;NavMeshAgent agent;Animator animator;GangFirearm gun;
