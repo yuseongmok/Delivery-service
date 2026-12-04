@@ -893,7 +893,7 @@ MonoBehaviour:
     category: 0
     clips:
     - {fileID: 8300000, guid: e5082cad1899f9e4bb89fe8feeb3eed8, type: 3}
-    volume: 0.65
+    volume: 0.26
     pitchRange: {x: 1, y: 1}
     loop: 1
     startSeconds: 0
@@ -929,7 +929,7 @@ MonoBehaviour:
     category: 0
     clips:
     - {fileID: 8300000, guid: 5422ada0bfcfaa245b270bc283cccc15, type: 3}
-    volume: 0.65
+    volume: 0.26
     pitchRange: {x: 1, y: 1}
     loop: 1
     startSeconds: 0

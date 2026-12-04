@@ -70,6 +70,7 @@ public sealed class DeveloperCheats : MonoBehaviour {
    var siege=FindFirstObjectByType<DeliveryService.Yun.ChapterThreeSiege>();
    if(!siege){message="매장 방어 미션을 찾을 수 없습니다.";yield break;}
    yield return siege.DeveloperPrepareDefense();
+   if(siege.State!=DeliveryService.Yun.ChapterThreeSiege.Phase.Weapon){message="총격전 준비에 실패했습니다. Console의 [Shop Siege] 오류를 확인하세요.";yield break;}
    Time.timeScale=1;Cursor.lockState=CursorLockMode.Locked;Cursor.visible=false;message="챕터 3 · 총격전 준비 (보관함에서 무기 꺼내기)";
   }finally{startingChapterThree=false;}
  }

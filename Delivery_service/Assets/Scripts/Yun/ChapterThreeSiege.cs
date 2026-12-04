@@ -214,6 +214,25 @@ namespace DeliveryService.Yun
             if (State != Phase.Idle || busy) return;
             StartCoroutine(Begin());
         }
+        bool BindGameplayPlayer()
+        {
+            // A scene may still reference the wrapper of the newer nested Player prefab.
+            // Only select the rig that actually owns movement, weapons and a gameplay camera.
+            bool Ready(PlayerCombat p)=>p && p.GetComponent<PlayerMove>() && p.GetComponent<PlayerWeapon>() && p.GetComponentInChildren<Camera>(true);
+            if(Ready(player))return true;
+            var root=previous && previous.chapter ? previous.chapter.player : player ? player.gameObject : null;
+            var candidate=root ? root.GetComponentsInChildren<PlayerCombat>(true).FirstOrDefault(Ready) : null;
+            if(!candidate && player)candidate=player.GetComponentsInChildren<PlayerCombat>(true).FirstOrDefault(Ready);
+            if(!candidate){
+                // Replaced prefab root IDs can leave the old scene override detached.
+                // Fall back only when this scene has exactly one fully usable player rig.
+                var rigs=FindObjectsByType<PlayerCombat>(FindObjectsInactive.Include,FindObjectsSortMode.None)
+                    .Where(p=>p.gameObject.scene==gameObject.scene && Ready(p)).ToArray();
+                if(rigs.Length==1)candidate=rigs[0];
+            }
+            if(!candidate){Debug.LogError("[Shop Siege] No gameplay PlayerCombat with PlayerMove, PlayerWeapon and camera under the chapter player.",this);return false;}
+            player=candidate;player.enabled=true;return true;
+        }
         // Called only after the cheat reloads this scene, so retries never reuse a
         // half-finished fight, ragdoll, camera lock or destroyed reinforcement.
         public IEnumerator DeveloperPrepareDefense()
@@ -227,6 +246,11 @@ namespace DeliveryService.Yun
             chapter.blackout.color=Color.clear;chapter.cinemaCamera.SetActive(false);
             if(chapter.cinematicOnlyObjects!=null)foreach(var item in chapter.cinematicOnlyObjects)if(item)item.SetActive(false);
             if(chapter.gameplayCanvas)chapter.gameplayCanvas.SetActive(true);
+            if(!BindGameplayPlayer()){busy=false;yield break;}
+            for(var t=player.transform;t;t=t.parent)if(!t.gameObject.activeSelf)t.gameObject.SetActive(true);
+            if(chapter.player)chapter.player.SetActive(true);
+            yield return null;
+            if(!player.View){Debug.LogError("[Shop Siege] Gameplay player camera did not initialize.",player);busy=false;yield break;}
             player.gameObject.SetActive(true);player.View.gameObject.SetActive(true);player.View.enabled=true;
             // Camera/stance rigs initialize when the previously inactive player starts.
             // Aim after that initialization, rather than from the temporary root height.
@@ -265,6 +289,7 @@ namespace DeliveryService.Yun
             while (previous.State != YamajakiCaptivityMission.Phase.Complete ||
                 previous.chapter.blackout && previous.chapter.blackout.color.a > .01f) yield return null;
             yield return null;
+            if(!BindGameplayPlayer()){busy=false;yield break;}
             selected = ChapterThreeArmsMission.PurchasedWeapon ?? previous.chapter.fallbackWeapon;
             if (selected != WeaponKind.Gatling) selected = WeaponKind.Pistol;
             if (closedPositions == null) closedPositions = shutterPanels.Select(t => t.localPosition).ToArray();
