@@ -14,6 +14,42 @@ namespace DeliveryService.Yun.Editor
 {
     public static partial class ChapterThreeSiegeSetup
     {
+        public static void InstallPursuitOrderBatch()
+        {
+            try{
+                var scene=EditorSceneManager.OpenScene("Assets/Scenes/YamajakiChapter.unity");
+                System.IO.Directory.CreateDirectory("Logs/SiegeBackups");
+                EditorSceneManager.SaveScene(scene,"Logs/SiegeBackups/Yamajaki-pursuit-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".unity",true);
+                var m=UnityEngine.Object.FindFirstObjectByType<ChapterThreeSiege>();
+                foreach(var surface in UnityEngine.Object.FindObjectsByType<Unity.AI.Navigation.NavMeshSurface>(FindObjectsSortMode.None))surface.AddData();
+                var old=m.arrivalCast.transform.Find("박진웅 추격 지시 연출");if(old)UnityEngine.Object.DestroyImmediate(old.gameObject);
+                var root=new GameObject("박진웅 추격 지시 연출").transform;root.SetParent(m.arrivalCast.transform);
+                Transform Point(string name,Vector3 p){var t=new GameObject(name).transform;t.SetParent(root);t.position=p;return t;}
+                m.pursuitGuards=new AftermathActor[2];
+                for(int i=0;i<2;i++){
+                    var start=m.arrivalPark.transform.position+new Vector3(-2.2f,0,i==0?1:-1.2f);
+                    Require(NavMesh.SamplePosition(start,out var first,3,NavMesh.AllAreas),"Pursuer start navigation");
+                    Require(NavMesh.SamplePosition(m.escapeExit.position+Vector3.right*(2+i),out var end,4,NavMesh.AllAreas),"Pursuer destination navigation");
+                    var path=new NavMeshPath();Require(NavMesh.CalculatePath(first.position,end.position,NavMesh.AllAreas,path)&&path.status==NavMeshPathStatus.PathComplete,"Pursuer complete route "+i);
+                    var route=path.corners.Select((p,n)=>Point("추격병 "+(i+1)+" 경로 "+n,p)).ToArray();
+                    Require(route.Length>1,"Pursuer non-empty route");if(i==0)m.pursuitRouteA=route;else m.pursuitRouteB=route;
+                    var guard=UnityEngine.Object.Instantiate(m.parkFighters[i].gameObject,root);guard.name="박진웅 지시를 받는 추격병 "+(i+1);
+                    foreach(var behaviour in guard.GetComponentsInChildren<MonoBehaviour>(true))behaviour.enabled=false;
+                    foreach(var agent in guard.GetComponentsInChildren<NavMeshAgent>(true))agent.enabled=false;
+                    foreach(var body in guard.GetComponentsInChildren<Rigidbody>(true)){body.isKinematic=true;body.useGravity=false;}
+                    foreach(var collider in guard.GetComponentsInChildren<Collider>(true))collider.enabled=false;
+                    var actor=guard.AddComponent<AftermathActor>();actor.animator=guard.GetComponentInChildren<Animator>(true);actor.animator.enabled=true;actor.animator.applyRootMotion=false;
+                    actor.animator.runtimeAnimatorController=m.arrivalPark.animator.runtimeAnimatorController;
+                    guard.transform.position=first.position;guard.transform.LookAt(new Vector3(m.arrivalPark.transform.position.x,first.position.y,m.arrivalPark.transform.position.z));
+                    m.pursuitGuards[i]=actor;guard.SetActive(false);
+                }
+                m.pursuitPoint=Point("박진웅 추격 방향 손짓",m.arrivalPark.transform.position+new Vector3(-.65f,1.35f,.1f));
+                m.pursuitOrderShot=Point("박진웅과 두 추격병 대화 카메라",m.arrivalPark.transform.position+new Vector3(-4,2.2f,-5));
+                m.pursuitOrderShot.LookAt(m.arrivalPark.transform.position+new Vector3(-1.1f,1.1f,0));
+                EditorUtility.SetDirty(m);EditorSceneManager.MarkSceneDirty(scene);EditorSceneManager.SaveScene(scene);AssetDatabase.SaveAssets();
+                Debug.Log("YUN_PURSUIT_INSTALL_PASS");EditorApplication.Exit(0);
+            }catch(Exception ex){Debug.LogException(ex);EditorApplication.Exit(1);}
+        }
         public static void PolishArrivalBatch()
         {
             try{
@@ -105,16 +141,28 @@ namespace DeliveryService.Yun.Editor
         {
             typeof(ChapterThreeSiege).GetField("<DefenseRemaining>k__BackingField",BindingFlags.NonPublic|BindingFlags.Instance).SetValue(m,1f);
             bool captured=false,fightCaptured=false,musicChecked=false;int parkShots=0,otherShots=0;
+            bool commandCaptured=false;var parkPosition=m.arrivalPark.transform.position;var chaPosition=m.arrivalCha.transform.position;
             for(int i=0;i<180 && m.State!=ChapterThreeSiege.Phase.RearEscape;i++){
                 if(m.State==ChapterThreeSiege.Phase.Arrival && SessionState.GetBool("Yun.Siege.EscapeSkip",false))
                     ((StoryCutscene.LineSkip)typeof(ChapterThreeSiege).GetField("skip",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(m)).Skipping=true;
                 if(m.subtitle.text.Contains("박진웅:") && !captured){Require(m.DialogueCameraClear && m.dialogueHint.enabled,"Arrival speaker camera clear with subtitle hint");ScreenCapture.CaptureScreenshot("Logs/siege-arrival-park.png");captured=true;}
-                if(m.ShowingFactionFight && !fightCaptured){ScreenCapture.CaptureScreenshot("Logs/siege-faction-street.png");fightCaptured=true;}
+                if(m.ShowingFactionFight && !fightCaptured){
+                    Require(!m.arrivalPark.gameObject.activeSelf&&!m.arrivalCha.gameObject.activeSelf,"Leaders hidden only for faction shot");
+                    ScreenCapture.CaptureScreenshot("Logs/siege-faction-street.png");fightCaptured=true;
+                }
+                if(m.ShowingPursuitOrder&&!commandCaptured){
+                    Require(m.pursuitGuards.Length==2&&m.pursuitGuards.All(g=>g.gameObject.activeInHierarchy),"Two guards present for Park order");
+                    ScreenCapture.CaptureScreenshot("Logs/siege-pursuit-order.png");commandCaptured=true;
+                }
                 if(m.ShowingFactionFight){parkShots=m.parkFighters.Where(f=>f).Sum(f=>f.GetComponent<SiegeCoverActor>().Shots);otherShots=m.FactionShots-parkShots;}
                 if(m.subtitle.text.Contains("박진웅:")&&!musicChecked){Require(UnityEngine.Object.FindObjectsByType<AudioSource>(FindObjectsSortMode.None).Any(s=>s.isPlaying&&s.clip&&s.clip.name=="ShopArrivalThriller"),"New arrival BGM plays during dialogue");musicChecked=true;}
                 yield return .2f;
             }
             Require(m.State==ChapterThreeSiege.Phase.RearEscape,"Arrival hands control to rear escape");
+            Require(Vector3.Distance(parkPosition,m.arrivalPark.transform.position)<.01f&&Vector3.Distance(chaPosition,m.arrivalCha.transform.position)<.01f,"Leader positions preserved");
+            Require(m.arrivalPark.gameObject.activeSelf&&m.arrivalCha.gameObject.activeSelf,"Leaders restored after faction shot");
+            Require(m.PursuersDispatched==2,"Both pursuers dispatched even on skip");
+            Require(commandCaptured||SessionState.GetBool("Yun.Siege.EscapeSkip",false),"Pursuit command shown");
             Require(captured || SessionState.GetBool("Yun.Siege.EscapeSkip",false),"Normal arrival displays Park dialogue");
             Require(SessionState.GetBool("Yun.Siege.EscapeSkip",false) || parkShots>0&&otherShots>0,"Both factions visibly fire during the establishing shot: "+parkShots+"/"+otherShots);
             Require(m.FactionFightActive && m.arrivalCast.activeSelf && m.HiddenCivilianCount>0,"Faction fight active and civilians remain hidden");

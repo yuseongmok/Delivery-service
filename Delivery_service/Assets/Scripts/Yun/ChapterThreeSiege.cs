@@ -123,6 +123,7 @@ namespace DeliveryService.Yun
         void FrameSpeaker(string line)
         {
             if (!conversationCamera) return;
+            if(framingPursuitOrder && pursuitOrderShot){Shot(pursuitOrderShot);return;}
             framedDialogue=line;
             bool isPlayer = line.TrimStart().StartsWith("플레이어:");
             var mingi = line.Contains("차문석:") && arrivalCha ? arrivalCha : line.StartsWith("박진웅:") && arrivalPark ? arrivalPark : previous.chapter.mingiActor;

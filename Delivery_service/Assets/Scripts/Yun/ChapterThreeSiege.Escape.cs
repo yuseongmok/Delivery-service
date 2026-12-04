@@ -16,7 +16,13 @@ namespace DeliveryService.Yun
         public CitizenCombat[] parkFighters;
         public CitizenCombat[] yamajakiCrowd;
         public GameObject factionCrowdRoot;
-        public Transform parkRetreat, chaRetreat;
+        public AftermathActor[] pursuitGuards;
+        public Transform[] pursuitRouteA, pursuitRouteB;
+        public Transform pursuitOrderShot, pursuitPoint;
+        public bool ShowingPursuitOrder {get;private set;}
+        public int PursuersDispatched {get;private set;}
+        Coroutine pursuitRoutine;
+        bool framingPursuitOrder;
         readonly System.Collections.Generic.HashSet<EnemyLocationMarker> hiddenFightMarkers=new System.Collections.Generic.HashSet<EnemyLocationMarker>();
         void RefreshFightMarkers(){
             if(dialogueRoot.activeSelf && State==Phase.Arrival){foreach(var marker in FindObjectsByType<EnemyLocationMarker>(FindObjectsSortMode.None))if(marker.enabled){hiddenFightMarkers.Add(marker);marker.enabled=false;}}
@@ -48,16 +54,13 @@ namespace DeliveryService.Yun
             foreach(var fighter in parkFighters)if(fighter){fighter.gameObject.SetActive(true);fighter.ExternalAttackControl=true;fighter.Npc.ExternalControl=true;}
             // A skipped car approach must still initialize the next required story state.
             yield return Dialogue(arrivalConfrontation,false,false);
-            if(parkRetreat)arrivalPark.transform.SetPositionAndRotation(parkRetreat.position,parkRetreat.rotation);
-            if(chaRetreat)arrivalCha.transform.SetPositionAndRotation(chaRetreat.position,chaRetreat.rotation);
             arrivalPark.gameObject.SetActive(false);arrivalCha.gameObject.SetActive(false);
             StartFactionFight();onParkArrived?.Invoke();onOpeningSecured?.Invoke();
             subtitle.text="";Shot(factionShot);conversationCamera.fieldOfView=75;ShowingFactionFight=true;
             for(float t=0;t<factionShotSeconds&&!SkipAction();t+=Time.deltaTime)yield return null;
             ShowingFactionFight=false;conversationCamera.fieldOfView=originalCameraFov;
-            arrivalPark.gameObject.SetActive(true);
-            yield return Dialogue(escapeSignal,false,false);
-            arrivalPark.gameObject.SetActive(false);
+            arrivalPark.gameObject.SetActive(true);arrivalCha.gameObject.SetActive(true);
+            yield return OrderPursuit();
             EndDialogueCamera();subtitle.text="";dialogueRoot.SetActive(false);
             EscapeDoorOpen=false;escapeDoorBusy=false;
             previous.backDoorLeaf.localRotation=Quaternion.Euler(0,previous.backDoorClosedYaw,0);
@@ -69,6 +72,58 @@ namespace DeliveryService.Yun
             if(look){look.SyncViewFromTransform();look.enabled=true;look.SetControl(true);}
             var movement=player.GetComponent<PlayerMove>();movement.enabled=true;movement.isControllable=true;
             player.View.enabled=true;arrivalMusic.Stop();arrivalMusic=Audio.SoundHandle.Invalid;busy=false;
+        }
+        IEnumerator OrderPursuit()
+        {
+            bool ready=pursuitGuards!=null && pursuitGuards.Length==2 && pursuitGuards.All(g=>g)
+                && pursuitRouteA!=null && pursuitRouteB!=null && pursuitRouteA.Length>1 && pursuitRouteB.Length>1 && pursuitOrderShot;
+            if(!ready){Debug.LogError("Saved pursuit cast or routes missing",this);yield return Dialogue(escapeSignal,false,false);yield break;}
+            var oldRotation=arrivalPark.transform.rotation;
+            var oldLook=arrivalPark.lookTarget;float oldWeight=arrivalPark.lookWeight;
+            var oldContact=arrivalPark.rightContact;float oldReach=arrivalPark.reach;
+            PursuersDispatched=0;
+            for(int i=0;i<2;i++){
+                var guard=pursuitGuards[i];var route=i==0?pursuitRouteA:pursuitRouteB;
+                guard.gameObject.SetActive(true);guard.transform.position=route[0].position;guard.walkSpeed=0;
+                guard.transform.rotation=Quaternion.LookRotation(Vector3.ProjectOnPlane(arrivalPark.transform.position-guard.transform.position,Vector3.up));
+                guard.lookTarget=arrivalPark.transform;guard.lookWeight=1;
+            }
+            arrivalPark.transform.rotation=Quaternion.LookRotation(Vector3.ProjectOnPlane((pursuitGuards[0].transform.position+pursuitGuards[1].transform.position)*.5f-arrivalPark.transform.position,Vector3.up));
+            arrivalPark.lookTarget=pursuitGuards[0].transform;arrivalPark.lookWeight=1;
+            arrivalPark.rightContact=pursuitPoint;arrivalPark.reach=.85f;
+            ShowingPursuitOrder=true;framingPursuitOrder=true;
+            yield return Dialogue(escapeSignal.Take(1).ToArray(),false,false);
+            framingPursuitOrder=false;
+            for(float t=0;t<.55f&&!skip.Skipping;t+=Time.deltaTime){
+                foreach(var guard in pursuitGuards)guard.forwardLean=Mathf.Sin(t/.55f*Mathf.PI)*9;
+                yield return null;
+            }
+            foreach(var guard in pursuitGuards){guard.forwardLean=0;guard.lookTarget=null;guard.lookWeight=0;}
+            pursuitRoutine=StartCoroutine(RunPursuers());
+            for(float t=0;t<1.8f&&!skip.Skipping;t+=Time.deltaTime)yield return null;
+            ShowingPursuitOrder=false;
+            arrivalPark.transform.rotation=oldRotation;arrivalPark.lookTarget=oldLook;arrivalPark.lookWeight=oldWeight;
+            arrivalPark.rightContact=oldContact;arrivalPark.reach=oldReach;
+            yield return Dialogue(escapeSignal.Skip(1).ToArray(),false,false);
+        }
+        IEnumerator RunPursuers()
+        {
+            PursuersDispatched=2;
+            int[] next={1,1};
+            while(next[0]<pursuitRouteA.Length || next[1]<pursuitRouteB.Length){
+                for(int i=0;i<2;i++){
+                    var actor=pursuitGuards[i];var route=i==0?pursuitRouteA:pursuitRouteB;
+                    if(next[i]>=route.Length){actor.walkSpeed=0;continue;}
+                    var delta=Vector3.ProjectOnPlane(route[next[i]].position-actor.transform.position,Vector3.up);
+                    if(delta.magnitude<.12f){next[i]++;actor.walkSpeed=0;continue;}
+                    actor.transform.rotation=Quaternion.RotateTowards(actor.transform.rotation,Quaternion.LookRotation(delta),360*Time.deltaTime);
+                    actor.transform.position=Vector3.MoveTowards(actor.transform.position,route[next[i]].position,3.6f*Time.deltaTime);
+                    actor.walkSpeed=3.6f;
+                }
+                yield return null;
+            }
+            foreach(var actor in pursuitGuards)actor.walkSpeed=0;
+            pursuitRoutine=null;
         }
         void StartFactionFight()
         {
@@ -155,6 +210,11 @@ namespace DeliveryService.Yun
         }
         void StopRearEscape()
         {
+            if(pursuitRoutine!=null){StopCoroutine(pursuitRoutine);pursuitRoutine=null;}
+            ShowingPursuitOrder=false;framingPursuitOrder=false;
+            foreach(var guard in pursuitGuards??new AftermathActor[0])if(guard){guard.walkSpeed=0;guard.gameObject.SetActive(false);}
+            if(arrivalPark)arrivalPark.gameObject.SetActive(true);
+            if(arrivalCha)arrivalCha.gameObject.SetActive(true);
             arrivalMusic.Stop();arrivalMusic=Audio.SoundHandle.Invalid;ShowingFactionFight=false;
             RestoreFightMarkers();if(factionCrowdRoot)factionCrowdRoot.SetActive(false);
             FactionFightActive=false;
