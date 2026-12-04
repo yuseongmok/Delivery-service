@@ -59,7 +59,7 @@ namespace DeliveryService.Yun.Editor
                 Panel("Accent",card.transform,new Vector2(0,.97f),Vector2.one,new Color(1,.5f,.16f));
                 m.battleTitle=Label("Mission",card.transform,new Vector2(.04f,.65f),new Vector2(.72f,.95f),"매장 방어",34,new Color(1,.6f,.22f));
                 m.battleClock=Label("Time",card.transform,new Vector2(.73f,.60f),new Vector2(.97f,.95f),"01:30",42,Color.white);
-                m.battleStatus=Label("Integrity and knockdowns",card.transform,new Vector2(.04f,.38f),new Vector2(.96f,.63f),"방어력 100 / 100    쓰러짐 0 / 3",23,Color.white);
+                m.battleStatus=Label("Integrity and knockdowns",card.transform,new Vector2(.04f,.38f),new Vector2(.96f,.63f),"방어력 100 / 100    피격 0 / 7",23,Color.white);
                 var track=Panel("Defense track",card.transform,new Vector2(.06f,.25f),new Vector2(.94f,.33f),new Color(.2f,.25f,.28f));
                 m.defenseFill=Panel("Defense fill",track.transform,Vector2.zero,Vector2.one,new Color(.1f,.75f,.78f));
                 m.defenseFill.sprite=AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/UISprite.psd");m.defenseFill.type=Image.Type.Filled;m.defenseFill.fillMethod=Image.FillMethod.Horizontal;m.defenseFill.fillOrigin=0;
@@ -80,7 +80,27 @@ namespace DeliveryService.Yun.Editor
             }catch(Exception ex){Debug.LogException(ex);EditorApplication.Exit(1);}
         }
         public static void ModernBattleTestBatch(){SessionState.SetBool("Yun.Siege.Modern",true);TestBatch();}
+        public static void PolishBattleWarningBatch(){
+            try{
+                var scene=EditorSceneManager.OpenScene("Assets/Scenes/YamajakiChapter.unity");
+                EditorSceneManager.SaveScene(scene,"Logs/SiegeBackups/Yamajaki-hud-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".unity",true);
+                var m=UnityEngine.Object.FindFirstObjectByType<ChapterThreeSiege>();
+                if(!m.battleHud.transform.Find("Warning background")){
+                    var panel=new GameObject("Warning background",typeof(RectTransform),typeof(Image));var r=panel.GetComponent<RectTransform>();r.SetParent(m.battleHud.transform,false);r.anchorMin=new Vector2(.18f,.705f);r.anchorMax=new Vector2(.82f,.775f);r.offsetMin=r.offsetMax=Vector2.zero;r.SetSiblingIndex(m.battleWarning.transform.GetSiblingIndex());
+                    var image=panel.GetComponent<Image>();image.color=new Color(.025f,.035f,.045f,.94f);image.raycastTarget=false;
+                }
+                EditorSceneManager.MarkSceneDirty(scene);EditorSceneManager.SaveScene(scene);Debug.Log("YUN_BATTLE_HUD_POLISH_PASS");EditorApplication.Exit(0);
+            }catch(Exception ex){Debug.LogException(ex);EditorApplication.Exit(1);}
+        }
         public static void ModernGatlingTestBatch(){SessionState.SetBool("Yun.Siege.Gatling",true);ModernBattleTestBatch();}
+        public static void SaveHitBalanceBatch(){
+            try{
+                var scene=EditorSceneManager.OpenScene("Assets/Scenes/YamajakiChapter.unity");
+                EditorSceneManager.SaveScene(scene,"Logs/SiegeBackups/Yamajaki-seven-hits-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".unity",true);
+                var m=UnityEngine.Object.FindFirstObjectByType<ChapterThreeSiege>();m.battleStatus.text="방어력 100 / 100    피격 0 / 7";
+                EditorSceneManager.MarkSceneDirty(scene);EditorSceneManager.SaveScene(scene);ModernGatlingTestBatch();
+            }catch(Exception ex){Debug.LogException(ex);EditorApplication.Exit(1);}
+        }
         public static void SaveMingiBattleRouteBatch(){
             try{
                 var scene=EditorSceneManager.OpenScene("Assets/Scenes/YamajakiChapter.unity");
@@ -117,14 +137,18 @@ namespace DeliveryService.Yun.Editor
             ScreenCapture.CaptureScreenshot("Logs/siege-modern-hud.png");
             yield return .3f;
             foreach(var actor in m.GetComponentsInChildren<SiegeCoverActor>()){actor.Stop();actor.enabled=false;}
+            CheckExpandedHit(m);
+            // Keep the encounter active while exercising all seven real recovery cycles.
+            typeof(ChapterThreeSiege).GetField("<DefenseRemaining>k__BackingField",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).SetValue(m,90f);
             int money=MoneyManager.Instance?MoneyManager.Instance.currentMoney:0;
             DeveloperCheats.SetInvincible(false);
-            for(int hit=0;hit<3;hit++){
+            for(int hit=0;hit<ChapterThreeSiege.PlayerHitLimit;hit++){
                 for(int n=0;n<160 && !m.player.CanReceiveBullet;n++)yield return .05f;
                 Require(m.player.ReceiveBullet(Vector3.back),"Real player bullet accepted "+hit);
                 Require(m.PlayerKnockdowns==hit+1,"Player knockdown count tracks accepted hits");
+                if(hit<ChapterThreeSiege.PlayerHitLimit-1)Require(m.State==ChapterThreeSiege.Phase.Defending && m.player.Health>0,"Nonfinal hit continues battle without hospital");
             }
-            Require(m.State==ChapterThreeSiege.Phase.Failed && !m.player.IsDown && (!MoneyManager.Instance || money==MoneyManager.Instance.currentMoney),"Third hit fails without hospital respawn or money loss");
+            Require(m.State==ChapterThreeSiege.Phase.Failed && !m.player.IsDown && m.PlayerKnockdowns==7 && (!MoneyManager.Instance || money==MoneyManager.Instance.currentMoney),"Seventh hit fails without hospital respawn or money loss");
             DeveloperCheats.SetInvincible(true);
             Require(m.State==ChapterThreeSiege.Phase.Failed && m.failurePanel.activeSelf,"Failure panel and retry shown");
             float remaining=m.DefenseRemaining;yield return .5f;Require(m.DefenseRemaining==remaining,"Failed mission clock stops");
@@ -138,6 +162,21 @@ namespace DeliveryService.Yun.Editor
             Require(m.State==ChapterThreeSiege.Phase.OpeningSecured,"Successful survival reaches arrival after retries");
             Require(!m.battleHud.activeSelf && !m.BattleCoverVisible && m.HiddenCivilianCount==0,"Battle presentation and civilians restore after success");
             DeveloperCheats.SetInvincible(false);
+        }
+        static void CheckExpandedHit(ChapterThreeSiege m){
+            var actor=m.GetComponentsInChildren<SiegeCoverActor>().First(a=>a.GetComponent<CitizenCombat>().Health>0);
+            var original=actor.transform.position;var agent=actor.GetComponent<NavMeshAgent>();bool agentEnabled=agent && agent.enabled;
+            if(agent)agent.enabled=false;actor.enabled=true;actor.transform.position=new Vector3(500,50,500);Physics.SyncTransforms();
+            Vector3 testOrigin=default;bool assisted=false;
+            for(float x=-1.2f;x<=1.2f;x+=.025f){
+                var origin=actor.transform.position+new Vector3(x,1.2f,-5);
+                bool exact=FirearmBallistics.Cast(origin,Vector3.forward,10,m.player.transform,out var raw) && raw.collider.GetComponentInParent<SiegeCoverActor>()==actor;
+                if(!exact && SiegeCoverActor.CastPlayerShot(origin,Vector3.forward,10,m.player.transform,out var enlarged) && enlarged.collider.GetComponentInParent<SiegeCoverActor>()==actor){assisted=true;testOrigin=origin;break;}
+            }
+            Require(assisted,"Near-miss within expanded shot radius hits live gunman");
+            var wall=new GameObject("Test bullet wall");wall.transform.position=actor.transform.position+new Vector3(0,1,-2);wall.AddComponent<BoxCollider>().size=new Vector3(4,3,.2f);Physics.SyncTransforms();
+            Require(SiegeCoverActor.CastPlayerShot(testOrigin,Vector3.forward,10,m.player.transform,out var blocked) && blocked.collider.gameObject==wall,"Expanded hit does not pass through walls");
+            UnityEngine.Object.DestroyImmediate(wall);actor.transform.position=original;actor.enabled=false;if(agent && agentEnabled){agent.enabled=true;agent.Warp(original);}Physics.SyncTransforms();
         }
     }
 }

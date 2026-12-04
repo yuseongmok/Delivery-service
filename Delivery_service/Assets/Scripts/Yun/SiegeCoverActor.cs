@@ -4,6 +4,23 @@ namespace DeliveryService.Yun {
 // Chapter 1 cover movement adapted for the shop: shoot only after the current pose is ready.
 [DefaultExecutionOrder(2050)]
 public sealed class SiegeCoverActor : MonoBehaviour {
+ public const float PlayerHitAssistRadius=.18f;
+ // A shot-only tolerance: never alter walking, physics or enemy bullet colliders.
+ public static bool CastPlayerShot(Vector3 origin,Vector3 direction,float distance,Transform owner,out RaycastHit hit){
+  bool found=FirearmBallistics.Cast(origin,direction,distance,owner,out hit);
+  if(found && hit.collider.GetComponentInParent<SiegeCoverActor>())return true;
+  var candidates=Physics.SphereCastAll(origin,PlayerHitAssistRadius,direction,found?Mathf.Min(distance,hit.distance):distance,Physics.DefaultRaycastLayers,QueryTriggerInteraction.Collide);
+  System.Array.Sort(candidates,(a,b)=>a.distance.CompareTo(b.distance));
+  foreach(var candidate in candidates){
+   var actor=candidate.collider.GetComponentInParent<SiegeCoverActor>();
+   if(!actor || !actor.isActiveAndEnabled || !actor.combat || actor.combat.Health<=0 || actor.combat.Npc.IsDead || actor.combat.Npc.IsKnockedDown || actor.AtCover && !actor.CanFire)continue;
+   var line=candidate.point-origin;
+   if(line.sqrMagnitude<.0001f)continue;
+   // The enlarged sweep must still have a clear ray to the actual target surface.
+   if(FirearmBallistics.Cast(origin,line.normalized,line.magnitude+.03f,owner,out var direct) && direct.collider.GetComponentInParent<SiegeCoverActor>()==actor){hit=direct;return true;}
+  }
+  return found;
+ }
  public Transform cover;public float phase;
  public bool SideGuard; public Transform combatTarget;
  [Min(1)] public float firingRange=40;

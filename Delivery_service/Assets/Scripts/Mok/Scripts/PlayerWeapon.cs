@@ -80,7 +80,7 @@ public sealed class PlayerWeapon : MonoBehaviour {
  public bool Hit(Collider collider,Vector3 direction,int damage){var police=collider.GetComponentInParent<PoliceCombat>();if(police!=null)return police.ReceiveHit(Combat,direction,damage);var citizen=collider.GetComponentInParent<CitizenCombat>();var robber=collider.GetComponentInParent<RobberAI>();
   if(citizen!=null){if(robber!=null)robber.DropLoot();return citizen.ReceiveKick(Combat,direction,damage);}return robber!=null&&robber.ReceiveKick(direction);}
  void Shoot(Vector3 muzzle,int damage,float spread){var cam=Combat.View;var direction=FirearmBallistics.Direction(cam,stance?stance.AimAmount:0);if(spread>0)direction=(direction+Random.insideUnitSphere*spread).normalized;var end=cam.transform.position+direction*45;var start=held.TransformPoint(muzzle);
-  bool found=FirearmBallistics.Cast(cam.transform.position,direction,45,transform,out var hit);if(found)end=hit.point;
+  bool found=DeliveryService.Yun.SiegeCoverActor.CastPlayerShot(cam.transform.position,direction,45,transform,out var hit);if(found)end=hit.point;
   if(FirearmBallistics.Cast(start,(end-start).normalized,Vector3.Distance(start,end),transform,out var wall)){hit=wall;end=wall.point;found=true;}
   if(found){if(FirearmBallistics.Headshot(hit))damage*=2;var citizen=hit.collider.GetComponentInParent<CitizenCombat>();if(citizen){var robber=citizen.GetComponent<RobberAI>();if(robber)robber.DropLoot();citizen.ReceiveBullet(Combat,direction,damage);}else Hit(hit.collider,direction,damage);BulletImpactFeedback.Play(hit);}
   PrologueTracer.Spawn(start,end,new Color(1,.8f,.3f));GunShotFeedback.Fire(held,muzzle,cam);

@@ -14,7 +14,18 @@ namespace DeliveryService.Mok
         public int HitsTaken { get; private set; }
         public int BulletHitsTaken { get; private set; }
         public bool CanReceiveBullet => CanReceiveHit && Time.time >= recoveryUntil;
-        public bool ReceiveBullet(Vector3 direction) { if (ParkEscapeSequence.Protects(this)) return ReceiveProtectedHit(direction); if (DeveloperCheats.Invincible || !CanReceiveBullet) return false; var siege=FindFirstObjectByType<DeliveryService.Yun.ChapterThreeSiege>();if(siege && siege.RegisterPlayerHit(this))return true; BulletHitsTaken++; if (BulletHitsTaken >= 3) HitsTaken = 2; ReceivePunch(34, direction); return true; }
+        public bool ReceiveBullet(Vector3 direction) {
+            if (ParkEscapeSequence.Protects(this)) return ReceiveProtectedHit(direction);
+            if (DeveloperCheats.Invincible || !CanReceiveBullet) return false;
+            var siege=FindFirstObjectByType<DeliveryService.Yun.ChapterThreeSiege>();
+            if(siege && siege.player==this && siege.State==DeliveryService.Yun.ChapterThreeSiege.Phase.Defending){
+                bool failed=siege.RegisterPlayerHit(this);BulletHitsTaken++;HitsTaken++;
+                Health=Mathf.Max(0,Mathf.CeilToInt(maximumHealth*(1f-siege.PlayerKnockdowns/(float)DeliveryService.Yun.ChapterThreeSiege.PlayerHitLimit)));
+                if(!failed)StartCoroutine(RecoverPlayer(direction,true));
+                return true;
+            }
+            BulletHitsTaken++; if (BulletHitsTaken >= 3) HitsTaken = 2; ReceivePunch(34, direction); return true;
+        }
         public int Health { get; private set; }
         public bool IsDown { get; private set; }
         public bool IsKicking { get; private set; }
@@ -100,11 +111,11 @@ namespace DeliveryService.Mok
         }
         bool ReceiveProtectedHit(Vector3 direction) { if (!CanReceiveBullet) return false; StartCoroutine(RecoverProtected(direction)); return true; }
         IEnumerator RecoverProtected(Vector3 direction) { IsDown = true; if (avatar) avatar.StopKick(); yield return PlayerKnockdown.Roll(gameObject, 2.6f, direction); IsDown = false; recoveryUntil = Time.time + 2.5f; RestoreControlIfUnblocked(); }
-        IEnumerator RecoverPlayer(Vector3 direction)
+        IEnumerator RecoverPlayer(Vector3 direction, bool shopDefenseHit=false)
         {
             IsDown = true; if (avatar != null) avatar.StopKick();
             if (kickVisual != null) kickVisual.gameObject.SetActive(false);
-            bool respawn = HitsTaken >= 3;
+            bool respawn = !shopDefenseHit && HitsTaken >= 3;
             if(respawn&&PrisonRecoveryHandler){yield return PrisonRecoveryHandler.Recover(direction);IsDown=false;recoveryUntil=Time.time+2;RestoreControlIfUnblocked();yield break;}
             if (respawn) FindFirstObjectByType<PoliceManager>()?.CancelReplacements();
             if (respawn) foreach (var citizen in FindObjectsByType<CitizenCombat>(FindObjectsSortMode.None)) citizen.EndFight();

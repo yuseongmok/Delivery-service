@@ -23,6 +23,7 @@ namespace DeliveryService.Yun
         public float distantArrival=20, sideArrival=50, finalPressure=75;
         public float DefenseIntegrity {get; private set;}
         public int PlayerKnockdowns {get; private set;}
+        public const int PlayerHitLimit=7;
         public int MingiShots {get; private set;}
         public int Breaches {get; private set;}
         public string FailureReason {get;private set;}
@@ -39,7 +40,7 @@ namespace DeliveryService.Yun
         {
             DefenseIntegrity=maximumDefense;PlayerKnockdowns=0;Breaches=0;MingiShots=0;
             player.ResetAfterWaterRescue();mingiCorner=mingiBattlePath!=null && mingiBattlePath.Length>0?Enumerable.Range(0,mingiBattlePath.Length).OrderBy(i=>Vector3.Distance(previous.chapter.mingiActor.transform.position,mingiBattlePath[i].position)).First():0;
-            pressure.Clear();FailureReason="";tacticalWarning="정면을 막으세요 · 세 번 쓰러지면 방어 실패";
+            pressure.Clear();FailureReason="";tacticalWarning=$"정면을 막으세요 · {PlayerHitLimit}회 피격 시 방어 실패";
             warningUntil=Time.time+6;lastBattleStage=-1;sideOpening=0;nextMingiShot=Time.time+2;
             if(failurePanel)failurePanel.SetActive(false);
             if(retryButton){retryButton.onClick.RemoveListener(RetryDefense);retryButton.onClick.AddListener(RetryDefense);}
@@ -50,8 +51,8 @@ namespace DeliveryService.Yun
         {
             if(State!=Phase.Defending || player!=target)return false;
             PlayerKnockdowns++;
-            if(PlayerKnockdowns<3)return false;
-            FailDefense("세 번 쓰러져 더 이상 버틸 수 없습니다.");return true;
+            if(PlayerKnockdowns<PlayerHitLimit)return false;
+            FailDefense($"{PlayerHitLimit}회 피격되어 더 이상 버틸 수 없습니다.");return true;
         }
         public void ApplyBreach()
         {
@@ -124,7 +125,7 @@ namespace DeliveryService.Yun
             if(Time.timeScale<=0)battleMusic.SetVolume(0);
             if(battleTitle)battleTitle.text=State==Phase.Failed?"매장 방어 실패":"매장 방어";
             if(battleClock)battleClock.text=$"{Mathf.CeilToInt(DefenseRemaining)/60:00}:{Mathf.CeilToInt(DefenseRemaining)%60:00}";
-            if(battleStatus)battleStatus.text=$"방어력 {Mathf.CeilToInt(DefenseIntegrity)} / {Mathf.CeilToInt(maximumDefense)}    쓰러짐 {PlayerKnockdowns} / 3";
+            if(battleStatus)battleStatus.text=$"방어력 {Mathf.CeilToInt(DefenseIntegrity)} / {Mathf.CeilToInt(maximumDefense)}    피격 {PlayerKnockdowns} / {PlayerHitLimit}";
             if(defenseFill){defenseFill.fillAmount=DefenseIntegrity/Mathf.Max(1,maximumDefense);defenseFill.color=DefenseIntegrity<=35?new Color(1,.23f,.15f):new Color(.1f,.75f,.78f);}
             float worst=pressure.Count>0?pressure.Values.Max():0;
             string imminent=worst>=breachGrace?$"진입 준비 중! · {Mathf.Max(1,Mathf.CeilToInt(breachGrace+(Elapsed>=finalPressure?breachPreparation*.75f:breachPreparation)-worst))}초 안에 가까운 적을 처치하세요":"";
