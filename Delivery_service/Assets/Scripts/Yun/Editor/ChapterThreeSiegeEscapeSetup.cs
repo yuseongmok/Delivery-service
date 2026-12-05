@@ -14,6 +14,13 @@ namespace DeliveryService.Yun.Editor
 {
     public static partial class ChapterThreeSiegeSetup
     {
+        public static void InspectAlleyBatch(){
+            EditorSceneManager.OpenScene("Assets/Scenes/YamajakiChapter.unity");
+            var all=UnityEngine.Object.FindObjectsByType<Transform>(FindObjectsInactive.Include,FindObjectsSortMode.None);
+            System.IO.File.WriteAllLines("Logs/siege-alley-layout.txt",all.Where(t=>t.name.Contains("철문")||t.name.Contains("철창")||t.name.Contains("스위치")||t.name.Contains("잠금")||t.name.Contains("민기 부상")||t.name.Contains("밀려나는")||t.name.Contains("닫힌 문"))
+                .Select(t=>t.name+" id="+GlobalObjectId.GetGlobalObjectIdSlow(t)+" pos="+t.position+" rot="+t.eulerAngles+" parent="+(t.parent?t.parent.name:"")+" collider="+t.GetComponents<Collider>().Length));
+            EditorApplication.Exit(0);
+        }
         public static void InstallPursuitOrderBatch()
         {
             try{
@@ -21,6 +28,7 @@ namespace DeliveryService.Yun.Editor
                 System.IO.Directory.CreateDirectory("Logs/SiegeBackups");
                 EditorSceneManager.SaveScene(scene,"Logs/SiegeBackups/Yamajaki-pursuit-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".unity",true);
                 var m=UnityEngine.Object.FindFirstObjectByType<ChapterThreeSiege>();
+                m.arrivalPark.animator.applyRootMotion=false;m.arrivalCha.animator.applyRootMotion=false;
                 foreach(var surface in UnityEngine.Object.FindObjectsByType<Unity.AI.Navigation.NavMeshSurface>(FindObjectsSortMode.None))surface.AddData();
                 var old=m.arrivalCast.transform.Find("박진웅 추격 지시 연출");if(old)UnityEngine.Object.DestroyImmediate(old.gameObject);
                 var root=new GameObject("박진웅 추격 지시 연출").transform;root.SetParent(m.arrivalCast.transform);
@@ -29,11 +37,16 @@ namespace DeliveryService.Yun.Editor
                 for(int i=0;i<2;i++){
                     var start=m.arrivalPark.transform.position+new Vector3(-2.2f,0,i==0?1:-1.2f);
                     Require(NavMesh.SamplePosition(start,out var first,3,NavMesh.AllAreas),"Pursuer start navigation");
-                    Require(NavMesh.SamplePosition(m.escapeExit.position+Vector3.right*(2+i),out var end,4,NavMesh.AllAreas),"Pursuer destination navigation");
-                    var path=new NavMeshPath();Require(NavMesh.CalculatePath(first.position,end.position,NavMesh.AllAreas,path)&&path.status==NavMeshPathStatus.PathComplete,"Pursuer complete route "+i);
+                    var path=new NavMeshPath();bool found=false;
+                    foreach(var offset in new[]{Vector3.right*2,Vector3.right,Vector3.zero,Vector3.right*4}){
+                        if(!NavMesh.SamplePosition(m.escapeExit.position+offset,out var end,2,NavMesh.AllAreas))continue;
+                        if(NavMesh.CalculatePath(first.position,end.position,NavMesh.AllAreas,path)&&path.status==NavMeshPathStatus.PathComplete){found=true;break;}
+                    }
+                    Require(found,"Pursuer complete route "+i);
                     var route=path.corners.Select((p,n)=>Point("추격병 "+(i+1)+" 경로 "+n,p)).ToArray();
                     Require(route.Length>1,"Pursuer non-empty route");if(i==0)m.pursuitRouteA=route;else m.pursuitRouteB=route;
                     var guard=UnityEngine.Object.Instantiate(m.parkFighters[i].gameObject,root);guard.name="박진웅 지시를 받는 추격병 "+(i+1);
+                    var sash=guard.transform.Find("박진웅파 자주색 식별띠");if(sash)UnityEngine.Object.DestroyImmediate(sash.gameObject);
                     foreach(var behaviour in guard.GetComponentsInChildren<MonoBehaviour>(true))behaviour.enabled=false;
                     foreach(var agent in guard.GetComponentsInChildren<NavMeshAgent>(true))agent.enabled=false;
                     foreach(var body in guard.GetComponentsInChildren<Rigidbody>(true)){body.isKinematic=true;body.useGravity=false;}
@@ -159,7 +172,7 @@ namespace DeliveryService.Yun.Editor
                 yield return .2f;
             }
             Require(m.State==ChapterThreeSiege.Phase.RearEscape,"Arrival hands control to rear escape");
-            Require(Vector3.Distance(parkPosition,m.arrivalPark.transform.position)<.01f&&Vector3.Distance(chaPosition,m.arrivalCha.transform.position)<.01f,"Leader positions preserved");
+            Require(Vector3.Distance(parkPosition,m.arrivalPark.transform.position)<.01f&&Vector3.Distance(chaPosition,m.arrivalCha.transform.position)<.01f,"Leader positions preserved Park="+parkPosition+" -> "+m.arrivalPark.transform.position+" Cha="+chaPosition+" -> "+m.arrivalCha.transform.position);
             Require(m.arrivalPark.gameObject.activeSelf&&m.arrivalCha.gameObject.activeSelf,"Leaders restored after faction shot");
             Require(m.PursuersDispatched==2,"Both pursuers dispatched even on skip");
             Require(commandCaptured||SessionState.GetBool("Yun.Siege.EscapeSkip",false),"Pursuit command shown");
@@ -168,14 +181,40 @@ namespace DeliveryService.Yun.Editor
             Require(m.FactionFightActive && m.arrivalCast.activeSelf && m.HiddenCivilianCount>0,"Faction fight active and civilians remain hidden");
             Require(m.player.View.enabled && !m.dialogueRoot.activeSelf && m.player.GetComponent<PlayerMove>().isControllable,"Dialogue camera and controls released");
             yield return .3f;
+            Require(Vector3.Distance(m.pursuitGuards[0].transform.position,m.pursuitRouteA[0].position)>.1f&&Vector3.Distance(m.pursuitGuards[1].transform.position,m.pursuitRouteB[0].position)>.1f,"Both guards physically leave their command positions");
             var look=m.player.GetComponentInChildren<CameraMove>(true);Require(look.enabled && look.isControllable && Cursor.lockState==CursorLockMode.Locked && !m.player.IsDown,"Mouse look restored after last-second knockdown and cinematic");
             Require(!UnityEngine.Object.FindObjectsByType<AudioSource>(FindObjectsSortMode.None).Any(s=>s.isPlaying&&s.clip&&s.clip.name=="ShopArrivalThriller"),"Cutscene BGM stops on gameplay handoff");
             var mingi=m.previous.chapter.mingiActor;
-            var pausedPosition=mingi.transform.position;Time.timeScale=0;yield return .5f;Require(Vector3.Distance(pausedPosition,mingi.transform.position)<.01f,"Pause freezes escape movement");Time.timeScale=1;
+            var pausedPosition=mingi.transform.position;var pausedGuards=m.pursuitGuards.Select(g=>g.transform.position).ToArray();Time.timeScale=0;yield return .5f;
+            Require(Vector3.Distance(pausedPosition,mingi.transform.position)<.01f,"Pause freezes escape movement");
+            Require(m.pursuitGuards.Select((g,i)=>Vector3.Distance(g.transform.position,pausedGuards[i])<.01f).All(v=>v),"Pause freezes both pursuers");Time.timeScale=1;
             var cc=m.player.GetComponent<CharacterController>();
-            for(int i=0;i<240 && m.State==ChapterThreeSiege.Phase.RearEscape;i++){
-                cc.enabled=false;m.player.transform.position=mingi.transform.position-mingi.transform.forward*1.4f+Vector3.up*.1f;cc.enabled=true;
+            bool injurySeen=false,supportSeen=false,gateSeen=false;float supportStart=-1;bool alleyPauseChecked=false;
+            for(int i=0;i<650 && m.State!=ChapterThreeSiege.Phase.RearEscapeComplete;i++){
+                if(SessionState.GetBool("Yun.Siege.EscapeSkip",false)&&m.dialogueRoot.activeSelf)
+                    ((StoryCutscene.LineSkip)typeof(ChapterThreeSiege).GetField("skip",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(m)).Skipping=true;
+                if(m.State==ChapterThreeSiege.Phase.RearEscape){
+                    cc.enabled=false;m.player.transform.position=mingi.transform.position-mingi.transform.forward*1.4f+Vector3.up*.1f;cc.enabled=true;
+                }
+                if(m.State==ChapterThreeSiege.Phase.MingiWounded){
+                    if(!injurySeen&&m.subtitle.text.Contains("괜찮아")){ScreenCapture.CaptureScreenshot("Logs/siege-mingi-wounded.png");injurySeen=true;}
+                    if(!m.dialogueRoot.activeSelf){cc.enabled=false;m.player.transform.position=mingi.transform.position+Vector3.back*1.2f+Vector3.up*.5f;cc.enabled=true;m.HelpWoundedMingi();}
+                }
+                if(m.State==ChapterThreeSiege.Phase.SupportingMingi){
+                    if(supportStart<0)supportStart=Time.time;
+                    if(!supportSeen&&Time.time-supportStart>2){ScreenCapture.CaptureScreenshot("Logs/siege-mingi-support.png");supportSeen=true;}
+                    if(!alleyPauseChecked){var before=mingi.transform.position;var beforeGate=m.alleyGate.rotation;Time.timeScale=0;yield return .4f;Require(Vector3.Distance(before,mingi.transform.position)<.01f&&Quaternion.Angle(beforeGate,m.alleyGate.rotation)<.01f,"Pause freezes support and gate sequence");Time.timeScale=1;alleyPauseChecked=true;}
+                }
+                if(m.AlleyGateLocked&&!gateSeen&&m.subtitle.text.Contains("문 열어")){ScreenCapture.CaptureScreenshot("Logs/siege-gate-closed.png");gateSeen=true;}
                 yield return .2f;
+            }
+            if(m.alleyGate){
+                Require(m.MingiWasShot&&m.AlleyGateLocked,"Injury and locked gate are required before completion");
+                Require(m.player.transform.position.x<m.alleyGate.position.x&&mingi.transform.position.x>m.alleyGate.position.x,"Player and Mingi finish on opposite sides");
+                Require(Quaternion.Angle(m.alleyGate.localRotation,Quaternion.identity)<.1f,"Existing gate physically closed");
+                Require(Physics.RaycastAll(new Vector3(-6,1.5f,27),Vector3.right,2).Any(h=>h.transform.IsChildOf(m.alleyGate)),"Closed gate blocks return through doorway");
+                Require(!m.alleyPlayer.gameObject.activeSelf&&m.player.View.enabled&&m.player.GetComponent<PlayerMove>().isControllable,"Real player restored after separation");
+                Debug.Log("YUN_ALLEY_PLAY_PASS");
             }
             Require(m.EscapeDoorOpen,"Companion opens saved rear door");
             Require(m.State==ChapterThreeSiege.Phase.RearEscapeComplete,"Both characters reach alley");

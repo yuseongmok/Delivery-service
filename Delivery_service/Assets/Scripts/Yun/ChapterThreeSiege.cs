@@ -13,7 +13,7 @@ namespace DeliveryService.Yun
     [DefaultExecutionOrder(20000)]
     public sealed partial class ChapterThreeSiege : MonoBehaviour
     {
-        public enum Phase { Idle, Intro, Shutter, Weapon, Call, Defending, OpeningSecured, Reopening, Arrival, Failed, RearEscape, RearEscapeComplete }
+        public enum Phase { Idle, Intro, Shutter, Weapon, Call, Defending, OpeningSecured, Reopening, Arrival, Failed, RearEscape, RearEscapeComplete, MingiWounded, SupportingMingi, GateSeparation }
         public Phase State { get; private set; }
         public YamajakiCaptivityMission previous;
         public PlayerCombat player;
@@ -123,6 +123,7 @@ namespace DeliveryService.Yun
         void FrameSpeaker(string line)
         {
             if (!conversationCamera) return;
+            if(alleyFilm && alleyActiveShot){Shot(alleyActiveShot);return;}
             if(framingPursuitOrder && pursuitOrderShot){Shot(pursuitOrderShot);return;}
             framedDialogue=line;
             bool isPlayer = line.TrimStart().StartsWith("플레이어:");
@@ -332,6 +333,13 @@ namespace DeliveryService.Yun
             if (State == Phase.Idle || Time.timeScale <= 0) return;
             prompt.text = "";
             if (busy) return;
+            if(State==Phase.MingiWounded){
+                if(Vector3.Distance(player.transform.position,previous.chapter.mingiActor.transform.position)<3){
+                    prompt.text="F [민기 부축하기]";
+                    if(Keyboard.current!=null&&Keyboard.current.fKey.wasPressedThisFrame)HelpWoundedMingi();
+                }
+                return;
+            }
             if(State==Phase.RearEscape){TickRearEscape();return;}
             var target = State == Phase.Shutter ? shutterSwitch : State == Phase.Weapon ? weaponPoint : null;
             if (target && Near(target))
@@ -674,6 +682,7 @@ namespace DeliveryService.Yun
         }
         void OnDisable()
         {
+            StopAlleySequence();
             StopRearEscape();
             StopBattlePresentation();
             SetBattleCoverVisible(false);

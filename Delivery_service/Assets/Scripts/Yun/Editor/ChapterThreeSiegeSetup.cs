@@ -190,6 +190,8 @@ namespace DeliveryService.Yun.Editor
         {
             var m = UnityEngine.Object.FindFirstObjectByType<ChapterThreeSiege>();
             Require((bool)typeof(ChapterThreeSiege).GetMethod("BindGameplayPlayer",BindingFlags.NonPublic|BindingFlags.Instance).Invoke(m,null),"Current gameplay rig bound for siege validation");
+            for(var parent=m.player.transform;parent;parent=parent.parent)parent.gameObject.SetActive(true);
+            yield return .2f;
             Require(!m.BattleCoverVisible && !m.transform.Find("Yun 매장 외부 총격전 엄폐물").gameObject.activeSelf && !m.transform.Find("Yun 플레이어 매장 엄폐물").gameObject.activeSelf,"Indoor and outdoor battle cover hidden before mission");
             m.previous.enabled = false; m.previous.chapter.enabled = false;
             m.previous.StopAllCoroutines(); m.previous.chapter.StopAllCoroutines();

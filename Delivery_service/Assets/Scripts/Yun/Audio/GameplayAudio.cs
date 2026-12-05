@@ -14,6 +14,9 @@ namespace DeliveryService.Yun.Audio
         public static SoundHandle StartShopArrivalMusic() => AudioManager.Instance ? AudioManager.Instance.Play(SoundId.ShopArrivalMusic) : SoundHandle.Invalid;
         public static void ShopDefenseWarning(){if(AudioManager.Instance)AudioManager.Instance.Play(SoundId.ShopDefenseWarning);}
         public static void RearEscapeDoor(Vector3 position){if(AudioManager.Instance)AudioManager.Instance.PlayAt(SoundId.RearEscapeDoor,position);}
+        public static void AlleyShot(Vector3 position){if(AudioManager.Instance)AudioManager.Instance.PlayAt(SoundId.AlleyShot,position);}
+        public static SoundHandle AlleyGateMotor(Vector3 position)=>AudioManager.Instance?AudioManager.Instance.PlayAt(SoundId.AlleyGateMotor,position):SoundHandle.Invalid;
+        public static void AlleyLatch(Vector3 position){if(AudioManager.Instance)AudioManager.Instance.PlayAt(SoundId.AlleyLatch,position);}
         private static readonly FieldInfo BakingField = typeof(Oven).GetField("isBaking", BindingFlags.Instance | BindingFlags.NonPublic);
         private static readonly FieldInfo PizzaField = typeof(Oven).GetField("currentPizza", BindingFlags.Instance | BindingFlags.NonPublic);
         private Oven oven;

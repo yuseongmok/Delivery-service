@@ -182,6 +182,12 @@ namespace DeliveryService.Yun.Audio
         [InspectorName("챕터 3/탈출 뒷문 열기")]
         RearEscapeDoor = 932,
         [InspectorName("챕터 3/총격전 이후 컷신 BGM")]
-        ShopArrivalMusic = 933
+        ShopArrivalMusic = 933,
+        [InspectorName("챕터 3/민기 피격 총성")]
+        AlleyShot = 934,
+        [InspectorName("챕터 3/철창 구동")]
+        AlleyGateMotor = 935,
+        [InspectorName("챕터 3/철창 잠금")]
+        AlleyLatch = 936
     }
 }

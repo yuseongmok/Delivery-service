@@ -1,0 +1,168 @@
+using System.Collections;
+using System.Collections.Generic;
+using DeliveryService.Mok;
+using UnityEngine;
+using UnityEngine.Events;
+
+namespace DeliveryService.Yun
+{
+    public sealed partial class ChapterThreeSiege
+    {
+        [Header("Saved rear alley sacrifice sequence")]
+        public Transform alleyGate, gateButton, gateSwitchStand, gateInsideStand, gateOutsideStand;
+        public Transform injuryPoint, injuryShot, supportShot, gatePushShot, gateSwitchShot, gateFarewellShot;
+        public Transform gatePlayerSafeStand;
+        public Transform alleyShooterStand;
+        public GameObject alleyShooterGun;
+        public Transform[] woundedRoute;
+        public AftermathActor alleyPlayer;
+        public LineRenderer injuryTracer;
+        public float woundedWalkSpeed=1.15f, gateClosingSeconds=1.6f;
+        public UnityEvent onGateSeparationComplete;
+        [TextArea] public string[] injuryLines={"플레이어: 야! 괜찮아?","민기: 아.. 총은 다 내가 맞네..","플레이어: 일어나 부축해줄게"};
+        [TextArea] public string[] pursuitLines={"조직원: 저기다 저쪽으로 갔어!"};
+        [TextArea] public string[] gateLines={"플레이어: 뭐하는거야! 문 열어!","민기: 둘이 가면 둘 다 잡혀.","플레이어: 닥쳐. 널 두고는 안가!","민기: 나도 여기까지 와서 이러고 싶진 않았어.","민기: 누구보다 빨리 달릴 수 있지?"};
+        public bool MingiWasShot {get;private set;}
+        public bool AlleyGateLocked {get;private set;}
+        bool alleyFilm;
+        Transform alleyActiveShot;
+        readonly Dictionary<Renderer,bool> alleyHiddenPlayer=new Dictionary<Renderer,bool>();
+        Audio.SoundHandle gateMotor=Audio.SoundHandle.Invalid;
+
+        IEnumerator MingiInjury()
+        {
+            MingiWasShot=true;State=Phase.MingiWounded;busy=true;Lock();skip.Skipping=false;
+            var actor=previous.chapter.mingiActor;actor.walkSpeed=0;actor.rightContact=null;actor.leftContact=null;actor.reach=0;
+            if(pursuitRoutine!=null){StopCoroutine(pursuitRoutine);pursuitRoutine=null;}
+            foreach(var guard in pursuitGuards)guard.walkSpeed=0;
+            var shooter=pursuitGuards[0];shooter.walkSpeed=0;shooter.transform.SetPositionAndRotation(alleyShooterStand.position,alleyShooterStand.rotation);
+            shooter.rightContact=actor.animator.GetBoneTransform(HumanBodyBones.Chest);shooter.reach=1;
+            if(alleyShooterGun)alleyShooterGun.SetActive(true);
+            BeginDialogueCamera();dialogueRoot.SetActive(true);subtitle.text="";alleyFilm=true;alleyActiveShot=injuryShot;Shot(injuryShot);
+            if(mingiPistol)mingiPistol.SetActive(false);
+            yield return null;
+            var origin=alleyShooterGun?alleyShooterGun.transform.position:alleyShooterStand.position+Vector3.up*1.4f;
+            Audio.GameplayAudio.AlleyShot(origin);
+            if(injuryTracer){injuryTracer.gameObject.SetActive(true);injuryTracer.SetPosition(0,origin);injuryTracer.SetPosition(1,actor.transform.position+Vector3.up*1.1f);}
+            var standing=actor.transform.position;
+            for(float t=0;t<.65f&&!SkipAction();t+=Time.deltaTime){
+                float f=Mathf.SmoothStep(0,1,t/.65f);actor.seated=f;actor.forwardLean=32*f;actor.transform.position=standing-Vector3.up*.35f*f;
+                if(t>.09f&&injuryTracer)injuryTracer.gameObject.SetActive(false);yield return null;
+            }
+            if(injuryTracer)injuryTracer.gameObject.SetActive(false);
+            actor.seated=1;actor.forwardLean=32;actor.transform.position=standing-Vector3.up*.35f;
+            actor.leftContact=actor.animator.GetBoneTransform(HumanBodyBones.Spine);actor.reach=.8f;
+            yield return Dialogue(injuryLines,false,false);
+            alleyFilm=false;alleyActiveShot=null;EndDialogueCamera();dialogueRoot.SetActive(false);subtitle.text="";
+            SetObjective("뒷골목 탈출 · 다친 민기에게 다가가 부축하세요.");yield return Release();busy=false;
+        }
+        public void HelpWoundedMingi()
+        {
+            if(State!=Phase.MingiWounded||busy||Vector3.Distance(player.transform.position,previous.chapter.mingiActor.transform.position)>3)return;
+            busy=true;StartCoroutine(SupportAndSeparate());
+        }
+        void WarpAlleyPlayer(Vector3 ground,Quaternion rotation)
+        {
+            var cc=player.GetComponent<CharacterController>();bool enabled=cc&&cc.enabled;if(cc)cc.enabled=false;
+            float foot=cc?cc.height*.5f-cc.center.y+cc.skinWidth+.02f:0;
+            player.transform.SetPositionAndRotation(ground+Vector3.up*foot,rotation);
+            if(cc)cc.enabled=enabled;
+        }
+        void HideAlleyPlayer()
+        {
+            foreach(var renderer in player.GetComponentsInChildren<Renderer>(true)){alleyHiddenPlayer[renderer]=renderer.enabled;renderer.enabled=false;}
+        }
+        IEnumerator SupportAndSeparate()
+        {
+            State=Phase.SupportingMingi;Lock();skip.Skipping=false;alleyFilm=true;
+            BeginDialogueCamera();dialogueRoot.SetActive(true);subtitle.text="";alleyActiveShot=supportShot;Shot(supportShot);
+            var actor=previous.chapter.mingiActor;
+            HideAlleyPlayer();alleyPlayer.gameObject.SetActive(true);
+            actor.transform.rotation=Quaternion.LookRotation(Vector3.forward);actor.transform.position=injuryPoint.position;
+            alleyPlayer.transform.SetPositionAndRotation(actor.transform.position+Vector3.right*.62f,actor.transform.rotation);
+            actor.rightContact=alleyPlayer.animator.GetBoneTransform(HumanBodyBones.LeftShoulder);
+            alleyPlayer.leftContact=actor.animator.GetBoneTransform(HumanBodyBones.Spine);alleyPlayer.reach=1;
+            for(float t=0;t<1&&!SkipAction();t+=Time.deltaTime){actor.seated=1-t;actor.reach=t;actor.forwardLean=Mathf.Lerp(32,22,t);yield return null;}
+            actor.seated=0;actor.reach=1;actor.forwardLean=22;
+            for(int i=0;i<woundedRoute.Length;i++){
+                yield return WalkSupported(woundedRoute[i].position);
+                if(i==0){alleyActiveShot=gatePushShot;Shot(gatePushShot);yield return Dialogue(pursuitLines,false,false);subtitle.text="";}
+            }
+            State=Phase.GateSeparation;
+            actor.reach=0;actor.rightContact=null;alleyPlayer.reach=0;alleyPlayer.leftContact=null;
+            alleyActiveShot=gatePushShot;Shot(gatePushShot);
+            // Face-to-face contact before pushing; the player crosses while the gate is still open.
+            actor.transform.SetPositionAndRotation(gateInsideStand.position,Quaternion.LookRotation(Vector3.left));
+            alleyPlayer.transform.SetPositionAndRotation(gateInsideStand.position+Vector3.left*.65f,Quaternion.LookRotation(Vector3.right));
+            actor.rightContact=alleyPlayer.animator.GetBoneTransform(HumanBodyBones.Chest);actor.reach=1;
+            var pushStart=alleyPlayer.transform.position;
+            for(float t=0;t<.85f&&!SkipAction();t+=Time.deltaTime){
+                float f=Mathf.SmoothStep(0,1,t/.85f);alleyPlayer.transform.position=Vector3.Lerp(pushStart,gateOutsideStand.position,f);alleyPlayer.forwardLean=12*Mathf.Sin(f*Mathf.PI);actor.reach=1-f;yield return null;
+            }
+            alleyPlayer.transform.position=gateOutsideStand.position;alleyPlayer.forwardLean=0;actor.reach=0;actor.rightContact=null;
+            WarpAlleyPlayer(gateOutsideStand.position,Quaternion.LookRotation(Vector3.right));
+            yield return WalkAlleyActor(alleyPlayer,gatePlayerSafeStand.position,2.3f);
+            alleyPlayer.transform.rotation=Quaternion.LookRotation(Vector3.right);
+            WarpAlleyPlayer(gatePlayerSafeStand.position,alleyPlayer.transform.rotation);
+            yield return WalkAlleyActor(actor,gateSwitchStand.position,1.35f);
+            alleyActiveShot=gateSwitchShot;Shot(gateSwitchShot);
+            actor.transform.rotation=Quaternion.LookRotation(Vector3.ProjectOnPlane(gateButton.position-actor.transform.position,Vector3.up));
+            actor.rightContact=gateButton;
+            for(float t=0;t<.45f&&!SkipAction();t+=Time.deltaTime){actor.reach=t/.45f;yield return null;}
+            actor.reach=1;Audio.GameplayAudio.AlleyLatch(gateButton.position);
+            yield return CloseAlleyGate();
+            actor.reach=0;actor.rightContact=null;
+            yield return WalkAlleyActor(actor,gateInsideStand.position,1.15f);
+            actor.transform.rotation=Quaternion.LookRotation(Vector3.left);actor.forwardLean=18;
+            alleyActiveShot=gateFarewellShot;Shot(gateFarewellShot);
+            if(mingiPistol)mingiPistol.SetActive(true);
+            yield return Dialogue(gateLines,false,false);
+            alleyFilm=false;alleyActiveShot=null;RestoreAlleyPlayer();
+            player.View.transform.localRotation=Quaternion.identity;
+            player.GetComponentInChildren<CameraMove>(true)?.SyncViewFromTransform();
+            EndDialogueCamera();dialogueRoot.SetActive(false);subtitle.text="";
+            State=Phase.RearEscapeComplete;SetObjective("뒷골목 탈출 · 민기가 철창을 잠갔습니다. 확보된 길로 이동하세요.");
+            if(escapeMarker)escapeMarker.gameObject.SetActive(false);
+            yield return Release();busy=false;onRearEscapeComplete?.Invoke();onGateSeparationComplete?.Invoke();
+        }
+        IEnumerator WalkSupported(Vector3 goal)
+        {
+            var actor=previous.chapter.mingiActor;
+            while(Vector3.Distance(actor.transform.position,goal)>.05f&&!SkipAction()){
+                var heading=Vector3.ProjectOnPlane(goal-actor.transform.position,Vector3.up);
+                actor.transform.rotation=Quaternion.RotateTowards(actor.transform.rotation,Quaternion.LookRotation(heading),120*Time.deltaTime);
+                actor.transform.position=Vector3.MoveTowards(actor.transform.position,goal,woundedWalkSpeed*Time.deltaTime);
+                actor.walkSpeed=woundedWalkSpeed;alleyPlayer.walkSpeed=woundedWalkSpeed;
+                alleyPlayer.transform.SetPositionAndRotation(actor.transform.position+actor.transform.right*.62f,actor.transform.rotation);
+                WarpAlleyPlayer(alleyPlayer.transform.position,alleyPlayer.transform.rotation);yield return null;
+            }
+            actor.transform.position=goal;actor.walkSpeed=0;alleyPlayer.walkSpeed=0;
+            alleyPlayer.transform.SetPositionAndRotation(goal+actor.transform.right*.62f,actor.transform.rotation);
+        }
+        IEnumerator WalkAlleyActor(AftermathActor actor,Vector3 goal,float speed)
+        {
+            while(Vector3.Distance(actor.transform.position,goal)>.04f&&!SkipAction()){
+                actor.transform.rotation=Quaternion.RotateTowards(actor.transform.rotation,Quaternion.LookRotation(Vector3.ProjectOnPlane(goal-actor.transform.position,Vector3.up)),180*Time.deltaTime);
+                actor.transform.position=Vector3.MoveTowards(actor.transform.position,goal,speed*Time.deltaTime);actor.walkSpeed=speed;yield return null;
+            }
+            actor.transform.position=goal;actor.walkSpeed=0;
+        }
+        IEnumerator CloseAlleyGate()
+        {
+            var open=alleyGate.localRotation;gateMotor=Audio.GameplayAudio.AlleyGateMotor(gateButton.position);
+            alleyActiveShot=gatePushShot;Shot(gatePushShot);
+            for(float t=0;t<gateClosingSeconds&&!SkipAction();t+=Time.deltaTime){alleyGate.localRotation=Quaternion.Slerp(open,Quaternion.identity,Mathf.SmoothStep(0,1,t/gateClosingSeconds));yield return null;}
+            alleyGate.localRotation=Quaternion.identity;Physics.SyncTransforms();AlleyGateLocked=true;
+            gateMotor.Stop();Audio.GameplayAudio.AlleyLatch(gateButton.position);
+        }
+        void RestoreAlleyPlayer(){
+            foreach(var pair in alleyHiddenPlayer)if(pair.Key)pair.Key.enabled=pair.Value;alleyHiddenPlayer.Clear();
+            if(alleyPlayer){alleyPlayer.walkSpeed=0;alleyPlayer.reach=0;alleyPlayer.gameObject.SetActive(false);}
+        }
+        void StopAlleySequence(){
+            gateMotor.Stop();RestoreAlleyPlayer();alleyFilm=false;alleyActiveShot=null;if(injuryTracer)injuryTracer.gameObject.SetActive(false);
+            if(alleyShooterGun)alleyShooterGun.SetActive(false);
+            if(previous&&previous.chapter&&previous.chapter.mingiActor){var actor=previous.chapter.mingiActor;actor.seated=0;actor.forwardLean=0;actor.leftContact=null;actor.rightContact=null;}
+        }
+    }
+}

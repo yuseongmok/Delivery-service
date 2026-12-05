@@ -25,7 +25,7 @@ namespace DeliveryService.Yun
         bool framingPursuitOrder;
         readonly System.Collections.Generic.HashSet<EnemyLocationMarker> hiddenFightMarkers=new System.Collections.Generic.HashSet<EnemyLocationMarker>();
         void RefreshFightMarkers(){
-            if(dialogueRoot.activeSelf && State==Phase.Arrival){foreach(var marker in FindObjectsByType<EnemyLocationMarker>(FindObjectsSortMode.None))if(marker.enabled){hiddenFightMarkers.Add(marker);marker.enabled=false;}}
+            if(dialogueRoot.activeSelf && (State==Phase.Arrival||alleyFilm)){foreach(var marker in FindObjectsByType<EnemyLocationMarker>(FindObjectsSortMode.None))if(marker.enabled){hiddenFightMarkers.Add(marker);marker.enabled=false;}}
             else RestoreFightMarkers();
         }
         void RestoreFightMarkers(){foreach(var marker in hiddenFightMarkers)if(marker)marker.enabled=true;hiddenFightMarkers.Clear();}
@@ -50,6 +50,7 @@ namespace DeliveryService.Yun
         IEnumerator BeginRearEscape()
         {
             if(!arrivalCast || !arrivalPark || !arrivalCha || !escapeExit){Debug.LogError("Saved rear escape references missing",this);yield break;}
+            arrivalPark.animator.applyRootMotion=false;arrivalCha.animator.applyRootMotion=false;
             arrivalCast.SetActive(true);
             foreach(var fighter in parkFighters)if(fighter){fighter.gameObject.SetActive(true);fighter.ExternalAttackControl=true;fighter.Npc.ExternalControl=true;}
             // A skipped car approach must still initialize the next required story state.
@@ -168,6 +169,9 @@ namespace DeliveryService.Yun
         {
             var actor=previous.chapter.mingiActor;
             if(escapeDoorBusy)return;
+            if(alleyGate && EscapeDoorOpen && !MingiWasShot && actor.transform.position.z>=injuryPoint.position.z-.25f){
+                busy=true;StartCoroutine(MingiInjury());return;
+            }
             bool inside=escapeWaypoint<mingiEscapePath.Length;
             Vector3 goal=inside?mingiEscapePath[escapeWaypoint].position:escapeExit.position;
             if(Vector3.Distance(actor.transform.position,player.transform.position)>8){actor.walkSpeed=0;actor.lookTarget=player.transform;actor.lookWeight=.65f;return;}
@@ -203,10 +207,10 @@ namespace DeliveryService.Yun
         }
         void UpdateEscapeMarker()
         {
-            if(!escapeMarker)return;bool show=State==Phase.RearEscape && !dialogueRoot.activeSelf;
+            if(!escapeMarker)return;bool show=(State==Phase.RearEscape||State==Phase.MingiWounded) && !dialogueRoot.activeSelf;
             escapeMarker.gameObject.SetActive(show);if(!show)return;
-            var target=EscapeDoorOpen?escapeExit.position:previous.mingiInside.position;
-            StoryTargetDiamond.Place(escapeMarker,player.View,target+Vector3.up*1.4f,player.transform.position,EscapeDoorOpen?"탈출 골목":"매장 뒷문");
+            var target=State==Phase.MingiWounded?previous.chapter.mingiActor.transform.position:EscapeDoorOpen?escapeExit.position:previous.mingiInside.position;
+            StoryTargetDiamond.Place(escapeMarker,player.View,target+Vector3.up*1.4f,player.transform.position,State==Phase.MingiWounded?"민기 · 부축":EscapeDoorOpen?"탈출 골목":"매장 뒷문");
         }
         void StopRearEscape()
         {
