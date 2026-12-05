@@ -71,6 +71,7 @@ namespace DeliveryService.Woong.Ch4
 
         private Ch4EnemyPoseAndRig rig;
         private NavMeshAgent agent;
+        private CapsuleCollider bodyCapsule;
         private GameObject weaponInstance;
         private Transform muzzlePoint;
         private Transform headTarget;
@@ -86,6 +87,8 @@ namespace DeliveryService.Woong.Ch4
         private float nextPathUpdateTime;
         private int burstShotsLeft;
         private float peekSide = 1f;
+        private float wallSlideSign = 1f;
+        private float nextWallSlideFlipTime;
         private Vector3 coverHidePos;
         private Vector3 coverPeekPos;
         private Vector3 sniperAimPoint;
@@ -98,10 +101,12 @@ namespace DeliveryService.Woong.Ch4
         {
             initialPosition = transform.position;
             initialRotation = transform.rotation;
+            wallSlideSign = Random.value > 0.5f ? 1f : -1f;
 
             rig = GetComponent<Ch4EnemyPoseAndRig>();
             if (rig == null) rig = gameObject.AddComponent<Ch4EnemyPoseAndRig>();
             rig.InitializeRig();
+            bodyCapsule = GetComponent<CapsuleCollider>();
 
             agent = GetComponent<NavMeshAgent>();
             if (agent == null && ResolveBehavior() != Ch4EnemyBehaviorMode.HighGroundSniper)
@@ -112,6 +117,13 @@ namespace DeliveryService.Woong.Ch4
                 agent.speed = moveSpeed;
                 agent.acceleration = 14f;
                 agent.angularSpeed = 360f;
+            }
+            if (agent != null)
+            {
+                agent.obstacleAvoidanceType = ObstacleAvoidanceType.HighQualityObstacleAvoidance;
+                agent.autoBraking = true;
+                // 전투 개시 전(대기/컷신 중)에는 NavMesh 경고를 피하고 위치를 고정한다.
+                agent.enabled = false;
             }
 
             if (rig.Animator != null && rig.Animator.isHuman)
@@ -317,15 +329,27 @@ namespace DeliveryService.Woong.Ch4
                 return;
             }
 
-            if (NavMesh.SamplePosition(transform.position, out NavMeshHit hit, 2.5f, NavMesh.AllAreas))
+            // 먼저 바로 발밑 가까운 NavMesh를 찾고, 없을 때만 벽 너머 워프를 방지하며 넓게 탐색한다.
+            bool foundValid = NavMesh.SamplePosition(transform.position, out NavMeshHit hit, 1.25f, NavMesh.AllAreas);
+            if (!foundValid && NavMesh.SamplePosition(transform.position, out NavMeshHit wideHit, 2.8f, NavMesh.AllAreas))
+            {
+                if (!HasWallObstacleBetween(transform.position, wideHit.position))
+                {
+                    hit = wideHit;
+                    foundValid = true;
+                }
+            }
+
+            if (foundValid)
             {
                 agent.enabled = true;
                 agent.speed = weaponType == Ch4EnemyWeaponType.BaseballBat ? moveSpeed * 1.25f : moveSpeed;
+                agent.stoppingDistance = weaponType == Ch4EnemyWeaponType.BaseballBat ? 1.45f : 0.25f;
                 agent.Warp(hit.position);
             }
             else
             {
-                // NavMesh가 구워지지 않은 구역에서도 에러 없이 직접 이동/사격하도록 안전하게 비활성화
+                // NavMesh가 구워지지 않은 구역에서는 물리 충돌 체크 폴백 이동을 사용한다.
                 agent.enabled = false;
             }
         }
@@ -453,7 +477,7 @@ namespace DeliveryService.Woong.Ch4
             rig.IsAiming = false;
             rig.BatSwingPhase = 0f;
 
-            if (distToPlayer <= 2.15f)
+            if (distToPlayer <= 2.15f && HasLineOfSight(GetPlayerTargetPoint()))
             {
                 StopMoving();
                 state = CombatState.MeleeSwing;
@@ -479,7 +503,7 @@ namespace DeliveryService.Woong.Ch4
             {
                 meleeDamageApplied = true;
                 float dist = Vector3.Distance(transform.position, playerPos);
-                if (dist <= 2.55f)
+                if (dist <= 2.55f && HasLineOfSight(GetPlayerTargetPoint()))
                 {
                     var vit = Ch4CombatCoordinator.Instance?.PlayerVitality;
                     if (vit != null)
@@ -879,13 +903,25 @@ namespace DeliveryService.Woong.Ch4
             float dist = delta.magnitude;
             if (dist < 0.2f) return true;
 
-            if (Physics.Raycast(origin, delta / dist, out RaycastHit hit, dist, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            var hits = Physics.RaycastAll(origin, delta / dist, dist, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            if (hits == null || hits.Length == 0) return true;
+
+            float nearestDist = float.MaxValue;
+            Transform nearestTf = null;
+            for (int i = 0; i < hits.Length; i++)
             {
-                if (hit.transform.IsChildOf(transform)) return true;
-                var playerTf = Ch4CombatCoordinator.Instance?.PlayerTransform;
-                return playerTf != null && hit.transform.IsChildOf(playerTf);
+                var h = hits[i];
+                if (h.collider == null || h.transform.IsChildOf(transform)) continue;
+                if (h.distance < nearestDist)
+                {
+                    nearestDist = h.distance;
+                    nearestTf = h.transform;
+                }
             }
-            return true;
+
+            if (nearestTf == null) return true;
+            var playerTf = Ch4CombatCoordinator.Instance?.PlayerTransform;
+            return playerTf != null && nearestTf.IsChildOf(playerTf);
         }
 
         private void MoveToward(Vector3 destination, float speed)
@@ -893,31 +929,256 @@ namespace DeliveryService.Woong.Ch4
             if (agent != null && agent.enabled && agent.isOnNavMesh)
             {
                 agent.speed = speed;
+                agent.stoppingDistance = state == CombatState.MeleeChase ? 1.45f : 0.25f;
                 agent.isStopped = false;
                 if (Time.time >= nextPathUpdateTime)
                 {
-                    agent.SetDestination(destination);
-                    nextPathUpdateTime = Time.time + 0.25f;
+                    Vector3 targetOnNav = destination;
+                    if (NavMesh.SamplePosition(destination, out NavMeshHit destHit, 3.0f, NavMesh.AllAreas))
+                    {
+                        targetOnNav = destHit.position;
+                    }
+                    agent.SetDestination(targetOnNav);
+                    nextPathUpdateTime = Time.time + 0.22f;
                 }
                 rig.CurrentMoveSpeed = agent.velocity.magnitude;
             }
             else
             {
-                // NavMesh 미적용 구역 폴백 이동
-                Vector3 delta = destination - transform.position;
-                delta.y = 0f;
-                if (delta.sqrMagnitude > 0.05f)
+                MoveFallbackWithWallCollision(destination, speed);
+            }
+        }
+
+        /// <summary>
+        /// NavMesh가 구워지지 않았거나 끊긴 구역에서도 벽·건물 콜라이더를 절대 통과하지 않도록
+        /// 캡슐 캐스트, 벽면 슬라이드, 터널링 방지 레이캐스트, 겹침 해제(Depenetration)를 적용한다.
+        /// </summary>
+        private void MoveFallbackWithWallCollision(Vector3 destination, float speed)
+        {
+            ResolveHorizontalWallDepenetration();
+
+            Vector3 delta = destination - transform.position;
+            delta.y = 0f;
+            float remaining = delta.magnitude;
+            if (remaining <= 0.22f)
+            {
+                rig.CurrentMoveSpeed = 0f;
+                return;
+            }
+
+            Vector3 desiredDir = delta / remaining;
+            float stepDist = Mathf.Min(speed * Time.deltaTime, remaining);
+            if (stepDist <= 0.0001f)
+            {
+                rig.CurrentMoveSpeed = 0f;
+                return;
+            }
+
+            const float castRadius = 0.36f;
+            const float skinWidth = 0.12f;
+            Vector3 moveDir = desiredDir;
+            float allowedDist = stepDist;
+
+            if (TryFindBlockingWall(transform.position, desiredDir, stepDist + skinWidth, castRadius, out RaycastHit wallHit))
+            {
+                Vector3 flatNormal = new Vector3(wallHit.normal.x, 0f, wallHit.normal.z);
+                if (flatNormal.sqrMagnitude < 0.0001f) flatNormal = -desiredDir;
+                flatNormal.Normalize();
+
+                // 벽 정면으로 파고드는 성분을 제거하고 벽면을 따라 미끄러질 방향을 계산한다.
+                Vector3 slideDir = Vector3.ProjectOnPlane(desiredDir, flatNormal);
+                slideDir.y = 0f;
+
+                if (slideDir.sqrMagnitude < 0.04f)
                 {
-                    Vector3 dir = delta.normalized;
-                    transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(dir, Vector3.up), 320f * Time.deltaTime);
-                    transform.position += dir * (speed * Time.deltaTime);
-                    rig.CurrentMoveSpeed = speed;
+                    // 벽과 거의 수직으로 마주한 경우 좌/우 접선 중 열려 있는 쪽을 선택한다.
+                    Vector3 tangentA = Vector3.Cross(Vector3.up, flatNormal).normalized * wallSlideSign;
+                    Vector3 tangentB = -tangentA;
+                    bool aBlocked = TryFindBlockingWall(transform.position, tangentA, stepDist + skinWidth + 0.25f, castRadius, out _);
+                    bool bBlocked = TryFindBlockingWall(transform.position, tangentB, stepDist + skinWidth + 0.25f, castRadius, out _);
+
+                    if (!aBlocked)
+                    {
+                        slideDir = tangentA;
+                    }
+                    else if (!bBlocked)
+                    {
+                        if (Time.time >= nextWallSlideFlipTime)
+                        {
+                            wallSlideSign = -wallSlideSign;
+                            nextWallSlideFlipTime = Time.time + 0.8f;
+                        }
+                        slideDir = tangentB;
+                    }
+                    else
+                    {
+                        FacePointSmooth(destination, 320f);
+                        rig.CurrentMoveSpeed = 0f;
+                        return;
+                    }
                 }
                 else
                 {
-                    rig.CurrentMoveSpeed = 0f;
+                    slideDir.Normalize();
+                }
+
+                // 슬라이드 방향에도 다른 벽/모서리가 있으면 전진하지 않고 안전하게 정지한다.
+                if (TryFindBlockingWall(transform.position, slideDir, stepDist + skinWidth, castRadius, out RaycastHit slideHit))
+                {
+                    float safeSlide = Mathf.Max(0f, slideHit.distance - skinWidth);
+                    if (safeSlide <= 0.01f)
+                    {
+                        FacePointSmooth(destination, 320f);
+                        rig.CurrentMoveSpeed = 0f;
+                        return;
+                    }
+                    allowedDist = Mathf.Min(stepDist * 0.85f, safeSlide);
+                }
+                else
+                {
+                    allowedDist = stepDist * 0.85f;
+                }
+
+                moveDir = slideDir;
+            }
+
+            Vector3 nextPos = transform.position + moveDir * allowedDist;
+
+            // 얇은 단일 메쉬 벽 터널링 방지용 중앙 레이캐스트 재검증
+            if (HasWallObstacleBetween(transform.position, nextPos + moveDir * 0.15f))
+            {
+                FacePointSmooth(destination, 320f);
+                rig.CurrentMoveSpeed = 0f;
+                return;
+            }
+
+            nextPos = SnapPositionToGround(nextPos);
+            transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(moveDir, Vector3.up), 320f * Time.deltaTime);
+            transform.position = nextPos;
+            rig.CurrentMoveSpeed = allowedDist / Mathf.Max(0.0001f, Time.deltaTime);
+        }
+
+        private bool TryFindBlockingWall(Vector3 fromPos, Vector3 direction, float maxDistance, float radius, out RaycastHit nearestHit)
+        {
+            nearestHit = default;
+            Vector3 p1 = fromPos + Vector3.up * 0.48f;
+            Vector3 p2 = fromPos + Vector3.up * 1.48f;
+
+            var hits = Physics.CapsuleCastAll(p1, p2, radius, direction, maxDistance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            if (hits == null || hits.Length == 0) return false;
+
+            float bestDist = float.MaxValue;
+            bool found = false;
+            for (int i = 0; i < hits.Length; i++)
+            {
+                var h = hits[i];
+                if (h.collider == null || h.collider.isTrigger) continue;
+                if (h.transform.IsChildOf(transform)) continue;
+                // 완만한 바닥 경사(약 50도 이하)는 벽으로 취급하지 않는다.
+                if (h.normal.y > 0.65f) continue;
+
+                if (h.distance < bestDist)
+                {
+                    bestDist = h.distance;
+                    nearestHit = h;
+                    found = true;
                 }
             }
+            return found;
+        }
+
+        private bool HasWallObstacleBetween(Vector3 fromPos, Vector3 toPos)
+        {
+            Vector3 origin = fromPos + Vector3.up * 0.9f;
+            Vector3 target = toPos + Vector3.up * 0.9f;
+            Vector3 delta = target - origin;
+            float dist = delta.magnitude;
+            if (dist < 0.02f) return false;
+
+            var hits = Physics.RaycastAll(origin, delta / dist, dist, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            if (hits == null || hits.Length == 0) return false;
+
+            for (int i = 0; i < hits.Length; i++)
+            {
+                var h = hits[i];
+                if (h.collider == null || h.collider.isTrigger) continue;
+                if (h.transform.IsChildOf(transform)) continue;
+                if (h.normal.y > 0.7f) continue;
+                return true;
+            }
+            return false;
+        }
+
+        private void ResolveHorizontalWallDepenetration()
+        {
+            if (bodyCapsule == null) bodyCapsule = GetComponent<CapsuleCollider>();
+            if (bodyCapsule == null || !bodyCapsule.enabled) return;
+
+            Vector3 p1 = transform.position + Vector3.up * 0.55f;
+            Vector3 p2 = transform.position + Vector3.up * 1.45f;
+            var overlaps = Physics.OverlapCapsule(p1, p2, bodyCapsule.radius + 0.02f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            if (overlaps == null || overlaps.Length == 0) return;
+
+            var playerTf = Ch4CombatCoordinator.Instance?.PlayerTransform;
+            // 바닥과 겹치지 않도록 캡슐을 살짝 들어 올린 위치 기준으로 정적 벽과의 겹침만 수평으로 밀어낸다.
+            Vector3 liftedPos = transform.position + Vector3.up * 0.2f;
+
+            for (int i = 0; i < overlaps.Length; i++)
+            {
+                var col = overlaps[i];
+                if (col == null || !col.enabled || col.isTrigger) continue;
+                if (col.transform.IsChildOf(transform)) continue;
+                if (playerTf != null && col.transform.IsChildOf(playerTf)) continue;
+                if (col.GetComponentInParent<Ch4EnemyUnit>() != null || col.GetComponentInParent<Ch4MidBossAI>() != null) continue;
+
+                if (Physics.ComputePenetration(
+                    bodyCapsule, liftedPos, transform.rotation,
+                    col, col.transform.position, col.transform.rotation,
+                    out Vector3 penDir, out float penDist))
+                {
+                    if (Mathf.Abs(penDir.y) > 0.55f) continue;
+                    Vector3 horizontalPush = new Vector3(penDir.x, 0f, penDir.z);
+                    if (horizontalPush.sqrMagnitude > 0.0001f)
+                    {
+                        transform.position += horizontalPush.normalized * Mathf.Min(penDist + 0.02f, 0.45f);
+                        liftedPos = transform.position + Vector3.up * 0.2f;
+                    }
+                }
+            }
+        }
+
+        private Vector3 SnapPositionToGround(Vector3 candidatePos)
+        {
+            Vector3 rayOrigin = candidatePos + Vector3.up * 0.9f;
+            var hits = Physics.RaycastAll(rayOrigin, Vector3.down, 2.4f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            if (hits == null || hits.Length == 0) return candidatePos;
+
+            float bestY = float.MinValue;
+            bool found = false;
+            var playerTf = Ch4CombatCoordinator.Instance?.PlayerTransform;
+
+            for (int i = 0; i < hits.Length; i++)
+            {
+                var h = hits[i];
+                if (h.collider == null || h.collider.isTrigger) continue;
+                if (h.transform.IsChildOf(transform)) continue;
+                if (playerTf != null && h.transform.IsChildOf(playerTf)) continue;
+                if (h.collider.GetComponentInParent<Ch4EnemyUnit>() != null || h.collider.GetComponentInParent<Ch4MidBossAI>() != null) continue;
+                if (h.normal.y < 0.55f) continue;
+                if (h.point.y > candidatePos.y + 0.55f) continue;
+
+                if (h.point.y > bestY)
+                {
+                    bestY = h.point.y;
+                    found = true;
+                }
+            }
+
+            if (found)
+            {
+                candidatePos.y = Mathf.MoveTowards(candidatePos.y, bestY, Time.deltaTime * 10f);
+            }
+            return candidatePos;
         }
 
         private void StopMoving()
@@ -925,6 +1186,7 @@ namespace DeliveryService.Woong.Ch4
             if (agent != null && agent.enabled && agent.isOnNavMesh)
             {
                 agent.isStopped = true;
+                agent.ResetPath();
             }
             rig.CurrentMoveSpeed = 0f;
         }
