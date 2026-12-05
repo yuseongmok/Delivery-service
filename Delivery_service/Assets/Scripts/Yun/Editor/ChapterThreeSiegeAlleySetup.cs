@@ -10,6 +10,37 @@ namespace DeliveryService.Yun.Editor
 {
     public static partial class ChapterThreeSiegeSetup
     {
+        public static void PolishAlleyFallBatch(){
+            try{
+                var scene=EditorSceneManager.OpenScene("Assets/Scenes/YamajakiChapter.unity");
+                EditorSceneManager.SaveScene(scene,"Logs/SiegeBackups/Yamajaki-push-fall-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".unity",true);
+                var m=UnityEngine.Object.FindFirstObjectByType<ChapterThreeSiege>();
+                m.gatePlayerSafeStand.position=new Vector3(-7.7f,.08f,28.5f);
+                m.supportTravelSeconds=3.5f;m.pushFallSeconds=1.25f;
+                Require(Vector2.Distance(new Vector2(-5,25.1f),new Vector2(-7.7f,28.5f))>4.1f,"Fallen player outside full gate sweep");
+                EditorUtility.SetDirty(m);EditorSceneManager.MarkSceneDirty(scene);EditorSceneManager.SaveScene(scene);AssetDatabase.SaveAssets();
+                ArrivalRecoveryTestBatch();
+            }catch(Exception ex){Debug.LogException(ex);EditorApplication.Exit(1);}
+        }
+        static int RemoveOversizedAlleyGun(ChapterThreeSiege m){
+            var guns=m.GetComponentsInChildren<Transform>(true).Where(t=>t.name=="민기 피격 사수 권총").ToArray();
+            foreach(var gun in guns)UnityEngine.Object.DestroyImmediate(gun.gameObject);
+            return guns.Length;
+        }
+        public static void RemoveAlleyGunBatch(){
+            try{
+                var scene=EditorSceneManager.OpenScene("Assets/Scenes/YamajakiChapter.unity");
+                System.IO.Directory.CreateDirectory("Logs/SiegeBackups");
+                EditorSceneManager.SaveScene(scene,"Logs/SiegeBackups/Yamajaki-remove-alley-gun-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".unity",true);
+                var m=UnityEngine.Object.FindFirstObjectByType<ChapterThreeSiege>();
+                int count=RemoveOversizedAlleyGun(m);
+                Require(m.alleyShooterStand&&m.injuryTracer,"Shot effect references preserved");
+                EditorUtility.SetDirty(m);EditorSceneManager.MarkSceneDirty(scene);EditorSceneManager.SaveScene(scene);
+                EditorSceneManager.OpenScene(scene.path);
+                Require(!UnityEngine.Object.FindObjectsByType<Transform>(FindObjectsInactive.Include,FindObjectsSortMode.None).Any(t=>t.name=="민기 피격 사수 권총"),"Oversized gun absent from saved scene");
+                Debug.Log("YUN_ALLEY_GUN_REMOVED count="+count);EditorApplication.Exit(0);
+            }catch(Exception ex){Debug.LogException(ex);EditorApplication.Exit(1);}
+        }
         public static void InstallAlleyBatch()
         {
             try{
@@ -41,10 +72,7 @@ namespace DeliveryService.Yun.Editor
                 var nearby=passage.GetComponentsInChildren<Renderer>(true).Where(r=>r.gameObject.activeInHierarchy&&r.transform!=existing&&!r.transform.IsChildOf(m.alleyGate)&&r.bounds.size.magnitude<.7f&&Vector3.Distance(r.bounds.center,existing.position)<.8f&&r.sharedMaterial&&r.sharedMaterial.color.r>r.sharedMaterial.color.g*1.7f).FirstOrDefault();
                 if(nearby){UnityEngine.Object.DestroyImmediate(existing.gameObject);m.gateButton=nearby.transform;m.gateSwitchStand.position=new Vector3(m.gateButton.position.x+.65f,.08f,m.gateButton.position.z-.25f);}
                 m.alleyShooterStand=Point("민기 피격 사수 · 뒷문 안쪽",new Vector3(9.9f,.08f,18.9f));m.alleyShooterStand.LookAt(m.injuryPoint.position);
-                if(m.alleyShooterGun)UnityEngine.Object.DestroyImmediate(m.alleyShooterGun);
-                var gun=(GameObject)PrefabUtility.InstantiatePrefab(WeaponCatalog.Model(WeaponKind.Pistol),m.pursuitGuards[0].animator.GetBoneTransform(HumanBodyBones.RightHand));
-                gun.name="민기 피격 사수 권총";gun.transform.localPosition=Vector3.zero;gun.transform.localRotation=Quaternion.Euler(0,90,90);
-                foreach(var collider in gun.GetComponentsInChildren<Collider>())UnityEngine.Object.DestroyImmediate(collider);gun.SetActive(false);m.alleyShooterGun=gun;
+                RemoveOversizedAlleyGun(m);
                 m.injuryShot=Shot("민기 피격 카메라",new Vector3(10.5f,1.9f,23.7f),new Vector3(9.2f,.95f,20.7f));
                 m.supportShot=Shot("민기 부축 카메라",new Vector3(10.55f,2.1f,26.8f),new Vector3(9.1f,1.1f,23.8f));
                 m.gatePushShot=Shot("밀치기와 철창 닫힘 카메라",new Vector3(-11.8f,2.15f,28.3f),new Vector3(-4.3f,1.2f,27.3f));

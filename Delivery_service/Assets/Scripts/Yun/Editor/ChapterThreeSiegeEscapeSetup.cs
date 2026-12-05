@@ -179,6 +179,7 @@ namespace DeliveryService.Yun.Editor
             Require(captured || SessionState.GetBool("Yun.Siege.EscapeSkip",false),"Normal arrival displays Park dialogue");
             Require(SessionState.GetBool("Yun.Siege.EscapeSkip",false) || parkShots>0&&otherShots>0,"Both factions visibly fire during the establishing shot: "+parkShots+"/"+otherShots);
             Require(m.FactionFightActive && m.arrivalCast.activeSelf && m.HiddenCivilianCount>0,"Faction fight active and civilians remain hidden");
+            for(int n=0;n<20&&(!m.player.GetComponent<PlayerMove>().isControllable||m.dialogueRoot.activeSelf);n++)yield return .1f;
             Require(m.player.View.enabled && !m.dialogueRoot.activeSelf && m.player.GetComponent<PlayerMove>().isControllable,"Dialogue camera and controls released");
             yield return .3f;
             Require(Vector3.Distance(m.pursuitGuards[0].transform.position,m.pursuitRouteA[0].position)>.1f&&Vector3.Distance(m.pursuitGuards[1].transform.position,m.pursuitRouteB[0].position)>.1f,"Both guards physically leave their command positions");
@@ -189,7 +190,7 @@ namespace DeliveryService.Yun.Editor
             Require(Vector3.Distance(pausedPosition,mingi.transform.position)<.01f,"Pause freezes escape movement");
             Require(m.pursuitGuards.Select((g,i)=>Vector3.Distance(g.transform.position,pausedGuards[i])<.01f).All(v=>v),"Pause freezes both pursuers");Time.timeScale=1;
             var cc=m.player.GetComponent<CharacterController>();
-            bool injurySeen=false,supportSeen=false,gateSeen=false;float supportStart=-1;bool alleyPauseChecked=false;
+            bool injurySeen=false,supportSeen=false,gateSeen=false,fallSeen=false;float supportStart=-1;bool alleyPauseChecked=false;
             for(int i=0;i<650 && m.State!=ChapterThreeSiege.Phase.RearEscapeComplete;i++){
                 if(SessionState.GetBool("Yun.Siege.EscapeSkip",false)&&m.dialogueRoot.activeSelf)
                     ((StoryCutscene.LineSkip)typeof(ChapterThreeSiege).GetField("skip",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(m)).Skipping=true;
@@ -198,7 +199,14 @@ namespace DeliveryService.Yun.Editor
                 }
                 if(m.State==ChapterThreeSiege.Phase.MingiWounded){
                     if(!injurySeen&&m.subtitle.text.Contains("괜찮아")){ScreenCapture.CaptureScreenshot("Logs/siege-mingi-wounded.png");injurySeen=true;}
-                    if(!m.dialogueRoot.activeSelf){cc.enabled=false;m.player.transform.position=mingi.transform.position+Vector3.back*1.2f+Vector3.up*.5f;cc.enabled=true;m.HelpWoundedMingi();}
+                    if(!m.dialogueRoot.activeSelf){
+                        cc.enabled=false;m.player.transform.position=mingi.transform.position+Vector3.back*1.2f+Vector3.up*.5f;cc.enabled=true;
+                        UnityEngine.InputSystem.InputSystem.QueueStateEvent(UnityEngine.InputSystem.Keyboard.current,new UnityEngine.InputSystem.LowLevel.KeyboardState(UnityEngine.InputSystem.Key.F));
+                        yield return .15f;
+                        UnityEngine.InputSystem.InputSystem.QueueStateEvent(UnityEngine.InputSystem.Keyboard.current,new UnityEngine.InputSystem.LowLevel.KeyboardState());
+                        Require(m.State==ChapterThreeSiege.Phase.SupportingMingi,"F starts support without skipping the cinematic");
+                        Require(!((StoryCutscene.LineSkip)typeof(ChapterThreeSiege).GetField("skip",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(m)).Skipping,"Help key is not reused as skip");
+                    }
                 }
                 if(m.State==ChapterThreeSiege.Phase.SupportingMingi){
                     if(supportStart<0)supportStart=Time.time;
@@ -206,10 +214,15 @@ namespace DeliveryService.Yun.Editor
                     if(!alleyPauseChecked){var before=mingi.transform.position;var beforeGate=m.alleyGate.rotation;Time.timeScale=0;yield return .4f;Require(Vector3.Distance(before,mingi.transform.position)<.01f&&Quaternion.Angle(beforeGate,m.alleyGate.rotation)<.01f,"Pause freezes support and gate sequence");Time.timeScale=1;alleyPauseChecked=true;}
                 }
                 if(m.AlleyGateLocked&&!gateSeen&&m.subtitle.text.Contains("문 열어")){ScreenCapture.CaptureScreenshot("Logs/siege-gate-closed.png");gateSeen=true;}
+                if(m.PlayerPushedDown&&!m.AlleyGateLocked&&!fallSeen){
+                    Require(m.alleyPlayer.walkSpeed==0&&Vector3.Dot(m.alleyPlayer.transform.up,Vector3.up)<.4f,"Player remains fallen outside gate before it closes");
+                    ScreenCapture.CaptureScreenshot("Logs/siege-gate-push-fall.png");fallSeen=true;
+                }
                 yield return .2f;
             }
             if(m.alleyGate){
                 Require(m.MingiWasShot&&m.AlleyGateLocked,"Injury and locked gate are required before completion");
+                Require(m.PlayerPushedDown,"Push ends in a fall, not a walk");
                 Require(m.player.transform.position.x<m.alleyGate.position.x&&mingi.transform.position.x>m.alleyGate.position.x,"Player and Mingi finish on opposite sides");
                 Require(Quaternion.Angle(m.alleyGate.localRotation,Quaternion.identity)<.1f,"Existing gate physically closed");
                 Require(Physics.RaycastAll(new Vector3(-6,1.5f,27),Vector3.right,2).Any(h=>h.transform.IsChildOf(m.alleyGate)),"Closed gate blocks return through doorway");

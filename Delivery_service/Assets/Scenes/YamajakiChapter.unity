@@ -30356,77 +30356,6 @@ NavMeshObstacle:
   m_CarveOnlyStationary: 1
   m_Center: {x: 0, y: 0, z: 0}
   m_TimeToStationary: 0.5
---- !u!1001 &244223110
-PrefabInstance:
-  m_ObjectHideFlags: 0
-  serializedVersion: 2
-  m_Modification:
-    serializedVersion: 3
-    m_TransformParent: {fileID: 390449831}
-    m_Modifications:
-    - target: {fileID: 4529288384513579205, guid: becd1a835bf185c4285761858f4ffcea, type: 3}
-      propertyPath: m_Name
-      value: "\uBBFC\uAE30 \uD53C\uACA9 \uC0AC\uC218 \uAD8C\uCD1D"
-      objectReference: {fileID: 0}
-    - target: {fileID: 4529288384513579205, guid: becd1a835bf185c4285761858f4ffcea, type: 3}
-      propertyPath: m_IsActive
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 8553091138345579051, guid: becd1a835bf185c4285761858f4ffcea, type: 3}
-      propertyPath: m_LocalPosition.x
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 8553091138345579051, guid: becd1a835bf185c4285761858f4ffcea, type: 3}
-      propertyPath: m_LocalPosition.y
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 8553091138345579051, guid: becd1a835bf185c4285761858f4ffcea, type: 3}
-      propertyPath: m_LocalPosition.z
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 8553091138345579051, guid: becd1a835bf185c4285761858f4ffcea, type: 3}
-      propertyPath: m_LocalRotation.w
-      value: 0.5
-      objectReference: {fileID: 0}
-    - target: {fileID: 8553091138345579051, guid: becd1a835bf185c4285761858f4ffcea, type: 3}
-      propertyPath: m_LocalRotation.x
-      value: 0.5
-      objectReference: {fileID: 0}
-    - target: {fileID: 8553091138345579051, guid: becd1a835bf185c4285761858f4ffcea, type: 3}
-      propertyPath: m_LocalRotation.y
-      value: 0.5
-      objectReference: {fileID: 0}
-    - target: {fileID: 8553091138345579051, guid: becd1a835bf185c4285761858f4ffcea, type: 3}
-      propertyPath: m_LocalRotation.z
-      value: 0.5
-      objectReference: {fileID: 0}
-    - target: {fileID: 8553091138345579051, guid: becd1a835bf185c4285761858f4ffcea, type: 3}
-      propertyPath: m_LocalEulerAnglesHint.x
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 8553091138345579051, guid: becd1a835bf185c4285761858f4ffcea, type: 3}
-      propertyPath: m_LocalEulerAnglesHint.y
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 8553091138345579051, guid: becd1a835bf185c4285761858f4ffcea, type: 3}
-      propertyPath: m_LocalEulerAnglesHint.z
-      value: 0
-      objectReference: {fileID: 0}
-    m_RemovedComponents: []
-    m_RemovedGameObjects: []
-    m_AddedGameObjects: []
-    m_AddedComponents: []
-  m_SourcePrefab: {fileID: 100100000, guid: becd1a835bf185c4285761858f4ffcea, type: 3}
---- !u!4 &244223111 stripped
-Transform:
-  m_CorrespondingSourceObject: {fileID: 8553091138345579051, guid: becd1a835bf185c4285761858f4ffcea, type: 3}
-  m_PrefabInstance: {fileID: 244223110}
-  m_PrefabAsset: {fileID: 0}
---- !u!1 &244223112 stripped
-GameObject:
-  m_CorrespondingSourceObject: {fileID: 4529288384513579205, guid: becd1a835bf185c4285761858f4ffcea, type: 3}
-  m_PrefabInstance: {fileID: 244223110}
-  m_PrefabAsset: {fileID: 0}
 --- !u!1 &244299796
 GameObject:
   m_ObjectHideFlags: 0
@@ -51701,7 +51630,6 @@ Transform:
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 1969655285}
-  - {fileID: 244223111}
   m_Father: {fileID: 731091043}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &392114396
@@ -227465,7 +227393,7 @@ Transform:
   m_GameObject: {fileID: 1732098334}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: -9.3, y: 0.08, z: 27}
+  m_LocalPosition: {x: -7.7, y: 0.08, z: 28.5}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -267614,7 +267542,6 @@ MonoBehaviour:
   gateFarewellShot: {fileID: 188453457}
   gatePlayerSafeStand: {fileID: 1732098335}
   alleyShooterStand: {fileID: 1937713494}
-  alleyShooterGun: {fileID: 244223112}
   woundedRoute:
   - {fileID: 218945282}
   - {fileID: 1728150901}
@@ -267638,6 +267565,8 @@ MonoBehaviour:
   - "\uBBFC\uAE30: \uB098\uB3C4 \uC5EC\uAE30\uAE4C\uC9C0 \uC640\uC11C \uC774\uB7EC\uACE0
     \uC2F6\uC9C4 \uC54A\uC558\uC5B4."
   - "\uBBFC\uAE30: \uB204\uAD6C\uBCF4\uB2E4 \uBE68\uB9AC \uB2EC\uB9B4 \uC218 \uC788\uC9C0?"
+  pushFallSeconds: 1.25
+  supportTravelSeconds: 3.5
   battleHud: {fileID: 1366396955}
   failurePanel: {fileID: 1431149481}
   battleTitle: {fileID: 757891048}
