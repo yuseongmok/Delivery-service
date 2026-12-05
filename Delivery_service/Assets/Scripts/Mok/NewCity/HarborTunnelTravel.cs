@@ -350,20 +350,11 @@ namespace DeliveryService.Mok.NewCity
                     targetBike.bikeCamera.SetActive(false);
                 }
 
-                if (targetBike.TryGetComponent<Rigidbody>(out var rb))
-                {
-                    bool wasKinematic = rb.isKinematic;
-                    rb.isKinematic = true;
-                    rb.position = targetBikePos;
-                    rb.rotation = targetBikeRot;
-                    rb.isKinematic = wasKinematic;
-                    if (!rb.isKinematic)
-                    {
-                        rb.Sleep();
-                    }
-                }
-
-                targetBike.transform.SetPositionAndRotation(targetBikePos, targetBikeRot);
+                // 오토바이는 물리 구(sphereRB)를 따라다니므로 본체만 옮기면 원래 자리로 돌아간다. 구와 본체를 함께 옮긴다.
+                var anchor = new GameObject("터널 오토바이 배치").transform;
+                anchor.SetPositionAndRotation(targetBikePos, targetBikeRot);
+                targetBike.RespawnBike(anchor);
+                Destroy(anchor.gameObject);
                 Physics.SyncTransforms();
             }
         }

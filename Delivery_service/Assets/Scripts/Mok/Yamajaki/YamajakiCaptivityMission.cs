@@ -98,6 +98,15 @@ namespace DeliveryService.Mok
         [Tooltip("쫓아오는 부하 발소리 크기(공간음). 가까워질수록 커진다.")]
         [Range(0, 1)] public float chaseStepVolume = .35f;
         [Min(.3f)] public float catchDistance = 1f;
+        [Tooltip("골목 철창(철문 회전축). 비우면 피날레(ChapterThreeSiege)의 alleyGate를 쓴다. 지나간 뒤 [F]로 닫아야 부하를 따돌린다.")]
+        public Transform alleyGate;
+        [Tooltip("철창 닫기 스위치. 비우면 피날레의 gateButton(안쪽 철창 닫기 스위치)을 쓴다. 없으면 철창 가운데에서 닫는다.")]
+        public Transform gateButton;
+        [Tooltip("철창에서 이 거리 안에 오면 안내 표시가 닫기 스위치를 가리킨다.")]
+        [Min(1)] public float gateMarkerDistance = 18f;
+        [Min(1)] public float gateReachDistance = 3.2f;
+        [Min(.1f)] public float gateCloseSeconds = .45f;
+        [TextArea(1, 2)] public string gateBlockedLine = "부하: 이런! 문 열어!";
 
         [Header("매장 뒷문")]
         public Transform backDoorKnock;
@@ -156,6 +165,8 @@ namespace DeliveryService.Mok
         bool guardWatching, cameraLocked, pressing;
         float guardTimer, chaseRepath, chaseStartsAt;
         bool guardReleased;
+        // 철창: 처음 회전값(열림)을 기억해 추격을 다시 할 때와 뒷문 장면에서 되돌린다(피날레가 열린 철창에서 시작한다).
+        Quaternion gateOpen; bool gateKnown, gateClosed, gateClosing, guardBlocked; Coroutine gateRoutine;
         int routeIndex;
         float nextStepAt; bool leftFoot;
         AudioClip[] chaseSteps;
@@ -390,11 +401,24 @@ namespace DeliveryService.Mok
             if (State == Phase.Idle && chapter && player && player.gameObject.activeInHierarchy && View
                 && chapter.CurrentStage != ChpaterYamajaki.Stage.Abducted && chapter.CurrentStage != ChpaterYamajaki.Stage.ArrivedFinal)
             { viewRestPosition = View.transform.localPosition; viewRestKnown = true; }
+            HidePhoneDuringAbduction(chapter && chapter.CurrentStage == ChpaterYamajaki.Stage.Abducted);
             if (Time.timeScale <= 0) return;
             if (State == Phase.Stealth) UpdateStealth();
             else if (State == Phase.Chase) UpdateChase();
             UpdateBackDoorMarker();
             HideMoney();
+        }
+
+        // 골목 납치 컷신(ChpaterYamajaki) 동안 손에 든 핸드폰이 공중에 떠 보이지 않게 모델과 화면을 끈다.
+        readonly List<Component> hiddenPhone = new List<Component>();
+        void HidePhoneDuringAbduction(bool hide)
+        {
+            if (!hide) { foreach (var c in hiddenPhone) { if (c is Renderer r && r) r.enabled = true; else if (c is Canvas cv && cv) cv.enabled = true; } hiddenPhone.Clear(); return; }
+            if (hiddenPhone.Count > 0 || !player) return;
+            var phone = player.GetComponentInChildren<PhoneController>(true);
+            if (!phone || !phone.VisualRoot) return;
+            foreach (var r in phone.VisualRoot.GetComponentsInChildren<Renderer>(true)) if (r.enabled) { r.enabled = false; hiddenPhone.Add(r); }
+            foreach (var cv in phone.VisualRoot.GetComponentsInChildren<Canvas>(true)) if (cv.enabled) { cv.enabled = false; hiddenPhone.Add(cv); }
         }
 
         void UpdateStealth()
@@ -526,6 +550,7 @@ namespace DeliveryService.Mok
             // 부하는 건물 안에 있다가 플레이어가 조금 멀어지면 뛰쳐나온다.
             guardReleased = false;
             routeIndex = 0;
+            ResetGate();
             if (guardAgent && guardAgent.enabled) guardAgent.enabled = false;
             if (guard) guard.gameObject.SetActive(false);
             // 두드려야 하는 뒷문은 닫아 둔다.
@@ -538,10 +563,15 @@ namespace DeliveryService.Mok
         {
             if (!player) return;
             if (!guardReleased && outsideArrival && Flat(player.transform.position - outsideArrival.position).magnitude >= guardSpawnDistance) ReleaseGuard();
+            if (CanCloseGate() && PrologueKeyboard.Pressed(Key.F)) { gateRoutine = StartCoroutine(CloseGate()); return; }
+            bool atDoor = backDoorKnock && Flat(player.transform.position - backDoorKnock.position).magnitude < 1.8f;
             if (guardReleased && guard && guardAgent && guardAgent.enabled && guardAgent.isOnNavMesh)
             {
                 guardAgent.isStopped = false;
-                if (Time.time >= chaseRepath) { chaseRepath = Time.time + .2f; guardAgent.SetDestination(player.transform.position); }
+                // 철창에 막힌 부하는 철창 앞까지만 온다. 철창을 안 닫고 뒷문에 오면 부하가 전력으로 덮친다.
+                if (guardBlocked) { if (Time.time >= chaseRepath) { chaseRepath = Time.time + .5f; guardAgent.SetDestination(GuardSideOfGate()); } }
+                else if (Time.time >= chaseRepath) { chaseRepath = Time.time + .2f; guardAgent.SetDestination(player.transform.position); }
+                if (atDoor && !gateClosed && !guardBlocked) guardAgent.speed = Mathf.Max(guardAgent.speed, PlayerRunSpeed() + 4);
                 float speed = guardAgent.velocity.magnitude;
                 guard.walkSpeed = speed;
                 // 달리는 속도에 맞춰 발을 딛는다(보폭 약 2m). 등 뒤에서 점점 가까워지는 소리로 긴장감을 준다.
@@ -552,10 +582,55 @@ namespace DeliveryService.Mok
                     steps.pitch = Random.Range(.94f, 1.04f);
                     steps.PlayOneShot(chaseSteps[leftFoot ? 0 : 1], chaseStepVolume * Random.Range(.85f, 1f) * SuppliedAudio.Volume);
                 }
-                if (Flat(guard.transform.position - player.transform.position).magnitude < catchDistance) { StartCoroutine(ChaseCaught()); return; }
+                if (!guardBlocked && Flat(guard.transform.position - player.transform.position).magnitude < catchDistance) { StartCoroutine(ChaseCaught()); return; }
             }
-            if (backDoorKnock && Flat(player.transform.position - backDoorKnock.position).magnitude < 1.8f && PrologueKeyboard.Pressed(Key.F))
+            // 철창을 닫지 않았으면 문을 두드릴 틈 없이 붙잡힌다.
+            if (atDoor && (gateClosed || !Gate) && PrologueKeyboard.Pressed(Key.F))
                 StartCoroutine(BackDoor());
+        }
+
+        Transform Gate
+        {
+            get
+            {
+                if (!alleyGate || !gateButton) { var siege = FindFirstObjectByType<DeliveryService.Yun.ChapterThreeSiege>(FindObjectsInactive.Include); if (siege) { if (!alleyGate) alleyGate = siege.alleyGate; if (!gateButton) gateButton = siege.gateButton; } }
+                if (alleyGate && !gateKnown) { gateOpen = alleyGate.localRotation; gateKnown = true; }
+                return alleyGate;
+            }
+        }
+        // 철창 가운데(회전축에서 닫힌 문짝 방향으로 문 폭의 절반).
+        Vector3 GateCenter => Gate ? Gate.parent.TransformPoint(Gate.localPosition + Vector3.forward * 1.9f) : Vector3.zero;
+        // 닫힌 철창 면에서 부하 쪽으로 1.2m 떨어진 자리.
+        Vector3 GuardSideOfGate()
+        {
+            var normal = Flat(Gate.parent ? Gate.parent.TransformDirection(Vector3.right) : Vector3.right).normalized;
+            return GateCenter + normal * (Vector3.Dot(guard.transform.position - GateCenter, normal) >= 0 ? 1.2f : -1.2f);
+        }
+        // 뒷문까지 남은 길이 철창보다 짧으면 철창을 지나온 것이다.
+        bool PastGate(Vector3 at) => backDoorKnock && PathLength(at, backDoorKnock.position) < PathLength(GateCenter, backDoorKnock.position) - .5f;
+        bool CanCloseGate() => State == Phase.Chase && Gate && !gateClosed && !gateClosing && player && Flat(player.transform.position - GateSwitch).magnitude < gateReachDistance && PastGate(player.transform.position);
+        Vector3 GateSwitch => Gate && gateButton ? gateButton.position : GateCenter;
+
+        void ResetGate()
+        {
+            if (gateRoutine != null) { StopCoroutine(gateRoutine); gateRoutine = null; }
+            gateClosed = gateClosing = guardBlocked = false;
+            if (Gate) { Gate.localRotation = gateOpen; Physics.SyncTransforms(); }
+        }
+
+        IEnumerator CloseGate()
+        {
+            gateClosing = true;
+            // 부하가 아직 철창 앞쪽이면 막힌다. 이미 지나왔으면 닫아도 소용없다.
+            guardBlocked = !guardReleased || !guard || !PastGate(guard.transform.position);
+            if (sfx && metal) sfx.PlayOneShot(metal, .5f * SuppliedAudio.Volume);
+            var from = Gate.localRotation;
+            for (float t = 0; t < gateCloseSeconds; t += Time.deltaTime) { Gate.localRotation = Quaternion.Slerp(from, Quaternion.identity, Mathf.SmoothStep(0, 1, t / gateCloseSeconds)); yield return null; }
+            Gate.localRotation = Quaternion.identity; Physics.SyncTransforms();
+            gateClosed = true; gateClosing = false;
+            if (guardBlocked && State == Phase.Chase) Speak(gateBlockedLine);
+            yield return new WaitForSeconds(2.5f);
+            if (State == Phase.Chase) Speak("");
         }
 
         // 건물에서 부하가 뛰쳐나온다. 속도는 곧장 뒷문으로 뛰면 finishMargin만큼 앞서 도착하도록, 플레이어 달리기보다 조금 빠르게 정한다.
@@ -612,9 +687,12 @@ namespace DeliveryService.Mok
             for (int i = count - 1; i >= routeIndex; i--)
                 if (backDoorRoute[i] && Flat(player.transform.position - backDoorRoute[i].position).magnitude < routeReachDistance) { routeIndex = i + 1; break; }
             bool atDoor = routeIndex >= count;
-            Vector3 target = atDoor ? backDoorKnock.position : backDoorRoute[routeIndex].position;
+            Vector3 target = atDoor ? backDoorKnock.position : backDoorRoute[routeIndex].position + Vector3.up * 1.6f;
+            if (atDoor) target += Vector3.up * 1.6f;
             string label = atDoor ? "매장 뒷문" : routeIndex == 0 ? "골목 입구" : "골목";
-            StoryTargetDiamond.Place(backDoorMarker, View, target + Vector3.up * 1.6f, player.transform.position, label);
+            // 철창 근처에서는 닫기 스위치를 가리킨다.
+            if (Gate && !gateClosed && !gateClosing && Flat(player.transform.position - GateCenter).magnitude < gateMarkerDistance) { target = GateSwitch + Vector3.up * .3f; label = "철창 닫기 스위치 [F]"; }
+            StoryTargetDiamond.Place(backDoorMarker, View, target, player.transform.position, label);
         }
 
         IEnumerator ChaseCaught()
@@ -644,6 +722,7 @@ namespace DeliveryService.Mok
             // 부하는 모퉁이 너머에서 놓쳤다.
             if (guardAgent && guardAgent.enabled) { guardAgent.isStopped = true; guardAgent.enabled = false; }
             if (guard) guard.gameObject.SetActive(false);
+            ResetGate();
             skip.Skipping = false;
             StoryCutscene.Enter(this);
             Frame(true);
@@ -971,8 +1050,10 @@ namespace DeliveryService.Mok
                 GUI.color = old;
                 if (NearSwitch()) DrawPrompt("[F] 묶인 손으로 스위치 누르기");
             }
+            else if (CanCloseGate())
+                DrawPrompt("[F] 철창 닫기");
             else if (State == Phase.Chase && backDoorKnock && player && Flat(player.transform.position - backDoorKnock.position).magnitude < 1.8f)
-                DrawPrompt("[F] 뒷문 두드리기");
+                DrawPrompt(gateClosed || !Gate ? "[F] 뒷문 두드리기" : "철창을 닫지 않았다!");
         }
 
         static void DrawPrompt(string text)

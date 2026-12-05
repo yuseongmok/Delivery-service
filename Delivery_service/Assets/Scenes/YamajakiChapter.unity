@@ -71591,6 +71591,10 @@ PrefabInstance:
     serializedVersion: 3
     m_TransformParent: {fileID: 0}
     m_Modifications:
+    - target: {fileID: 419296202397423872, guid: f6935f66a386ceb4ba2a2e035ee831c0, type: 3}
+      propertyPath: bike
+      value: 
+      objectReference: {fileID: 1273304458}
     - target: {fileID: 1222322243157587019, guid: f6935f66a386ceb4ba2a2e035ee831c0, type: 3}
       propertyPath: m_LocalPosition.x
       value: 0.88
@@ -164261,6 +164265,17 @@ PrefabInstance:
       insertIndex: -1
       addedObject: {fileID: 365565758}
   m_SourcePrefab: {fileID: 100100000, guid: 81d25a522820ace41a0074f256e0dd27, type: 3}
+--- !u!114 &1273304458 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 4043730130739108070, guid: 81d25a522820ace41a0074f256e0dd27, type: 3}
+  m_PrefabInstance: {fileID: 1273304457}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1688833739}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b828a4f0be0010b498c9307b9743d701, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::MotorcycleController
 --- !u!1 &1273442270
 GameObject:
   m_ObjectHideFlags: 0
@@ -229684,6 +229699,12 @@ MonoBehaviour:
   routeReachDistance: 4
   chaseStepVolume: 0.35
   catchDistance: 1
+  alleyGate: {fileID: 0}
+  gateButton: {fileID: 0}
+  gateMarkerDistance: 18
+  gateReachDistance: 3.2
+  gateCloseSeconds: 0.45
+  gateBlockedLine: "\uBD80\uD558: \uC774\uB7F0! \uBB38 \uC5F4\uC5B4!"
   backDoorKnock: {fileID: 2079699403}
   backDoorLeaf: {fileID: 1040211916}
   backDoorClosedYaw: 0
