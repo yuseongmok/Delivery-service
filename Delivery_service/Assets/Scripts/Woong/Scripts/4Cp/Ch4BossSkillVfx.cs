@@ -13,7 +13,8 @@ namespace DeliveryService.Woong.Ch4
     {
         public static Material CreateGlowingMaterial(Color color, bool additive = true)
         {
-            Shader shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
+            Shader shader = Ch4SharedAssets.FindSafeUnlitShader();
+            if (shader == null) return null;
             var mat = new Material(shader);
             if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 1f); // Transparent
             if (mat.HasProperty("_Blend")) mat.SetFloat("_Blend", additive ? 2f : 0f);
@@ -563,9 +564,12 @@ namespace DeliveryService.Woong.Ch4
 
         private void BuildShards(float radius)
         {
-            Shader shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
-            shardMat = new Material(shader);
-            Ch4BossVfxUtil.SetMaterialColor(shardMat, new Color(0.28f, 0.25f, 0.22f, 1f));
+            Shader shader = Ch4SharedAssets.FindSafeLitShader();
+            if (shader != null)
+            {
+                shardMat = new Material(shader);
+                Ch4BossVfxUtil.SetMaterialColor(shardMat, new Color(0.28f, 0.25f, 0.22f, 1f));
+            }
 
             int count = 12;
             for (int i = 0; i < count; i++)

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using DeliveryService.Woong.Ch4;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace DeliveryService.Mok
 {
@@ -8,10 +9,65 @@ namespace DeliveryService.Mok
     {
         public static readonly List<HelicopterCombatProjectile> ActiveEnemyMissiles = new List<HelicopterCombatProjectile>();
 
+        private static Material sharedPlayerTracerMat;
+        private static Material sharedEnemyTracerMat;
+        private static Material sharedMissileMat;
+        private static Material sharedTrailMat;
+        private static Material sharedBurstMat;
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStaticRegistry()
         {
             ActiveEnemyMissiles.Clear();
+            DestroyCachedMaterial(ref sharedPlayerTracerMat);
+            DestroyCachedMaterial(ref sharedEnemyTracerMat);
+            DestroyCachedMaterial(ref sharedMissileMat);
+            DestroyCachedMaterial(ref sharedTrailMat);
+            DestroyCachedMaterial(ref sharedBurstMat);
+        }
+
+        private static void DestroyCachedMaterial(ref Material mat)
+        {
+            if (mat != null)
+            {
+                Destroy(mat);
+                mat = null;
+            }
+        }
+
+        private static Material GetProjectileMaterial(bool byPlayer, bool missile)
+        {
+            if (missile)
+            {
+                if (sharedMissileMat == null)
+                    sharedMissileMat = Ch4SharedAssets.CreateSafeUnlitMaterial(new Color(1f, 0.26f, 0.12f, 1f), "Heli_MissileMat");
+                return sharedMissileMat;
+            }
+
+            if (byPlayer)
+            {
+                if (sharedPlayerTracerMat == null)
+                    sharedPlayerTracerMat = Ch4SharedAssets.CreateSafeUnlitMaterial(new Color(1f, 0.92f, 0.25f, 1f), "Heli_PlayerTracerMat");
+                return sharedPlayerTracerMat;
+            }
+
+            if (sharedEnemyTracerMat == null)
+                sharedEnemyTracerMat = Ch4SharedAssets.CreateSafeUnlitMaterial(new Color(1f, 0.48f, 0.10f, 1f), "Heli_EnemyTracerMat");
+            return sharedEnemyTracerMat;
+        }
+
+        private static Material GetTrailMaterial()
+        {
+            if (sharedTrailMat == null)
+                sharedTrailMat = Ch4SharedAssets.CreateSafeTrailMaterial("Heli_MissileTrailMat");
+            return sharedTrailMat;
+        }
+
+        private static Material GetBurstMaterial()
+        {
+            if (sharedBurstMat == null)
+                sharedBurstMat = Ch4SharedAssets.CreateSafeUnlitMaterial(new Color(1f, 0.62f, 0.16f, 1f), "Heli_BurstMat");
+            return sharedBurstMat;
         }
 
         public bool isMissile;
@@ -250,10 +306,10 @@ namespace DeliveryService.Mok
             var mr = burst.GetComponent<MeshRenderer>();
             if (mr != null)
             {
-                Shader sh = Shader.Find("Unlit/Color") ?? Shader.Find("Standard");
-                var mat = new Material(sh);
-                mat.color = new Color(1f, 0.62f, 0.16f);
-                mr.sharedMaterial = mat;
+                Material mat = GetBurstMaterial();
+                if (mat != null) mr.sharedMaterial = mat;
+                mr.shadowCastingMode = ShadowCastingMode.Off;
+                mr.receiveShadows = false;
             }
 
             burst.AddComponent<MissileBurstFader>();
@@ -290,15 +346,19 @@ namespace DeliveryService.Mok
             Destroy(go.GetComponent<Collider>());
 
             go.transform.position = pos;
+            if (dir.sqrMagnitude > 0.001f)
+            {
+                go.transform.rotation = Quaternion.LookRotation(dir.normalized);
+            }
             go.transform.localScale = missile ? new Vector3(0.72f, 0.72f, 2.7f) : new Vector3(0.16f, 0.16f, 3.0f);
 
             var mr = go.GetComponent<MeshRenderer>();
             if (mr != null)
             {
-                Shader sh = Shader.Find("Unlit/Color") ?? Shader.Find("Standard");
-                Material mat = new Material(sh);
-                mat.color = missile ? new Color(1f, 0.26f, 0.12f) : (byPlayer ? new Color(1f, 0.92f, 0.25f) : new Color(1f, 0.48f, 0.1f));
-                mr.sharedMaterial = mat;
+                Material mat = GetProjectileMaterial(byPlayer, missile);
+                if (mat != null) mr.sharedMaterial = mat;
+                mr.shadowCastingMode = ShadowCastingMode.Off;
+                mr.receiveShadows = false;
             }
 
             if (missile)
@@ -307,8 +367,10 @@ namespace DeliveryService.Mok
                 trail.time = 0.85f;
                 trail.startWidth = 0.65f;
                 trail.endWidth = 0.06f;
-                Shader sh = Shader.Find("Sprites/Default") ?? Shader.Find("Unlit/Color");
-                trail.material = new Material(sh);
+                trail.shadowCastingMode = ShadowCastingMode.Off;
+                trail.receiveShadows = false;
+                Material tmat = GetTrailMaterial();
+                if (tmat != null) trail.sharedMaterial = tmat;
                 trail.startColor = new Color(1f, 0.50f, 0.16f, 0.95f);
                 trail.endColor = new Color(0.95f, 0.95f, 0.95f, 0f);
             }

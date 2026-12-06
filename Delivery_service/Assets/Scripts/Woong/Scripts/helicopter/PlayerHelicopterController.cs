@@ -250,9 +250,36 @@ namespace DeliveryService.Mok
             var stockRecall = playerRoot.GetComponent<BikeRecall>();
             if (stockRecall) stockRecall.enabled = false;
             var stockPhone = playerRoot.GetComponentInChildren<PhoneController>(true);
-            if (stockPhone) stockPhone.enabled = false;
+            if (stockPhone)
+            {
+                stockPhone.ClosePhone();
+                stockPhone.enabled = false;
+            }
             var stockHover = playerRoot.GetComponentInChildren<InteractHoverManager>(true);
             if (stockHover) stockHover.enabled = false;
+
+            foreach (var wr in playerRoot.GetComponentsInChildren<WaterRescue>(true))
+            {
+                if (wr != null) wr.enabled = false;
+            }
+            foreach (var av in playerRoot.GetComponentsInChildren<PlayerAvatar>(true))
+            {
+                if (av == null) continue;
+                av.enabled = false;
+                av.gameObject.SetActive(false);
+            }
+            foreach (var prb in playerRoot.GetComponentsInChildren<Rigidbody>(true))
+            {
+                if (prb != null) prb.isKinematic = true;
+            }
+            foreach (var col in playerRoot.GetComponentsInChildren<Collider>(true))
+            {
+                if (col != null) col.enabled = false;
+            }
+            foreach (var rend in playerRoot.GetComponentsInChildren<Renderer>(true))
+            {
+                if (rend != null) rend.enabled = false;
+            }
 
             if (seatAnchor != null)
             {
@@ -272,6 +299,10 @@ namespace DeliveryService.Mok
                 var ears = playerViewCam.GetComponent<AudioListener>();
                 if (ears) ears.enabled = false;
             }
+
+            // 밀폐된 헬기 조종석에 탑승한 상태이므로 플레이어 본체 오브젝트를 비활성화해
+            // 기체 아래 공중에 캐릭터가 떠 보이거나 텀블링/물 구조 로직이 개입하지 않도록 차단한다.
+            playerRoot.gameObject.SetActive(false);
 
             EnsureHelicopterCamera();
             helicopterCamera.enabled = true;
@@ -515,8 +546,28 @@ namespace DeliveryService.Mok
             OnFlareDeployed?.Invoke(diverted);
         }
 
+        private static Material sharedFlareMat;
+        private static Material sharedFlareTrailMat;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetFlareMaterials()
+        {
+            if (sharedFlareMat != null) { Destroy(sharedFlareMat); sharedFlareMat = null; }
+            if (sharedFlareTrailMat != null) { Destroy(sharedFlareTrailMat); sharedFlareTrailMat = null; }
+        }
+
         private void SpawnFlareDecoyVisuals(Vector3 origin)
         {
+            if (sharedFlareMat == null)
+            {
+                sharedFlareMat = DeliveryService.Woong.Ch4.Ch4SharedAssets.CreateSafeUnlitMaterial(
+                    new Color(1f, 0.88f, 0.42f, 1f), "Heli_FlareMat");
+            }
+            if (sharedFlareTrailMat == null)
+            {
+                sharedFlareTrailMat = DeliveryService.Woong.Ch4.Ch4SharedAssets.CreateSafeTrailMaterial("Heli_FlareTrailMat");
+            }
+
             for (int i = 0; i < 4; i++)
             {
                 var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
@@ -528,18 +579,18 @@ namespace DeliveryService.Mok
                 var mr = go.GetComponent<MeshRenderer>();
                 if (mr != null)
                 {
-                    Shader sh = Shader.Find("Unlit/Color") ?? Shader.Find("Standard");
-                    var mat = new Material(sh);
-                    mat.color = new Color(1f, 0.88f, 0.42f);
-                    mr.sharedMaterial = mat;
+                    if (sharedFlareMat != null) mr.sharedMaterial = sharedFlareMat;
+                    mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    mr.receiveShadows = false;
                 }
 
                 var trail = go.AddComponent<TrailRenderer>();
                 trail.time = 1.1f;
                 trail.startWidth = 0.48f;
                 trail.endWidth = 0.05f;
-                Shader tsh = Shader.Find("Sprites/Default") ?? Shader.Find("Unlit/Color");
-                trail.material = new Material(tsh);
+                trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                trail.receiveShadows = false;
+                if (sharedFlareTrailMat != null) trail.sharedMaterial = sharedFlareTrailMat;
                 trail.startColor = new Color(1f, 0.78f, 0.28f, 0.95f);
                 trail.endColor = new Color(0.95f, 0.95f, 0.95f, 0f);
 

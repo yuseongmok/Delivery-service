@@ -193,6 +193,82 @@ namespace DeliveryService.Woong.Ch4
             }
         }
 
+        private static Shader FindSupportedShader(params string[] names)
+        {
+            for (int i = 0; i < names.Length; i++)
+            {
+                Shader sh = Shader.Find(names[i]);
+                if (sh != null && sh.isSupported) return sh;
+            }
+            for (int i = 0; i < names.Length; i++)
+            {
+                Shader sh = Shader.Find(names[i]);
+                if (sh != null) return sh;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// URP 스탠드얼론 빌드에서도 누락되지 않는 안전한 Unlit 셰이더를 반환한다.
+        /// (Built-in 전용 Unlit/Color·Standard는 URP 빌드에서 스트리핑되어 null/마젠타 오류를 유발하므로 사용하지 않는다.)
+        /// </summary>
+        public static Shader FindSafeUnlitShader()
+        {
+            return FindSupportedShader(
+                "Universal Render Pipeline/Unlit",
+                "Sprites/Default",
+                "Universal Render Pipeline/Lit",
+                "UI/Default");
+        }
+
+        /// <summary>
+        /// TrailRenderer·LineRenderer 등 버텍스 컬러 페이드가 필요한 효과용 빌드 안전 셰이더.
+        /// </summary>
+        public static Shader FindSafeTrailShader()
+        {
+            return FindSupportedShader(
+                "Sprites/Default",
+                "Universal Render Pipeline/Particles/Unlit",
+                "Universal Render Pipeline/Unlit",
+                "UI/Default");
+        }
+
+        /// <summary>
+        /// 3D 파편·오브젝트용 URP 빌드 안전 Lit 셰이더.
+        /// </summary>
+        public static Shader FindSafeLitShader()
+        {
+            return FindSupportedShader(
+                "Universal Render Pipeline/Lit",
+                "Universal Render Pipeline/Unlit",
+                "Sprites/Default",
+                "UI/Default");
+        }
+
+        public static Material CreateSafeUnlitMaterial(Color color, string materialName = null)
+        {
+            Shader sh = FindSafeUnlitShader();
+            if (sh == null) return null;
+
+            var mat = new Material(sh);
+            if (!string.IsNullOrEmpty(materialName)) mat.name = materialName;
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", color);
+            return mat;
+        }
+
+        public static Material CreateSafeTrailMaterial(string materialName = null)
+        {
+            Shader sh = FindSafeTrailShader();
+            if (sh == null) return null;
+
+            var mat = new Material(sh);
+            if (!string.IsNullOrEmpty(materialName)) mat.name = materialName;
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", Color.white);
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", Color.white);
+            return mat;
+        }
+
         public static AudioClip WhooshClip
         {
             get

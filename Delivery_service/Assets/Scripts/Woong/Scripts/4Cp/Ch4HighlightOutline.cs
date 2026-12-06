@@ -58,9 +58,8 @@ namespace DeliveryService.Woong.Ch4
         {
             ClearHullObjects();
 
-            Shader shader = Shader.Find("Universal Render Pipeline/Unlit")
-                            ?? Shader.Find("Unlit/Color")
-                            ?? Shader.Find("Sprites/Default");
+            Shader shader = Ch4SharedAssets.FindSafeUnlitShader();
+            if (shader == null) return;
             outlineMaterial = new Material(shader);
             outlineMaterial.name = "Ch4_RedOutlineMat";
             SetMaterialColor(outlineMaterial, color);

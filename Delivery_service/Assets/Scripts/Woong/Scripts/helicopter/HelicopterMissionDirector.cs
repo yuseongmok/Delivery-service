@@ -677,6 +677,15 @@ namespace DeliveryService.Woong.Helicopter
             DisableAll<LadderPhoneApp>();
             DisableAll<BikeRecall>();
             DisableAll<BuildingPortal>();
+            DisableAll<WaterRescue>();
+
+            // 헬기 씬에서 지상 플레이어 아바타가 기체 바깥 공중에 떠 보이지 않도록 숨긴다.
+            foreach (var av in FindObjectsByType<PlayerAvatar>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (av == null) continue;
+                av.enabled = false;
+                av.gameObject.SetActive(false);
+            }
 
             DisableAll<StoryTutorial>();
             DisableAll<BrokerMission>();
