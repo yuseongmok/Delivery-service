@@ -214006,6 +214006,37 @@ MonoBehaviour:
   m_ShadowLayerMask: 1
   m_RenderingLayers: 1
   m_ShadowRenderingLayers: 1
+--- !u!1 &1635281346
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1635281347}
+  m_Layer: 0
+  m_Name: "\uC0C1\uC790 \uC548\uCABD \uBD80\uCD95 \uC704\uCE58"
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &1635281347
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1635281346}
+  serializedVersion: 2
+  m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
+  m_LocalPosition: {x: 8.9, y: 0.08, z: 7}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 2054972092}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1636066115
 GameObject:
   m_ObjectHideFlags: 0
@@ -254000,8 +254031,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1937713493}
   serializedVersion: 2
-  m_LocalRotation: {x: -0, y: 0.3483902, z: -0, w: 0.9373496}
-  m_LocalPosition: {x: 3.5, y: 0.08, z: -1}
+  m_LocalRotation: {x: -0, y: 0.41945285, z: -0, w: 0.90777713}
+  m_LocalPosition: {x: 1, y: 0.08, z: -1}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -267627,6 +267658,7 @@ MonoBehaviour:
   alleyShooterStand: {fileID: 1937713494}
   shopInjuryStand: {fileID: 1604068246}
   shopInjuryShot: {fileID: 1038930276}
+  shopSupportStand: {fileID: 1635281347}
   woundedRoute:
   - {fileID: 218945282}
   - {fileID: 1728150901}
@@ -268270,6 +268302,7 @@ Transform:
   - {fileID: 496056573}
   - {fileID: 1604068246}
   - {fileID: 1038930276}
+  - {fileID: 1635281347}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &2055143452 stripped

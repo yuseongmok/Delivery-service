@@ -219,9 +219,15 @@ namespace DeliveryService.Yun.Editor
                 }
                 if(m.State==ChapterThreeSiege.Phase.SupportingMingi){
                     if(!discoverySeen&&m.subtitle.text.Contains("저기다")){
+                        if(m.shopSupportStand){
+                            foreach(var body in new[]{mingi.transform,m.alleyPlayer.transform}){
+                                var p=body.position;
+                                var blocked=Physics.OverlapCapsule(p+Vector3.up*.4f,p+Vector3.up*1.5f,.32f,~0,QueryTriggerInteraction.Ignore).Where(c=>!c.GetComponentInParent<AftermathActor>()&&!c.GetComponentInParent<NPCControl>()&&!c.GetComponentInParent<PlayerCombat>()).ToArray();
+                                Require(blocked.Length==0,"Support body clear of cover: "+body.name+" "+string.Join(",",blocked.Select(c=>c.name)));
+                            }
+                            ScreenCapture.CaptureScreenshot("Logs/siege-shop-support-clear.png");
+                        }
                         var eye=m.pursuitGuards[0].transform.position+Vector3.up*1.5f;var target=mingi.transform.position+Vector3.up*1.4f;
-                        Debug.Log("SHOT_BLOCKERS "+string.Join(",",Physics.RaycastAll(eye,(target-eye).normalized,Vector3.Distance(eye,target),~0,QueryTriggerInteraction.Ignore).Select(h=>h.transform.name)));
-                        for(float x=-8;x<=10;x+=1)for(float z=-1;z>=-5;z-=2){var probe=new Vector3(x,1.58f,z);if(!Physics.RaycastAll(probe,(target-probe).normalized,Vector3.Distance(probe,target),~0,QueryTriggerInteraction.Ignore).Any(h=>!h.transform.GetComponentInParent<AftermathActor>()&&!h.transform.GetComponentInParent<NPCControl>()&&!h.transform.GetComponentInParent<PlayerCombat>()))Debug.Log("CLEAR_SHOT "+probe);}
                         Require(!Physics.RaycastAll(eye,(target-eye).normalized,Vector3.Distance(eye,target),~0,QueryTriggerInteraction.Ignore).Any(h=>!h.transform.GetComponentInParent<AftermathActor>()&&!h.transform.GetComponentInParent<NPCControl>()&&!h.transform.GetComponentInParent<PlayerCombat>()),"Pursuer has direct sight before discovery line");
                         ScreenCapture.CaptureScreenshot("Logs/siege-alley-discovery.png");discoverySeen=true;
                     }
@@ -239,6 +245,7 @@ namespace DeliveryService.Yun.Editor
             if(m.alleyGate){
                 Require(m.MingiWasShot&&m.AlleyGateLocked,"Injury and locked gate are required before completion");
                 Require(m.PlayerPushedDown,"Push ends in a fall, not a walk");
+                Require(m.pursuitGuards.All(g=>!g.gameObject.activeSelf&&g.walkSpeed==0),"Both pursuers hidden and stopped for gate farewell");
                 Require(m.player.transform.position.x<m.alleyGate.position.x&&mingi.transform.position.x>m.alleyGate.position.x,"Player and Mingi finish on opposite sides");
                 Require(Quaternion.Angle(m.alleyGate.localRotation,Quaternion.identity)<.1f,"Existing gate physically closed");
                 Require(Physics.RaycastAll(new Vector3(-6,1.5f,27),Vector3.right,2).Any(h=>h.transform.IsChildOf(m.alleyGate)),"Closed gate blocks return through doorway");
