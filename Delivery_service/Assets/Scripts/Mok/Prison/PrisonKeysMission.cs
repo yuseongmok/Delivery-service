@@ -36,8 +36,8 @@ namespace DeliveryService.Mok
         public int Gathered{get;private set;}
         public int Served{get;private set;}
         public string Subtitle{get;private set;}="";
-        public Transform Target=>serving&&serving.Meal&&!serving.Carrying&&(State==Stage.Serve||State==Stage.Office)?serving.Meal.transform:LeadingGuard?Prison.introduction.mingi.transform:State==Stage.Rejoin?Prison.introduction.mingi.transform:State==Stage.Steal?keyGuard.transform:State==Stage.Unlock?keyLock.transform:State==Stage.Gather?supplies.FirstOrDefault(g=>g.activeSelf)?.transform:State==Stage.Cook?kitchen:State==Stage.Load?loadPoint:State==Stage.Serve?(Served<diners.Length?diners[Served].transform:officeDoor):State==Stage.Office?warden.transform:null;
-        public string Objective=>LeadingGuard?"민기가 간수를 유도하는 동안 기다리기":Failing?"창고 앞에서 다시 시도합니다":State switch{Stage.Steal=>theft && theft.Playing?"소매치기 · 소리를 내지 않고 열쇠 빼내기":"소매치기 · 간수의 움직임을 살피고 뒤에서 [F] 열쇠 살펴보기",Stage.Unlock=>"소매치기 · 소리를 내지 않고 창고 문 열기",Stage.Gather=>$"소매치기 · 피자 재료 챙기기 ({Gathered}/4)",Stage.Rejoin=>"골목 입구에서 민기와 합류하기",Stage.Cook=>serving?"수면제를 재료처럼 넣고 페페로니 피자 굽기":"페페로니 피자를 만들어 오븐에서 굽기",Stage.Load=>serving?"구운 피자를 접시에 담기":"구운 피자를 배식카트에 싣기",Stage.Serve=>$"피자 배식 · 지정 간수에게 전달하기 ({Served}/{diners.Length})",Stage.Office=>"간수장실 · 염윤태에게 피자 전달하기",Stage.Conversation=>"대화 중",Stage.Complete=>"소매치기 완료 · 간수장실 잠입 성공",_=>""};
+        public Transform Target=>serving&&serving.Meal&&!serving.Carrying&&(State==Stage.Serve||State==Stage.Office)?serving.Meal.transform:LeadingGuard?Prison.introduction.mingi.transform:State==Stage.Rejoin?(keyLock.Opened?keyLock.transform:Prison.introduction.mingi.transform):State==Stage.Steal?keyGuard.transform:State==Stage.Unlock?keyLock.transform:State==Stage.Gather?supplies.FirstOrDefault(g=>g.activeSelf)?.transform:State==Stage.Cook?kitchen:State==Stage.Load?loadPoint:State==Stage.Serve?(Served<diners.Length?diners[Served].transform:officeDoor):State==Stage.Office?warden.transform:null;
+        public string Objective=>LeadingGuard?"민기가 간수를 유도하는 동안 기다리기":Failing?"창고 앞에서 다시 시도합니다":State switch{Stage.Steal=>theft && theft.Playing?"소매치기 · 소리를 내지 않고 열쇠 빼내기":"소매치기 · 간수의 움직임을 살피고 뒤에서 [F] 열쇠 살펴보기",Stage.Unlock=>"소매치기 · 소리를 내지 않고 창고 문 열기",Stage.Gather=>$"소매치기 · 피자 재료 챙기기 ({Gathered}/4)",Stage.Rejoin=>keyLock.Opened?(CanCloseStore?"증거 숨기기 · [F] 창고 문 닫기":"증거 숨기기 · 창고 문 닫기"):"골목 입구에서 민기와 합류하기",Stage.Cook=>serving?"수면제를 재료처럼 넣고 페페로니 피자 굽기":"페페로니 피자를 만들어 오븐에서 굽기",Stage.Load=>serving?"구운 피자를 접시에 담기":"구운 피자를 배식카트에 싣기",Stage.Serve=>$"피자 배식 · 지정 간수에게 전달하기 ({Served}/{diners.Length})",Stage.Office=>"간수장실 · 염윤태에게 피자 전달하기",Stage.Conversation=>"대화 중",Stage.Complete=>"소매치기 완료 · 간수장실 잠입 성공",_=>""};
         PrisonMission Prison=>previous.prison;
         PlayerCombat Player=>Prison.player;
         ToppingInventory Inventory=>Player.GetComponent<ToppingInventory>();
@@ -52,14 +52,16 @@ namespace DeliveryService.Mok
             if(State==Stage.Waiting){if(previous.State==PrisonMedicineMission.Stage.Complete)Begin();return;}
             if(!busy&&Time.time>noticeUntil)Subtitle="";
             if(Failing||busy)return;
-            if(State==Stage.Rejoin&&diversion&&diversion.ReadyToRejoin&&Near(Prison.introduction.mingi.transform,3)){diversion.Rejoin();State=Stage.Cook;cookingSupplies.SetActive(true);Say(dialogue.rejoined+"\n"+dialogue.cook,10);}
+            // 재료를 챙긴 뒤 창고 문을 열어 둔 채 멀어지면 들켜서 재료 챙기기 직전으로 되돌린다.
+            if(State==Stage.Rejoin&&keyLock.Opened&&Vector3.Distance(Player.transform.position,keyLock.transform.position)>exposeDistance){StartCoroutine(StoreExposed());return;}
+            if(State==Stage.Rejoin&&!keyLock.Opened&&diversion&&diversion.ReadyToRejoin&&Near(Prison.introduction.mingi.transform,3)){diversion.Rejoin();State=Stage.Cook;cookingSupplies.SetActive(true);Say(dialogue.rejoined+"\n"+dialogue.cook,10);}
             if(SelectingKey&&Keyboard.current!=null&&Keyboard.current.fKey.wasPressedThisFrame){CancelLock();return;}
             bool danger=State==Stage.Steal&&!(theft&&theft.Playing);
             bool seen=danger&&Time.time>=detectionGraceUntil&&keyGuard.CanSee(Player);
             float notice=State==Stage.Steal
                 ? 1f/Mathf.Max(.2f,Vector3.Distance(Player.transform.position,keyGuard.transform.position)<3f?closeApproachNoticeSeconds:approachNoticeSeconds)
                 : 1.5f;
-            if(Time.time>=detectionGraceUntil)Suspicion=Mathf.Clamp01(Suspicion+Time.deltaTime*(seen?notice:-1));
+            if(Time.time>=detectionGraceUntil)Suspicion=Mathf.Clamp01(Suspicion+Time.deltaTime*(seen?notice*GradeGaugeScale:-1));
             if(Suspicion>=1){StartCoroutine(Retry());return;}
             if(theft && theft.Playing) return;
             if(State==Stage.Cook&&Inventory.HeldPizza){var pizza=Inventory.HeldPizza.GetComponent<Pizza>();if(pizza&&ValidPizza(pizza)){State=Stage.Load;Say(dialogue.baked);}}
@@ -90,12 +92,54 @@ namespace DeliveryService.Mok
         public void FinishTheft(){State=Stage.Unlock;keyRing.SetActive(false);TheftProgress=0;if(!diversion)diversion=gameObject.AddComponent<PrisonWarehouseDiversion>();diversion.BeginTalk(this);}
         public void CancelLock(){lockCancelledFrame=Time.frameCount;if(lockInteraction)lockInteraction.End();SelectingKey=false;keyLock.Cancel();}
         public void FinishLock(){if(State==Stage.Unlock&&!Failing&&!busy)StartCoroutine(OpenStore());}
+        [Tooltip("수면제 피자 조리 중 소음 3번으로 실패했을 때 돌아갈 주방 입구")] public Transform cookCheckpoint;
+        [Tooltip("모범수/불량수일 때 소매치기 간수 게이지 상승 배율")] public float modelGaugeScale=.94f,badGaugeScale=1.06f;
+        public float GradeGaugeScale{get{var w=Prison.introduction.firstWork;return !w?1:w.Grade==PrisonerGrade.Model?modelGaugeScale:w.Grade==PrisonerGrade.Bad?badGaugeScale:1;}}
+        public int Noise{get;private set;}
+        public bool CookingNoiseActive=>State==Stage.Cook&&!Failing&&!busy;
+        public void MakeNoise(bool oil){
+            if(!CookingNoiseActive)return;Noise++;PrisonAudio.Clink(Player.transform.position,.65f);Say(string.Format(dialogue.noiseWarning,Noise),3);
+            if(oil){var rig=Player.GetComponentInChildren<PlayerRagdoll>();if(rig)rig.Launch(Player.transform.forward*2+Vector3.up*1.2f,2.2f);}
+            if(Noise>=3)StartCoroutine(NoiseRetry());
+        }
+        IEnumerator NoiseRetry(){
+            Failing=true;
+            var rig=Player.GetComponentInChildren<PlayerRagdoll>();while(rig&&rig.IsActive)yield return null;
+            // 치킨 미션 실패와 같은 주방장 기상 컷신을 재사용한다.
+            var chick=previous.chicken;Lock(true);StoryCutscene.Enter(this);float fov=camera.fieldOfView;
+            if(chick&&chick.chefView){camera.transform.SetPositionAndRotation(chick.chefView.position,chick.chefView.rotation);camera.fieldOfView=55;}
+            if(chick&&chick.chefReaction)yield return chick.chefReaction.Wake(camera);
+            Say(dialogue.noiseCaught,10);yield return new WaitForSeconds(2);
+            yield return Blackout(1);if(chick&&chick.chefReaction)chick.chefReaction.Sleep();camera.fieldOfView=fov;StoryCutscene.Exit(this);
+            var spot=cookCheckpoint?cookCheckpoint:kitchen;var cc=Player.GetComponent<CharacterController>();cc.enabled=false;Player.transform.SetPositionAndRotation(spot.position,Quaternion.Euler(0,spot.eulerAngles.y,0));cc.enabled=true;
+            Noise=0;Lock(false);yield return Blackout(0);Failing=false;
+        }
+        [Tooltip("창고 문을 열어 둔 채 이 거리(m)보다 멀어지면 들킨다")] public float exposeDistance=7;
+        bool OutsideStore=>Vector3.Dot(Player.transform.position-keyLock.transform.position,keyLock.transform.forward)<0;
+        public bool CanCloseStore=>State==Stage.Rejoin&&keyLock.Opened&&OutsideStore&&Near(keyLock.transform,2.6f);
+        IEnumerator CloseStore(){busy=true;yield return keyLock.Close();busy=false;Say(dialogue.storeClosed,4);}
+        IEnumerator StoreExposed(){
+            busy=Failing=true;
+            var agent=keyGuard.GetComponent<UnityEngine.AI.NavMeshAgent>();var guard=keyGuard.transform;Vector3 guardPos=guard.position;Quaternion guardRot=guard.rotation;
+            Vector3 door=keyLock.transform.position,outward=-keyLock.transform.forward;outward.y=0;outward.Normalize();
+            if(agent&&agent.isOnNavMesh&&UnityEngine.AI.NavMesh.SamplePosition(door+outward*1.6f,out var stand,2,agent.areaMask)){agent.ResetPath();agent.Warp(stand.position);}
+            guard.rotation=Quaternion.LookRotation(-outward);
+            Lock(true);StoryCutscene.Enter(this);
+            camera.transform.position=door+outward*4.5f+Vector3.up*1.7f;camera.transform.LookAt(door+Vector3.up*1.1f);
+            Say(dialogue.storeExposed,6);yield return StoryCutscene.WaitLine(2.5f,new StoryCutscene.LineSkip());
+            yield return Blackout(1);
+            if(agent&&agent.isOnNavMesh)agent.Warp(guardPos);guard.rotation=guardRot;
+            foreach(var s in supplies)s.SetActive(true);Gathered=0;State=Stage.Gather;
+            var cc=Player.GetComponent<CharacterController>();cc.enabled=false;Player.transform.SetPositionAndRotation(door+outward*1.5f,Quaternion.LookRotation(-outward));cc.enabled=true;
+            StoryCutscene.Exit(this);Lock(false);Say(dialogue.storeRetry,6);yield return Blackout(0);busy=Failing=false;
+        }
         public void TheftCaught(){if(!Failing)StartCoroutine(Retry());}
         public bool CanSteal(){Vector3 delta=Vector3.ProjectOnPlane(Player.transform.position-keyGuard.transform.position,Vector3.up);return delta.magnitude<1.7f&&Vector3.Dot(keyGuard.transform.forward,delta.normalized)<-.35f&&!keyGuard.CanSee(Player);}
         public bool ValidPizza(Pizza pizza)=>pizza.IsBaked&&ingredients.All(i=>pizza.currentToppings.Contains(i.toppingName))&&(!serving||serving.Seasoned(pizza));
         bool Near(Transform target,float range=2.8f)=>Vector3.Distance(Player.transform.position,target.position)<range;
         public bool Interact(){
             if(busy||Failing||!Player.CanAct)return false;
+            if(CanCloseStore){StartCoroutine(CloseStore());return true;}
             if(State==Stage.Steal&&CanSteal()){if(!theft)theft=GetComponent<PrisonPickpocket>();if(!theft)theft=gameObject.AddComponent<PrisonPickpocket>();theft.Begin(this);return true;}
             if(State==Stage.Unlock&&Near(keyLock.transform,2.1f)){SelectingKey=true;if(!lockInteraction)lockInteraction=GetComponent<PrisonLockInteraction>();if(!lockInteraction)lockInteraction=gameObject.AddComponent<PrisonLockInteraction>();lockInteraction.Begin(this);return true;}
             if(State==Stage.Gather){foreach(var item in supplies)if(item.activeSelf&&Near(item.transform)){item.SetActive(false);Gathered++;PrisonCookingAudio.Cue("pickup");if(Gathered==supplies.Length){State=Stage.Rejoin;Say(dialogue.meetAgain,8);}return true;}}

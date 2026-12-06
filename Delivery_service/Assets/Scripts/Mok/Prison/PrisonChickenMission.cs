@@ -65,7 +65,7 @@ namespace DeliveryService.Mok {
    return false;
   }
   public void ResetKitchen(){
-   if(defense)defense.ResetDefense();State=Stage.Cook;Noise=Hits=0;Remaining=dialogue.kitchenSeconds;nextNoise=Time.time+1;nextHit=0;
+   if(defense)defense.ResetDefense();State=Stage.Cook;Noise=Hits=0;Remaining=dialogue.kitchenSeconds*(prison.introduction.firstWork&&prison.introduction.firstWork.Grade==PrisonerGrade.Bad?dialogue.badGradeTimeScale:1);nextNoise=Time.time+1;nextHit=0;
    for(int i=0;i<5;i++){Collected[i]=false;ingredients[i].gameObject.SetActive(true);}
    cooking.ResetRecipe();carrying.SetActive(false);chef.localRotation=chefRest;if(chefReaction)chefReaction.Sleep();
    prison.introduction.mingi.Following=false;

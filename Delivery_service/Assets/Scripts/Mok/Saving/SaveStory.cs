@@ -18,6 +18,7 @@ namespace DeliveryService.Mok.Saving
             if (prison)
             {
                 string target = PrisonMissionSkip.Target; d.checkpoint = target;
+                if (prison.introduction.firstWork) d.prisonGrade = (int)prison.introduction.firstWork.Grade;
                 d.chapterStep = target switch { "정보거래" => 0, "갓 튀긴 치킨" => 1, "강탈" => 2, "소매치기와 배식" => 3, "간수장실 조사" => 4, "CCTV 무력화" => 5, "야간 잠입" => 6, "호송차량 탈출" => 7, _ => 8 };
                 d.restorePosition = false;
                 if (d.chapterStep == 0) { var intro = prison.introduction; d.substep = intro.State == PrisonIntroduction.Stage.Yard || intro.State == PrisonIntroduction.Stage.Conversation ? 2 : intro.State == PrisonIntroduction.Stage.Work ? 1 : 0; d.restorePosition = intro.State == PrisonIntroduction.Stage.Yard; }
@@ -47,6 +48,7 @@ namespace DeliveryService.Mok.Saving
             var prison = One<PrisonMission>();
             if (prison)
             {
+                if (prison.introduction.firstWork) prison.introduction.firstWork.Grade = (PrisonerGrade)d.prisonGrade;
                 if (d.chapterStep == 0) { prison.introduction.RestoreSaveCheckpoint(d.substep); yield break; }
                 prison.introduction.DeveloperComplete();
                 var chicken = One<PrisonChickenMission>();

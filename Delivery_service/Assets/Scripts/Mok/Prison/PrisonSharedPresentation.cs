@@ -53,6 +53,7 @@ namespace DeliveryService.Mok {
             ui.SetActive(!menu);
             if(menu)return;
             if(PrisonFeaturePolicy.Cooking){objective.text="";subtitle.text="";marker.gameObject.SetActive(false);return;}
+            if(PrisonRunScolding.Line!=null){objective.text="";subtitle.text=PrisonRunScolding.Line;subtitle.color=new Color(1,.94f,.8f);marker.gameObject.SetActive(false);if(previous)navigation.StopGuidance();previous=null;return;}
             if(transport&&transport.Active){PresentTransport();return;}
             if(night&&night.Active){PresentNight();return;}
             if(cctv&&cctv.Active){PresentCctv();return;}
@@ -139,6 +140,8 @@ namespace DeliveryService.Mok {
             if(keys.SelectingKey){objective.text="";subtitle.text="";marker.gameObject.SetActive(false);return;}
             objective.text=keys.Objective;subtitle.text=keys.Subtitle;
             subtitle.color=keys.Subtitle.StartsWith("민기:")?new Color(1,.74f,.4f):keys.Subtitle.StartsWith("간수:")?new Color(1,.64f,.5f):new Color(1,.94f,.8f);
+            // 실패 컷신(창고 문·주방 소음) 동안에는 경로 안내를 끈다.
+            if(keys.Failing){marker.gameObject.SetActive(false);if(previous)navigation.StopGuidance();previous=null;return;}
             var target=keys.Target;marker.gameObject.SetActive(target&&!keys.Failing);
             if(!target){if(previous)navigation.StopGuidance();previous=null;return;}
             if(previous!=target){previous=target;route.Reset();place.entrance=target;place.mapAnchor=target;navigation.SelectPlace(place);}

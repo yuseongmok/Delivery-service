@@ -92,6 +92,17 @@ namespace DeliveryService.Mok
             return !GeometryUtility.TestPlanesAABB(GeometryUtility.CalculateFrustumPlanes(camera), new Bounds(point + Vector3.up, new Vector3(2.4f, 2.8f, 2.4f)));
         }
 
+        // 건물 안쪽까지 구워진 NavMesh 위에 생성되면 벽에 끼어 제자리에서 떨기 때문에 몸 공간이 막힌 자리는 제외한다.
+        static bool InsideGeometry(Vector3 feet)
+        {
+            foreach (var c in Physics.OverlapCapsule(feet + Vector3.up * .5f, feet + Vector3.up * 1.6f, .35f, ~0, QueryTriggerInteraction.Ignore))
+            {
+                if (c.attachedRigidbody || c is CharacterController || c.GetComponentInParent<NPCControl>()) continue;
+                return true;
+            }
+            return false;
+        }
+
         bool FindHiddenSpawn(Transform post, out Vector3 point)
         {
             var path = new NavMeshPath();
@@ -109,7 +120,7 @@ namespace DeliveryService.Mok
                     continue;
                 }
 
-                if (enemies.Any(e => e && Vector3.Distance(e.transform.position, hit.position) < 1.2f))
+                if (InsideGeometry(hit.position) || enemies.Any(e => e && Vector3.Distance(e.transform.position, hit.position) < 1.2f))
                 {
                     continue;
                 }

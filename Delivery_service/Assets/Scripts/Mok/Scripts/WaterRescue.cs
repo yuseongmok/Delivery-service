@@ -7,7 +7,15 @@ public sealed class WaterRescue:MonoBehaviour {
  float checkAt,graceUntil;bool bikeQueued;
  public bool Submerged(Vector3 point){if(water==null)return false;var b=water.bounds;return point.x>=b.min.x&&point.x<=b.max.x&&point.z>=b.min.z&&point.z<=b.max.z&&point.y<water.transform.position.y-.2f;}
  Vector3 PlayerPoint(){var rag=player.GetComponentInChildren<PlayerRagdoll>();if(rag!=null&&rag.IsActive)return rag.hips.position;return player.transform.position;}
+ float npcCheckAt;
+ // 기절·래그돌 NPC가 물에 빠지면 사망 처리 후 즉시 제거해 남은 UI도 함께 사라지게 한다.
+ void DrownNpcs(){
+  if(Time.time<npcCheckAt)return;npcCheckAt=Time.time+.5f;
+  foreach(var npc in FindObjectsByType<NPCControl>(FindObjectsSortMode.None))
+   if(npc&&(npc.IsKnockedDown||npc.IsDead)&&Submerged(npc.RagdollCenter.position)){npc.Die();Destroy(npc.gameObject);}
+ }
  void Update(){
+  if(Time.timeScale>0)DrownNpcs();
   if(Busy||Time.time<graceUntil||Time.time<checkAt||Time.timeScale<=0||player==null||hospital==null||PoliceControl.IsArrestInProgress)return;checkAt=Time.time+.1f;
   bool wetBike=bike!=null&&Submerged(bike.sphereRB!=null?bike.sphereRB.position:bike.transform.position);
   bool wetPlayer=Submerged(PlayerPoint())||(wetBike&&bike.isDriven);

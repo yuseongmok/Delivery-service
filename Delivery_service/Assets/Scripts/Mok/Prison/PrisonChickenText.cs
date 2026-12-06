@@ -3,6 +3,7 @@ namespace DeliveryService.Mok {
  [CreateAssetMenu(menuName="Delivery Service/감옥 치킨 미션 대사")]
  public sealed class PrisonChickenText:ScriptableObject {
   [Min(60)] public float kitchenSeconds=360;
+  [Tooltip("불량수 판정일 때 주방 제한시간 배율")][Range(.1f,1)] public float badGradeTimeScale=.8f;
   [Header("치킨 보호 전투")]
   [TextArea] public string smell="죄수: 잠깐… 어디서 치킨 냄새 안 나냐? 저쪽이다!";
   [TextArea] public string handoff="민기: 치킨은 내가 들게. 저 녀석들 좀 막아 줘!";

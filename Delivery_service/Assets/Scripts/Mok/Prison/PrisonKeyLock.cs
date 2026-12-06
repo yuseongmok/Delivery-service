@@ -19,6 +19,7 @@ namespace DeliveryService.Mok
         public int Turn(float seconds){Progress+=seconds/turnSeconds;keyModels[Selected].transform.localRotation=Quaternion.Euler(0,0,-90*Mathf.Clamp01(Progress));if(Progress<1)return 0;Progress=0;return Selected==correctKey?1:-1;}
         public void Cancel(){Progress=0;Show(false);}
         public IEnumerator Open(){Opened=true;Show(false);var obstacle=door.GetComponent<UnityEngine.AI.NavMeshObstacle>();if(obstacle)obstacle.enabled=false;for(float t=0;t<.8f;t+=Time.deltaTime){door.localRotation=closed*Quaternion.Euler(0,Mathf.SmoothStep(0,105,t/.8f),0);yield return null;}door.localRotation=closed*Quaternion.Euler(0,105,0);}
+        public IEnumerator Close(){var from=door.localRotation;for(float t=0;t<.6f;t+=Time.deltaTime){door.localRotation=Quaternion.Slerp(from,closed,Mathf.SmoothStep(0,1,t/.6f));yield return null;}door.localRotation=closed;Opened=false;var obstacle=door.GetComponent<UnityEngine.AI.NavMeshObstacle>();if(obstacle)obstacle.enabled=true;PrisonAudio.Clink(door.position,.5f);}
         public void ResetDoor(){Opened=false;Selected=0;Progress=0;door.localRotation=closed;var obstacle=door.GetComponent<UnityEngine.AI.NavMeshObstacle>();if(obstacle)obstacle.enabled=true;Show(false);}
     }
 }

@@ -144,10 +144,13 @@ namespace DeliveryService.Mok
             if(meetingPresentation)meetingPresentation.Begin(filmCamera);
             else { filmCamera.transform.position=informant.position+informant.forward*2+Vector3.up*1.55f;filmCamera.transform.LookAt(informant.position+Vector3.up*1.4f); }
             yield return Wait(1.5f);
-            foreach(string line in dialogue.meeting){Subtitle=line;if(meetingPresentation)meetingPresentation.ShowLine(line);yield return Wait(dialogue.lineSeconds);}
-            foreach(var line in dialogue.kitchenPlan){Subtitle=line;if(meetingPresentation)meetingPresentation.ShowLine(line);yield return Wait(dialogue.lineSeconds);}
+            // 모범수는 최형욱이 바로 정보를 넘겨 치킨 미션을 건너뛴다.
+            bool model=firstWork&&firstWork.Grade==PrisonerGrade.Model;
+            var lines=model?System.Linq.Enumerable.Concat(System.Linq.Enumerable.Take(dialogue.meeting,dialogue.modelMeetingKeep),dialogue.modelMeeting):System.Linq.Enumerable.Concat(dialogue.meeting,dialogue.kitchenPlan);
+            foreach(string line in lines){Subtitle=line;if(meetingPresentation)meetingPresentation.ShowLine(line);yield return Wait(dialogue.lineSeconds);}
             if(meetingPresentation)meetingPresentation.End();
             Subtitle="";State=Stage.Complete;SetCinematic(false);mingi.Following=true;
+            if(model)FindFirstObjectByType<PrisonChickenMission>()?.DeveloperComplete();
         }
         IEnumerator ProfilePhoto(Transform actor)
         {
@@ -255,6 +258,8 @@ namespace DeliveryService.Mok
             interaction.enabled=value?false:interactionEnabled;
             if(phone)phone.enabled=value?false:phoneEnabled;
             mission.player.View.enabled=!value;filmCamera.enabled=value;
+            // 컷신 화면 가운데 조준점이 남지 않게 숨긴다.
+            var aim=mission.player.transform.Find("AimdotCanvas");if(aim)aim.gameObject.SetActive(!value);
             filmCamera.fieldOfView=55;
             var ears=mission.player.View.GetComponent<AudioListener>();if(ears)ears.enabled=!value;
             filmCamera.GetComponent<AudioListener>().enabled=value;
