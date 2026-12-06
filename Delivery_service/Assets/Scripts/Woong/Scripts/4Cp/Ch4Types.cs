@@ -183,8 +183,13 @@ namespace DeliveryService.Woong.Ch4
         {
             get
             {
-                Font jua = MokUIFont.Font;
-                return jua != null ? jua : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+                MokUIFont fontAsset = Resources.Load<MokUIFont>("MokUIFont");
+                if (fontAsset != null && fontAsset.jua != null) return fontAsset.jua;
+#if UNITY_EDITOR
+                Font editorJua = UnityEditor.AssetDatabase.LoadAssetAtPath<Font>("Assets/Fonts/BMJUA_ttf.ttf");
+                if (editorJua != null) return editorJua;
+#endif
+                return Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             }
         }
 
@@ -423,32 +428,33 @@ namespace DeliveryService.Woong.Ch4
             }
         }
 
-        /// <summary>연출 대사 캐릭터 보이스 대체 전자음 ("두두두두" 리듬용 단발 펄스)</summary>
+        /// <summary>연출 대사 캐릭터 보이스 대체 전자음 (묵직한 저음 "두두두두" 리듬용 단발 펄스)</summary>
         public static AudioClip VoiceBlipClip
         {
             get
             {
                 if (cachedVoiceBlip != null) return cachedVoiceBlip;
                 const int rate = 22050;
-                int count = Mathf.RoundToInt(rate * 0.052f);
+                int count = Mathf.RoundToInt(rate * 0.058f);
                 float[] data = new float[count];
                 float lp = 0f;
                 for (int i = 0; i < count; i++)
                 {
                     float t = i / (float)rate;
                     float norm = i / (float)count;
-                    float attack = Mathf.Min(1f, t / 0.004f);
-                    float release = 1f - Mathf.Pow(norm, 1.8f);
+                    float attack = Mathf.Min(1f, t / 0.005f);
+                    float release = 1f - Mathf.Pow(norm, 1.7f);
                     float env = attack * release;
 
-                    // 부드럽게 필터링된 전자 사각파 + 삼각파 배합 (귀가 피로하지 않은 "두" 톤)
-                    float freq = Mathf.Lerp(320f, 275f, norm);
+                    // 묵직한 저음 바리톤 계열 전자음 (고음 피로감 제거)
+                    float freq = Mathf.Lerp(162f, 128f, norm);
                     float phase = 2f * Mathf.PI * freq * t;
-                    float sq = Mathf.Sign(Mathf.Sin(phase)) * 0.42f;
-                    float sin = Mathf.Sin(phase) * 0.65f + Mathf.Sin(phase * 2f) * 0.18f;
-                    float raw = sq + sin;
-                    lp += (raw - lp) * 0.34f;
-                    data[i] = lp * env * 0.55f;
+                    float sub = Mathf.Sin(phase * 0.5f) * 0.24f;
+                    float sin = Mathf.Sin(phase) * 0.76f + Mathf.Sin(phase * 2f) * 0.07f;
+                    float sq = Mathf.Sign(Mathf.Sin(phase)) * 0.20f;
+                    float raw = sub + sin + sq;
+                    lp += (raw - lp) * 0.22f;
+                    data[i] = Mathf.Clamp(lp * env * 0.62f, -1f, 1f);
                 }
                 cachedVoiceBlip = AudioClip.Create("Ch4_VoiceBlip", count, 1, rate, false);
                 cachedVoiceBlip.SetData(data, 0);
@@ -456,25 +462,27 @@ namespace DeliveryService.Woong.Ch4
             }
         }
 
-        /// <summary>무전/조종사 대사 전용 통신기 전자음 펄스</summary>
+        /// <summary>무전/조종사 대사 전용 차분한 저음 통신기 전자음 펄스</summary>
         public static AudioClip RadioVoiceBlipClip
         {
             get
             {
                 if (cachedRadioVoiceBlip != null) return cachedRadioVoiceBlip;
                 const int rate = 22050;
-                int count = Mathf.RoundToInt(rate * 0.048f);
+                int count = Mathf.RoundToInt(rate * 0.054f);
                 float[] data = new float[count];
                 var rng = new System.Random(4099);
+                float lp = 0f;
                 for (int i = 0; i < count; i++)
                 {
                     float t = i / (float)rate;
                     float norm = i / (float)count;
-                    float env = Mathf.Min(1f, t / 0.003f) * (1f - norm * norm);
-                    float phase = 2f * Mathf.PI * Mathf.Lerp(470f, 410f, norm) * t;
-                    float tone = Mathf.Sin(phase) * 0.58f + Mathf.Sign(Mathf.Sin(phase)) * 0.25f;
-                    float staticNoise = (float)(rng.NextDouble() * 2.0 - 1.0) * 0.08f;
-                    data[i] = (tone + staticNoise) * env * 0.46f;
+                    float env = Mathf.Min(1f, t / 0.004f) * (1f - norm * norm);
+                    float phase = 2f * Mathf.PI * Mathf.Lerp(215f, 176f, norm) * t;
+                    float tone = Mathf.Sin(phase) * 0.68f + Mathf.Sin(phase * 0.5f) * 0.18f + Mathf.Sign(Mathf.Sin(phase)) * 0.16f;
+                    float staticNoise = (float)(rng.NextDouble() * 2.0 - 1.0) * 0.05f;
+                    lp += ((tone + staticNoise) - lp) * 0.26f;
+                    data[i] = Mathf.Clamp(lp * env * 0.52f, -1f, 1f);
                 }
                 cachedRadioVoiceBlip = AudioClip.Create("Ch4_RadioVoiceBlip", count, 1, rate, false);
                 cachedRadioVoiceBlip.SetData(data, 0);

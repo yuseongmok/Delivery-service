@@ -35,6 +35,8 @@ namespace DeliveryService.Woong.Ch4
         [Range(0.04f, 0.14f)] public float voiceBlipInterval = 0.068f;
         [Tooltip("끄면 '상황' 내레이션은 조용히 출력되고 실제 캐릭터 대사에서만 전자음이 나온다.")]
         public bool playBlipForNarration = false;
+        [Tooltip("캐릭터 전자음 전체 음높이 배율 (낮을수록 더 묵직한 저음)")]
+        [Range(0.55f, 1.35f)] public float voicePitchMultiplier = 1.0f;
 
         public bool IsPlaying { get; private set; }
         public bool LetterboxActive { get; private set; }
@@ -127,28 +129,31 @@ namespace DeliveryService.Woong.Ch4
             botImg.color = Color.black;
             botImg.raycastTarget = false;
 
-            // 장소 표제 (좌측 상단 레터박스 아래: '같은 시각, 회담장 안' 등)
+            // 장소 표제 (좌측 상단 레터박스 아래: JJinCity UI 스타일 둥근 카드)
             var locRect = CreateRect(canvasGo.transform, "LocationBadge", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f));
-            locRect.anchoredPosition = new Vector2(54f, -138f);
-            locRect.sizeDelta = new Vector2(560f, 54f);
-            var locBg = locRect.gameObject.AddComponent<Image>();
-            locBg.color = new Color(0.05f, 0.06f, 0.09f, 0.78f);
+            locRect.anchoredPosition = new Vector2(36f, -134f);
+            locRect.sizeDelta = new Vector2(520f, 54f);
+            var locBg = locRect.gameObject.AddComponent<HudShape>();
+            locBg.Kind = -1;
+            locBg.color = new Color(0.055f, 0.10f, 0.15f, 0.86f);
             locBg.raycastTarget = false;
 
-            var locAccent = CreateRect(locRect, "Accent", new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(0f, 0.5f));
-            locAccent.sizeDelta = new Vector2(6f, 0f);
+            var locAccent = CreateRect(locRect, "Accent", new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f));
+            locAccent.anchoredPosition = new Vector2(10f, 0f);
+            locAccent.sizeDelta = new Vector2(4f, 30f);
             var accentImg = locAccent.gameObject.AddComponent<Image>();
-            accentImg.color = new Color(0.95f, 0.42f, 0.16f, 1f);
+            accentImg.color = new Color(0.95f, 0.57f, 0.25f, 1f);
             accentImg.raycastTarget = false;
 
             var locTextRect = CreateRect(locRect, "HeaderText", Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f));
-            locTextRect.offsetMin = new Vector2(22f, 4f);
+            locTextRect.offsetMin = new Vector2(24f, 4f);
             locTextRect.offsetMax = new Vector2(-16f, -4f);
             locationHeaderText = locTextRect.gameObject.AddComponent<Text>();
             locationHeaderText.font = font;
-            locationHeaderText.fontSize = 27;
+            locationHeaderText.fontStyle = FontStyle.Normal;
+            locationHeaderText.fontSize = 25;
             locationHeaderText.alignment = TextAnchor.MiddleLeft;
-            locationHeaderText.color = new Color(1f, 0.94f, 0.84f);
+            locationHeaderText.color = new Color(0.98f, 0.95f, 0.86f);
             locationHeaderText.raycastTarget = false;
             locationBadgeRoot = locRect.gameObject;
             locationBadgeRoot.SetActive(false);
@@ -164,9 +169,10 @@ namespace DeliveryService.Woong.Ch4
             spkRect.sizeDelta = new Vector2(0f, 36f);
             speakerText = spkRect.gameObject.AddComponent<Text>();
             speakerText.font = font;
+            speakerText.fontStyle = FontStyle.Normal;
             speakerText.fontSize = 26;
             speakerText.alignment = TextAnchor.MiddleCenter;
-            speakerText.color = new Color(1f, 0.72f, 0.28f);
+            speakerText.color = new Color(0.95f, 0.57f, 0.25f);
             speakerText.raycastTarget = false;
             AddShadow(spkRect.gameObject);
 
@@ -175,11 +181,12 @@ namespace DeliveryService.Woong.Ch4
             bodyRect.offsetMax = new Vector2(-20f, -38f);
             bodyText = bodyRect.gameObject.AddComponent<Text>();
             bodyText.font = font;
-            bodyText.fontSize = 31;
+            bodyText.fontStyle = FontStyle.Normal;
+            bodyText.fontSize = 30;
             bodyText.alignment = TextAnchor.UpperCenter;
             bodyText.horizontalOverflow = HorizontalWrapMode.Wrap;
             bodyText.verticalOverflow = VerticalWrapMode.Overflow;
-            bodyText.color = Color.white;
+            bodyText.color = new Color(0.98f, 0.95f, 0.86f);
             bodyText.raycastTarget = false;
             AddShadow(bodyRect.gameObject);
 
@@ -191,9 +198,10 @@ namespace DeliveryService.Woong.Ch4
             hintRect.sizeDelta = new Vector2(460f, 36f);
             controlsHintText = hintRect.gameObject.AddComponent<Text>();
             controlsHintText.font = font;
-            controlsHintText.fontSize = 21;
+            controlsHintText.fontStyle = FontStyle.Normal;
+            controlsHintText.fontSize = 22;
             controlsHintText.alignment = TextAnchor.MiddleRight;
-            controlsHintText.color = new Color(0.88f, 0.88f, 0.88f, 0.92f);
+            controlsHintText.color = new Color(0.92f, 0.92f, 0.88f, 0.92f);
             controlsHintText.text = "F [다음 대사] / Space [건너뛰기]";
             controlsHintText.raycastTarget = false;
             AddShadow(hintRect.gameObject);
@@ -574,27 +582,28 @@ namespace DeliveryService.Woong.Ch4
             AudioClip clip = radioTone ? Ch4SharedAssets.RadioVoiceBlipClip : Ch4SharedAssets.VoiceBlipClip;
             if (clip == null) return;
 
-            // 글자 코드 기반 미세 억양 변화로 단조롭지 않은 자연스러운 '두두두두' 말투 구현
-            float inflection = (((int)ch % 7) - 3) * 0.018f;
-            voiceBlipAudio.pitch = Mathf.Clamp(basePitch + inflection, 0.52f, 1.55f);
+            // 글자 코드 기반 미세 억양 변화로 단조롭지 않은 묵직한 저음 '두두두두' 말투 구현
+            float inflection = (((int)ch % 7) - 3) * 0.014f;
+            float scaledPitch = (basePitch + inflection) * Mathf.Clamp(voicePitchMultiplier, 0.55f, 1.35f);
+            voiceBlipAudio.pitch = Mathf.Clamp(scaledPitch, 0.45f, 1.15f);
             float vol = voiceBlipVolume * (isNarration ? 0.42f : 1f) * SuppliedAudio.Volume;
             voiceBlipAudio.PlayOneShot(clip, Mathf.Clamp01(vol));
         }
 
         private static float ResolveSpeakerVoicePitch(string speaker)
         {
-            if (string.IsNullOrWhiteSpace(speaker)) return 0.95f;
-            if (speaker.Contains("오른팔")) return 0.64f;
-            if (speaker.Contains("야마자키") || speaker.Contains("두목")) return 0.69f;
+            if (string.IsNullOrWhiteSpace(speaker)) return 0.84f;
+            if (speaker.Contains("오른팔")) return 0.66f;
+            if (speaker.Contains("야마자키") || speaker.Contains("두목")) return 0.70f;
             if (speaker.Contains("박진웅")) return 0.76f;
-            if (speaker.Contains("경비")) return 0.85f;
-            if (speaker.Contains("플레이어")) return 0.98f;
-            if (speaker.Contains("실장")) return 1.12f;
-            if (speaker.Contains("조종사") || speaker.Contains("무전")) return 1.18f;
+            if (speaker.Contains("경비")) return 0.82f;
+            if (speaker.Contains("플레이어")) return 0.88f;
+            if (speaker.Contains("실장")) return 0.90f;
+            if (speaker.Contains("조종사") || speaker.Contains("무전")) return 0.94f;
 
-            // 사용자 지정 화자 이름도 일관된 고유 톤 배정
+            // 사용자 지정 화자 이름도 일관된 저음 톤 배정
             int hash = Mathf.Abs(speaker.GetHashCode()) % 10;
-            return 0.78f + hash * 0.032f;
+            return 0.74f + hash * 0.020f;
         }
 
         private static bool IsSpeechPausePunctuation(char c)

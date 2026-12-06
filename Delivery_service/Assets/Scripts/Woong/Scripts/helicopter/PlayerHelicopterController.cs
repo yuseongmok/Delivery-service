@@ -9,20 +9,20 @@ namespace DeliveryService.Mok
     {
         public static PlayerHelicopterController Current { get; private set; }
 
-        [Header("∏µ® / ƒ´∏ﬁ∂Û")]
+        [Header("Î™®Îç∏ / Ïπ¥Î©îÎùº")]
         public Transform visualBody;
         public Transform mainRotor;
         public Transform tailRotor;
         public Camera helicopterCamera;
         public Transform seatAnchor;
 
-        [Header("øπø≠")]
+        [Header("ÏòàÏó¥")]
         public float spoolUpDuration = 2.8f;
         public float liftoffRpmThreshold = 0.75f;
         public float maxMainRotorSpinSpeed = 1350f;
         public float maxTailRotorSpinSpeed = 2000f;
 
-        [Header("∫Ò«‡")]
+        [Header("ÎπÑÌñâ")]
         public float maxForwardSpeed = 24f;
         public float maxReverseSpeed = 13f;
         public float maxVerticalSpeed = 13f;
@@ -38,7 +38,7 @@ namespace DeliveryService.Mok
         public float tiltSpringStiffness = 18f;
         public float tiltSpringDamping = 4.2f;
 
-        [Header("Ω√¡°")]
+        [Header("ÏãúÏ†ê")]
         public float mouseLookSensitivity = 0.18f;
         public float cameraDistance = 16.5f;
         public float cameraHeight = 5.4f;
@@ -47,13 +47,13 @@ namespace DeliveryService.Mok
         public bool autoRecenterCamera = true;
         public float recenterDelay = 2.2f;
 
-        [Header("±∏ø™ ¡¶«—")]
+        [Header("Íµ¨Ïó≠ Ï†úÌïú")]
         public Transform domeCenter;
         public float domeMaxRadius = 420f;
         public float minAltitude = 2f;
         public float maxAltitude = 195f;
 
-        [Header("π´±‚")]
+        [Header("Î¨¥Í∏∞")]
         public Transform leftMuzzle;
         public Transform rightMuzzle;
         public GameObject bulletPrefab;
@@ -70,27 +70,48 @@ namespace DeliveryService.Mok
         public float bloomPerShot = 0.18f;
         public float bloomRecoverySpeed = 3.8f;
 
-        [Header("∞˙ø≠")]
+        [Header("Í≥ºÏó¥")]
         public float heatPerShot = 0.032f;
         public float coolRate = 0.38f;
         public float overheatCoolRate = 0.32f;
         public float activeCoolMin = 0.32f;
         public float activeCoolMax = 0.54f;
 
-        [Header("√ﬂ∞› / √º∑¬")]
+        [Header("Ï∂îÍ≤© / Ï≤¥Î†•")]
         public float maxHealth = 250f;
         public EnemyHelicopterAI enemyHelicopter;
         public float maxChaseDistance = 220f;
         public float escapeFailTime = 10f;
         public UnityEvent onChaseFailed;
 
+        [Header("ÎØ∏ÏÖò Ïó∞Îèô (Ïô∏Î∂Ä ÎîîÎ†âÌÑ∞ Ï†úÏñ¥Ïö©)")]
+        public bool autoStartEnemyOnBoard = true;
+        public bool useLegacyOnGuiHud = true;
+
         public bool IsPiloting { get; private set; }
+        public bool ControlsLocked { get; set; }
         public float CurrentRpm { get; private set; }
         public float CurrentHealth { get; private set; }
         public bool IsAirborne => CurrentRpm >= liftoffRpmThreshold;
         public bool HasTargetLock { get; private set; }
         public bool IsChaseFailed { get; private set; }
         public Vector3 CurrentVelocity => currentVelocity;
+        public float CurrentHeat => currentHeat;
+        public bool IsOverheated => isOverheated;
+        public bool ActiveCoolLocked => activeCoolLocked;
+        public float ActiveCoolSuccessTimer => activeCoolSuccessTimer;
+        public float MissileWarningTimer => missileWarningTimer;
+        public string MissileWarningLabel => missileWarningLabel;
+        public float HitMarkerTimer => hitMarkerTimer;
+        public float DamageFlashTimer => damageFlashTimer;
+        public bool IsOutOfRange => isOutOfRange;
+        public float EscapeCountdown => escapeCountdown;
+        public float CurrentEnemyDist => currentEnemyDist;
+        public bool HasPredictedLead => hasPredictedLead;
+        public Vector3 PredictedLeadWorldPos => predictedLeadWorldPos;
+        public float CurrentAltitude => transform.position.y;
+
+        public event System.Action OnGatlingFired;
 
         private Rigidbody rb;
         private Transform boardedPlayer;
@@ -124,7 +145,7 @@ namespace DeliveryService.Mok
         private float cameraShakePower;
         private float damageFlashTimer;
         private float missileWarningTimer;
-        private string missileWarningLabel = "¿˚ πÃªÁ¿œ ¡¢±Ÿ ¡ﬂ";
+        private string missileWarningLabel = "Ï†Å ÎØ∏ÏÇ¨Ïùº Ï†ëÍ∑º Ï§ë";
         private float hitMarkerTimer;
         private Vector3 predictedLeadWorldPos;
         private bool hasPredictedLead;
@@ -198,9 +219,27 @@ namespace DeliveryService.Mok
                 playerMove.isControllable = false;
                 playerMove.enabled = false;
             }
-            if (playerLook) playerLook.isControllable = false;
+            if (playerLook)
+            {
+                playerLook.isControllable = false;
+                playerLook.enabled = false;
+            }
             if (playerInteraction) playerInteraction.enabled = false;
             if (playerCC) playerCC.enabled = false;
+            if (combat) combat.AttacksLocked = true;
+
+            var stockWeapon = playerRoot.GetComponent<PlayerWeapon>();
+            if (stockWeapon) stockWeapon.enabled = false;
+            var stockStance = playerRoot.GetComponent<PlayerTacticalStance>();
+            if (stockStance) stockStance.enabled = false;
+            var stockHiding = playerRoot.GetComponent<PlayerHiding>();
+            if (stockHiding) stockHiding.enabled = false;
+            var stockRecall = playerRoot.GetComponent<BikeRecall>();
+            if (stockRecall) stockRecall.enabled = false;
+            var stockPhone = playerRoot.GetComponentInChildren<PhoneController>(true);
+            if (stockPhone) stockPhone.enabled = false;
+            var stockHover = playerRoot.GetComponentInChildren<InteractHoverManager>(true);
+            if (stockHover) stockHover.enabled = false;
 
             if (seatAnchor != null)
             {
@@ -231,10 +270,112 @@ namespace DeliveryService.Mok
             Cursor.lockState = CursorLockMode.Locked;
             Cursor.visible = false;
 
-            if (enemyHelicopter != null)
+            if (autoStartEnemyOnBoard && enemyHelicopter != null)
             {
                 enemyHelicopter.StartEscapeSequence(this);
             }
+        }
+
+        /// <summary>
+        /// Ï±ïÌÑ∞ 4ÏóêÏÑú Ìó¨Í∏∞Ïóê ÌÉëÏäπÌïú Ï±Ñ JJinCity ÏÉÅÍ≥µÏúºÎ°ú Î∞îÎ°ú ÏßÑÏûÖÌï† Îïå Ìò∏Ï∂úÌïúÎã§.
+        /// Ïù¥ÎØ∏ Î°úÌÑ∞ ÏòàÏó¥Ïù¥ ÎÅùÎÇú ÎπÑÌñâ Í∞ÄÎä• ÏÉÅÌÉú(CurrentRpm = 1)Î°ú ÏÉÅÍ≥µÏóê Î∞∞ÏπòÌïúÎã§.
+        /// </summary>
+        public void BoardAirborneImmediate(Transform playerRoot, Vector3 skyPosition, Quaternion skyRotation, bool startEnemyImmediately = false)
+        {
+            if (rb == null) rb = GetComponent<Rigidbody>();
+
+            autoStartEnemyOnBoard = startEnemyImmediately;
+            transform.SetPositionAndRotation(skyPosition, skyRotation);
+            if (rb != null)
+            {
+                rb.position = skyPosition;
+                rb.rotation = Quaternion.Euler(0f, skyRotation.eulerAngles.y, 0f);
+                rb.linearVelocity = Vector3.zero;
+                rb.angularVelocity = Vector3.zero;
+            }
+
+            currentYaw = skyRotation.eulerAngles.y;
+            currentYawVelocity = 0f;
+            currentPitch = 0f;
+            pitchVelocity = 0f;
+            currentRoll = 0f;
+            rollVelocity = 0f;
+            currentVelocity = Vector3.zero;
+            CurrentRpm = 1f;
+            CurrentHealth = maxHealth;
+            currentHeat = 0f;
+            isOverheated = false;
+            activeCoolLocked = false;
+            IsChaseFailed = false;
+            isOutOfRange = false;
+            escapeCountdown = escapeFailTime;
+
+            if (playerRoot != null)
+            {
+                if (!IsPiloting) BoardHelicopter(playerRoot);
+            }
+            else
+            {
+                IsPiloting = true;
+                EnsureHelicopterCamera();
+                helicopterCamera.enabled = true;
+                var heliEars = helicopterCamera.GetComponent<AudioListener>();
+                if (heliEars) heliEars.enabled = true;
+                camOrbitYaw = 0f;
+                camOrbitPitch = 8f;
+                Cursor.lockState = CursorLockMode.Locked;
+                Cursor.visible = false;
+                if (startEnemyImmediately && enemyHelicopter != null)
+                {
+                    enemyHelicopter.StartEscapeSequence(this);
+                }
+            }
+
+            SnapHelicopterCameraBehind();
+        }
+
+        public void ResetForBossFight(Vector3? skyPosition = null, Quaternion? skyRotation = null)
+        {
+            CurrentHealth = maxHealth;
+            currentHeat = 0f;
+            isOverheated = false;
+            activeCoolLocked = false;
+            activeCoolSuccessTimer = 0f;
+            IsChaseFailed = false;
+            isOutOfRange = false;
+            escapeCountdown = escapeFailTime;
+            missileWarningTimer = 0f;
+            damageFlashTimer = 0f;
+            CurrentRpm = 1f;
+
+            if (skyPosition.HasValue)
+            {
+                Quaternion rot = skyRotation ?? Quaternion.Euler(0f, currentYaw, 0f);
+                transform.SetPositionAndRotation(skyPosition.Value, rot);
+                if (rb != null)
+                {
+                    rb.position = skyPosition.Value;
+                    rb.rotation = Quaternion.Euler(0f, rot.eulerAngles.y, 0f);
+                    rb.linearVelocity = Vector3.zero;
+                }
+                currentYaw = rot.eulerAngles.y;
+                currentVelocity = Vector3.zero;
+                currentYawVelocity = 0f;
+                SnapHelicopterCameraBehind();
+            }
+        }
+
+        public void SnapHelicopterCameraBehind()
+        {
+            if (helicopterCamera == null) return;
+            camOrbitYaw = 0f;
+            camOrbitPitch = 8f;
+            Quaternion orbitRot = Quaternion.Euler(camOrbitPitch, currentYaw, 0f);
+            Vector3 pivot = transform.position + Vector3.up * 2.2f;
+            Vector3 camPos = pivot - (orbitRot * Vector3.forward) * cameraDistance + Vector3.up * (cameraHeight - 2.2f);
+            helicopterCamera.transform.position = camPos;
+            Vector3 lookTarget = pivot + (orbitRot * Vector3.forward) * 40f;
+            helicopterCamera.transform.rotation = Quaternion.LookRotation((lookTarget - camPos).normalized, Vector3.up);
         }
 
         private void EnsureHelicopterCamera()
@@ -249,7 +390,7 @@ namespace DeliveryService.Mok
             helicopterCamera.transform.LookAt(transform.position + transform.forward * 20f);
         }
 
-        public void NotifyMissileIncoming(string patternName = "¿˚ πÃªÁ¿œ ¡¢±Ÿ ¡ﬂ")
+        public void NotifyMissileIncoming(string patternName = "Ï†Å ÎØ∏ÏÇ¨Ïùº Ï†ëÍ∑º Ï§ë")
         {
             missileWarningLabel = patternName;
             missileWarningTimer = 3.0f;
@@ -262,7 +403,7 @@ namespace DeliveryService.Mok
 
         public void TakeDamage(float dmg, bool fromMissile)
         {
-            if (!IsPiloting || IsChaseFailed) return;
+            if (!IsPiloting || IsChaseFailed || ControlsLocked || DeveloperCheats.Invincible) return;
             CurrentHealth = Mathf.Max(0f, CurrentHealth - dmg);
             damageFlashTimer = fromMissile ? 0.45f : 0.2f;
             cameraShakePower = Mathf.Max(cameraShakePower, fromMissile ? 0.7f : 0.25f);
@@ -287,6 +428,21 @@ namespace DeliveryService.Mok
             if (hitMarkerTimer > 0f) hitMarkerTimer -= Time.deltaTime;
             if (activeCoolSuccessTimer > 0f) activeCoolSuccessTimer -= Time.deltaTime;
             cameraShakePower = Mathf.Lerp(cameraShakePower, 0f, Time.deltaTime * 7f);
+
+            if (ControlsLocked)
+            {
+                currentVelocity = Vector3.Lerp(currentVelocity, Vector3.zero, Time.deltaTime * 3.5f);
+                currentYawVelocity = Mathf.Lerp(currentYawVelocity, 0f, Time.deltaTime * 3.5f);
+                UpdateSpringVisualTilt(0f, 0f, 0f, Time.deltaTime);
+                return;
+            }
+
+            if (Cursor.lockState != CursorLockMode.Locked && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame
+                && (DeveloperCheats.Current == null || !DeveloperCheats.Current.IsOpen))
+            {
+                Cursor.lockState = CursorLockMode.Locked;
+                Cursor.visible = false;
+            }
 
             if (Mouse.current == null || !Mouse.current.leftButton.isPressed || isOverheated)
             {
@@ -373,7 +529,7 @@ namespace DeliveryService.Mok
             float turnInput = (kb.dKey.isPressed ? 1f : 0f) - (kb.aKey.isPressed ? 1f : 0f);
             float strafeInput = (kb.eKey.isPressed ? 1f : 0f) - (kb.qKey.isPressed ? 1f : 0f);
 
-            // øπø≠
+            // ÏòàÏó¥
             if (pressUp)
             {
                 float accelFactor = Mathf.Lerp(0.55f, 1.35f, CurrentRpm);
@@ -396,7 +552,7 @@ namespace DeliveryService.Mok
                 return;
             }
 
-            // »∏¿¸
+            // ÌöåÏ†Ñ
             float targetYawVel = turnInput * yawTurnSpeed;
             currentYawVelocity = Mathf.Lerp(currentYawVelocity, targetYawVel, dt * yawInertia);
             currentYaw += currentYawVelocity * dt;
@@ -409,7 +565,7 @@ namespace DeliveryService.Mok
             float yawRatio = currentYawVelocity / Mathf.Max(1f, yawTurnSpeed);
             float targetRoll = (-yawRatio * turnBankAngle) + (-strafeInput * 22f);
 
-            // ±‚øÔ±‚ ±‚π› ºˆ∆Ú √ﬂ∑¬
+            // Í∏∞Ïö∏Í∏∞ Í∏∞Î∞ò ÏàòÌèâ Ï∂îÎ†•
             Vector3 horizVel = new Vector3(currentVelocity.x, 0f, currentVelocity.z);
             float pitchSin = Mathf.Sin(currentPitch * Mathf.Deg2Rad);
             float rollSin = -Mathf.Sin(currentRoll * Mathf.Deg2Rad);
@@ -426,7 +582,7 @@ namespace DeliveryService.Mok
                 horizVel = Vector3.Lerp(horizVel, horizVel.normalized * maxAllowedHoriz, dt * 3.5f);
             }
 
-            // ºˆ¡˜ ¿Ãµø
+            // ÏàòÏßÅ Ïù¥Îèô
             float verticalInput = (pressUp ? 1f : 0f) - (pressDown ? 1f : 0f);
             float vertVel = currentVelocity.y;
             vertVel += verticalInput * verticalLiftPower * dt;
@@ -508,7 +664,7 @@ namespace DeliveryService.Mok
             rb.position = pos;
         }
 
-        // ∞˙ø≠ π◊ æ◊∆º∫Í ƒ∏µ
+        // Í≥ºÏó¥ Î∞è Ïï°Ìã∞Î∏å Ïø®ÎßÅ
         private void UpdateOverheatAndCooling()
         {
             var kb = Keyboard.current;
@@ -547,7 +703,7 @@ namespace DeliveryService.Mok
             }
         }
 
-        // ∞≈∏Æ ¿Ã≈ª ƒ´øÓ∆Æ¥ŸøÓ
+        // Í±∞Î¶¨ Ïù¥ÌÉà Ïπ¥Ïö¥Ìä∏Îã§Ïö¥
         private void UpdateChaseDistanceCheck()
         {
             if (IsChaseFailed || enemyHelicopter == null || !IsAirborne)
@@ -606,6 +762,7 @@ namespace DeliveryService.Mok
 
                 FireFromMuzzle(leftMuzzle, aimPoint, homingRef, homing);
                 FireFromMuzzle(rightMuzzle, aimPoint, homingRef, homing);
+                OnGatlingFired?.Invoke();
 
                 currentSpreadBloom = Mathf.Min(gatlingMaxBloom, currentSpreadBloom + bloomPerShot);
                 currentHeat = Mathf.Min(1f, currentHeat + heatPerShot);
@@ -710,7 +867,7 @@ namespace DeliveryService.Mok
 
         private void OnGUI()
         {
-            if (!IsPiloting || Time.timeScale <= 0) return;
+            if (!useLegacyOnGuiHud || !IsPiloting || Time.timeScale <= 0) return;
 
             InitStyles();
 
@@ -723,7 +880,7 @@ namespace DeliveryService.Mok
             float cx = guiW * 0.5f;
             GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1f));
 
-            // ≈©∑ŒΩ∫«ÏæÓ
+            // ÌÅ¨Î°úÏä§Ìó§Ïñ¥
             Color crossColor = isOverheated
                 ? new Color(0.55f, 0.55f, 0.55f, 0.7f)
                 : (HasTargetLock ? new Color(1f, 0.25f, 0.2f, 0.95f) : new Color(0.25f, 1f, 0.45f, 0.88f));
@@ -751,18 +908,18 @@ namespace DeliveryService.Mok
 
             DrawOverheatGauge(cx);
 
-            // ¡¬√¯ «œ¥‹ ∞Ë±‚∆«
+            // Ï¢åÏ∏° ÌïòÎã® Í≥ÑÍ∏∞Ìåê
             GUI.color = new Color(0.04f, 0.08f, 0.12f, 0.88f);
             GUI.DrawTexture(new Rect(36f, 808f, 470f, 232f), Texture2D.whiteTexture);
             GUI.color = Color.white;
             styleSub.normal.textColor = Color.white;
-            GUI.Label(new Rect(56f, 824f, 430f, 32f), $"ø£¡¯ øπø≠ RPM : {Mathf.RoundToInt(CurrentRpm * 100)}% {(IsAirborne ? "(∫Ò«‡ ∞°¥…)" : "(Space ≤⁄ ¥≠∑Ø øπø≠)")}", styleSub);
-            GUI.Label(new Rect(56f, 860f, 430f, 32f), $"º”µµ : {currentVelocity.magnitude:0} m/s   |   ∞Ìµµ : {transform.position.y:0} m", styleSub);
-            GUI.Label(new Rect(56f, 896f, 430f, 32f), $"«Ô±‚ ≥ª±∏µµ : {CurrentHealth:0} / {maxHealth:0}", styleSub);
+            GUI.Label(new Rect(56f, 824f, 430f, 32f), $"ÏóîÏßÑ ÏòàÏó¥ RPM : {Mathf.RoundToInt(CurrentRpm * 100)}% {(IsAirborne ? "(ÎπÑÌñâ Í∞ÄÎä•)" : "(Space Íæπ ÎàåÎü¨ ÏòàÏó¥)")}", styleSub);
+            GUI.Label(new Rect(56f, 860f, 430f, 32f), $"ÏÜçÎèÑ : {currentVelocity.magnitude:0} m/s   |   Í≥†ÎèÑ : {transform.position.y:0} m", styleSub);
+            GUI.Label(new Rect(56f, 896f, 430f, 32f), $"Ìó¨Í∏∞ ÎÇ¥Íµ¨ÎèÑ : {CurrentHealth:0} / {maxHealth:0}", styleSub);
             styleSub.normal.textColor = new Color(0.75f, 0.85f, 0.95f);
-            GUI.Label(new Rect(56f, 938f, 430f, 88f), "[Space/Shift] ªÛΩ¬°§«œ∞≠  |  [W/S/A/D] ∫Ò«‡\n[Q/E] √¯∏È ¿Ãµø  |  [∏∂øÏΩ∫] µ—∑Ø∫∏±‚\n[¡¬≈¨∏Ø] ∞‘∆≤∏µ  |  [R] ∞˙ø≠ Ω√ ¡ÔΩ√ ≥√∞¢", styleSub);
+            GUI.Label(new Rect(56f, 938f, 430f, 88f), "[Space/Shift] ÏÉÅÏäπ¬∑ÌïòÍ∞ï  |  [W/S/A/D] ÎπÑÌñâ\n[Q/E] Ï∏°Î©¥ Ïù¥Îèô  |  [ÎßàÏö∞Ïä§] ÎëòÎü¨Î≥¥Í∏∞\n[Ï¢åÌÅ¥Î¶≠] Í≤åÌãÄÎßÅ  |  [R] Í≥ºÏó¥ Ïãú Ï¶âÏãú ÎÉâÍ∞Å", styleSub);
 
-            // ªÛ¥‹ ¿˚ HP
+            // ÏÉÅÎã® Ï†Å HP
             if (enemyHelicopter != null && enemyHelicopter.State != EnemyHelicopterAI.AIState.IdleWaiting)
             {
                 GUI.color = new Color(0.05f, 0.07f, 0.10f, 0.9f);
@@ -770,12 +927,12 @@ namespace DeliveryService.Mok
 
                 string phaseText = enemyHelicopter.State switch
                 {
-                    EnemyHelicopterAI.AIState.TakeoffEscape => "¿˚ «Ô∏Æƒﬂ≈Õ ¿Ã∑˙ ¡ﬂ! øπø≠¿ª ∏∂ƒ°∞Ì √ﬂ∞›«œººø‰!",
-                    EnemyHelicopterAI.AIState.Phase1_Combat => "1∆‰¿Ã¡Ó: µµ¡÷«œ¥¬ ¿˚ «Ô∏Æƒﬂ≈Õ∏¶ ∞›√ﬂ«œººø‰!",
-                    EnemyHelicopterAI.AIState.Phase2_RetreatToOcean => "¿˚ HP 40% ¿Ã«œ! πŸ¥Ÿ ªÛ∞¯¿∏∑Œ µµ¡÷ ¡ﬂ - √ﬂ∞›«œººø‰!",
-                    EnemyHelicopterAI.AIState.Phase2_OceanBoss => "2∆‰¿Ã¡Ó ∞·¿¸: πŸ¥Ÿ ¿ßø°º≠ ¿˚ «Ô∏Æƒﬂ≈Õ∏¶ øœ¿¸»˜ ∞›√ﬂ«œººø‰!",
-                    EnemyHelicopterAI.AIState.Crashing => "∞›√ﬂ º∫∞¯! ¿˚ «Ô∏Æƒﬂ≈Õ∞° πŸ¥Ÿ∑Œ √ﬂ∂Ù«’¥œ¥Ÿ!",
-                    _ => "¿”π´ øœ∑·"
+                    EnemyHelicopterAI.AIState.TakeoffEscape => "Ï†Å Ìó¨Î¶¨ÏΩ•ÌÑ∞ Ïù¥Î•ô Ï§ë! ÏòàÏó¥ÏùÑ ÎßàÏπòÍ≥† Ï∂îÍ≤©ÌïòÏÑ∏Ïöî!",
+                    EnemyHelicopterAI.AIState.Phase1_Combat => "1ÌéòÏù¥Ï¶à: ÎèÑÏ£ºÌïòÎäî Ï†Å Ìó¨Î¶¨ÏΩ•ÌÑ∞Î•º Í≤©Ï∂îÌïòÏÑ∏Ïöî!",
+                    EnemyHelicopterAI.AIState.Phase2_RetreatToOcean => "Ï†Å HP 40% Ïù¥Ìïò! Î∞îÎã§ ÏÉÅÍ≥µÏúºÎ°ú ÎèÑÏ£º Ï§ë - Ï∂îÍ≤©ÌïòÏÑ∏Ïöî!",
+                    EnemyHelicopterAI.AIState.Phase2_OceanBoss => "2ÌéòÏù¥Ï¶à Í≤∞Ï†Ñ: Î∞îÎã§ ÏúÑÏóêÏÑú Ï†Å Ìó¨Î¶¨ÏΩ•ÌÑ∞Î•º ÏôÑÏ†ÑÌûà Í≤©Ï∂îÌïòÏÑ∏Ïöî!",
+                    EnemyHelicopterAI.AIState.Crashing => "Í≤©Ï∂î ÏÑ±Í≥µ! Ï†Å Ìó¨Î¶¨ÏΩ•ÌÑ∞Í∞Ä Î∞îÎã§Î°ú Ï∂îÎùΩÌï©ÎãàÎã§!",
+                    _ => "ÏûÑÎ¨¥ ÏôÑÎ£å"
                 };
 
                 styleHud.normal.textColor = new Color(1f, 0.82f, 0.32f);
@@ -789,7 +946,7 @@ namespace DeliveryService.Mok
                 GUI.DrawTexture(new Rect(hpBg.x, hpBg.y, hpBg.width * enemyHelicopter.HealthRatio, hpBg.height), Texture2D.whiteTexture);
             }
 
-            // πÃªÁ¿œ ∞Ê∞Ì
+            // ÎØ∏ÏÇ¨Ïùº Í≤ΩÍ≥†
             if (missileWarningTimer > 0f && Mathf.Sin(Time.time * 16f) > -0.25f)
             {
                 Rect warnBg = new Rect(cx - 520f, 126f, 1040f, 72f);
@@ -802,10 +959,10 @@ namespace DeliveryService.Mok
                 styleWarn.normal.textColor = new Color(1f, 0.92f, 0.9f);
                 GUI.color = Color.white;
                 GUI.Label(new Rect(warnBg.x + 20f, warnBg.y + 6f, warnBg.width - 40f, warnBg.height - 12f),
-                    $"[ ∞Ê∞Ì ] {missileWarningLabel}  -  ±ﬁº±»∏ ∂«¥¬ ∞Ìµµ ∫Ø∞Ê¿∏∑Œ »∏«««œººø‰!", styleWarn);
+                    $"[ Í≤ΩÍ≥† ] {missileWarningLabel}  -  Í∏âÏÑ†Ìöå ÎòêÎäî Í≥†ÎèÑ Î≥ÄÍ≤ΩÏúºÎ°ú ÌöåÌîºÌïòÏÑ∏Ïöî!", styleWarn);
             }
 
-            // ∞≈∏Æ ¿Ã≈ª ƒ´øÓ∆Æ¥ŸøÓ ∞Ê∞Ì
+            // Í±∞Î¶¨ Ïù¥ÌÉà Ïπ¥Ïö¥Ìä∏Îã§Ïö¥ Í≤ΩÍ≥†
             if (IsChaseFailed)
             {
                 Rect failBg = new Rect(cx - 420f, 440f, 840f, 110f);
@@ -813,7 +970,7 @@ namespace DeliveryService.Mok
                 GUI.DrawTexture(failBg, Texture2D.whiteTexture);
                 styleWarn.normal.textColor = new Color(1f, 0.3f, 0.25f);
                 GUI.color = Color.white;
-                GUI.Label(failBg, "√ﬂ∞› Ω«∆– - ¿˚ «Ô∏Æƒﬂ≈Õ∏¶ ≥ı√∆Ω¿¥œ¥Ÿ!", styleWarn);
+                GUI.Label(failBg, "Ï∂îÍ≤© Ïã§Ìå® - Ï†Å Ìó¨Î¶¨ÏΩ•ÌÑ∞Î•º ÎÜìÏ≥§ÏäµÎãàÎã§!", styleWarn);
             }
             else if (isOutOfRange)
             {
@@ -823,7 +980,7 @@ namespace DeliveryService.Mok
                 GUI.DrawTexture(distBg, Texture2D.whiteTexture);
                 styleWarn.normal.textColor = Color.white;
                 GUI.color = Color.white;
-                GUI.Label(distBg, $"≈∏∞Ÿ ¿Ã≈ª ({currentEnemyDist:0}m)  -  {escapeCountdown:0.0}√  æ»ø° ∞≈∏Æ∏¶ ¡º»˜ººø‰!", styleWarn);
+                GUI.Label(distBg, $"ÌÉÄÍ≤ü Ïù¥ÌÉà ({currentEnemyDist:0}m)  -  {escapeCountdown:0.0}Ï¥à ÏïàÏóê Í±∞Î¶¨Î•º Ï¢ÅÌûàÏÑ∏Ïöî!", styleWarn);
             }
 
             if (damageFlashTimer > 0f)
@@ -865,14 +1022,14 @@ namespace DeliveryService.Mok
                 GUI.DrawTexture(new Rect(bg.x + bg.width * Mathf.Clamp01(currentHeat) - 2f, bg.y - 3f, 4f, bg.height + 6f), Texture2D.whiteTexture);
 
                 styleSmall.normal.textColor = activeCoolLocked ? new Color(1f, 0.45f, 0.4f) : new Color(0.4f, 0.95f, 1f);
-                string label = activeCoolLocked ? "∞˙ø≠! ≥√∞¢ ¥Î±‚ ¡ﬂ..." : "∞˙ø≠! ∆ƒ∂ı ±∏∞£ø°º≠ [R] ≥√∞¢";
+                string label = activeCoolLocked ? "Í≥ºÏó¥! ÎÉâÍ∞Å ÎåÄÍ∏∞ Ï§ë..." : "Í≥ºÏó¥! ÌååÎûÄ Íµ¨Í∞ÑÏóêÏÑú [R] ÎÉâÍ∞Å";
                 GUI.Label(new Rect(cx - 160f, 622f, 320f, 28f), label, styleSmall);
             }
             else if (activeCoolSuccessTimer > 0f)
             {
                 styleSmall.normal.textColor = new Color(0.3f, 1f, 0.55f);
                 GUI.color = Color.white;
-                GUI.Label(new Rect(cx - 120f, 622f, 240f, 28f), "æ◊∆º∫Í ƒ∏µ º∫∞¯!", styleSmall);
+                GUI.Label(new Rect(cx - 120f, 622f, 240f, 28f), "Ïï°Ìã∞Î∏å Ïø®ÎßÅ ÏÑ±Í≥µ!", styleSmall);
             }
         }
 
@@ -940,11 +1097,11 @@ namespace DeliveryService.Mok
         private void InitStyles()
         {
             Font customFont = MokUIFont.Font;
-            styleHud ??= new GUIStyle(GUI.skin.label) { font = customFont, fontSize = 24, alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold, wordWrap = true };
-            styleWarn ??= new GUIStyle(GUI.skin.label) { font = customFont, fontSize = 26, alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold, wordWrap = true };
+            styleHud ??= new GUIStyle(GUI.skin.label) { font = customFont, fontSize = 24, alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Normal, wordWrap = true };
+            styleWarn ??= new GUIStyle(GUI.skin.label) { font = customFont, fontSize = 26, alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Normal, wordWrap = true };
             styleSub ??= new GUIStyle(GUI.skin.label) { font = customFont, fontSize = 20, alignment = TextAnchor.MiddleLeft, wordWrap = true };
-            styleArrowDist ??= new GUIStyle(GUI.skin.label) { font = customFont, fontSize = 18, alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
-            styleSmall ??= new GUIStyle(GUI.skin.label) { font = customFont, fontSize = 19, alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
+            styleArrowDist ??= new GUIStyle(GUI.skin.label) { font = customFont, fontSize = 18, alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Normal };
+            styleSmall ??= new GUIStyle(GUI.skin.label) { font = customFont, fontSize = 19, alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Normal };
         }
     }
 }

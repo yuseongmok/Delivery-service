@@ -2090,7 +2090,7 @@ MonoBehaviour:
   bossDisplayName: "\uBC15\uC9C4\uC6C5\uC758 \uC624\uB978\uD314"
   maxHealth: 680
   phase2HealthRatio: 0.55
-  rushSpeed: 4
+  rushSpeed: 3
   gatlingDamageScale: 0.72
   rushArmorDamageScale: 0.55
   straightRushSpeed: 18
@@ -2101,6 +2101,7 @@ MonoBehaviour:
   leapSlamRadius: 4.6
   leapSlamHeight: 5.6
   jaxCounterDuration: 2.25
+  jaxCounterChaseSpeed: 4.5
   jaxCounterBurstRadius: 4.6
   dodgeCooldown: 5
   dodgeDistance: 3.6

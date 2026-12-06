@@ -4,6 +4,8 @@ using DeliveryService.Mok;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.InputSystem;
+using UnityEngine.SceneManagement;
+using UnityEngine.UI;
 
 namespace DeliveryService.Woong.Ch4
 {
@@ -107,8 +109,8 @@ namespace DeliveryService.Woong.Ch4
         [Min(40f)] public float flyawayDistance = 150f;
         [Min(2f)] public float flyawayDuration = 6.2f;
 
-        [Header("7. 챕터 4 종료 후 다음 씬 (헬기 보스전 씬 연결용 — 비워두면 종료 화면 유지)")]
-        public string nextSceneName = "";
+        [Header("7. 챕터 4 종료 후 다음 씬 (기본값: Helicopter — 비워두면 자동으로 Helicopter 씬 연결)")]
+        public string nextSceneName = "Helicopter";
         public UnityEvent onChapter4Completed;
 
         [Header("8. 편집 가능한 대사 시퀀스")]
@@ -432,7 +434,23 @@ namespace DeliveryService.Woong.Ch4
             playerWeapon = playerInstance.GetComponent<Ch4PlayerWeaponController>() ?? playerInstance.AddComponent<Ch4PlayerWeaponController>();
 
             playerVitality.OnPlayerDied += HandlePlayerDied;
+            UnifySceneTextsToJuaFont(playerInstance);
             hud.BindSystems(playerMotor, playerVitality, playerWeapon, cutscenePlayer);
+        }
+
+        private static void UnifySceneTextsToJuaFont(GameObject root)
+        {
+            if (root == null) return;
+            Font jua = Ch4SharedAssets.UIFont;
+            if (jua == null) return;
+            foreach (var txt in root.GetComponentsInChildren<Text>(true))
+            {
+                if (txt != null)
+                {
+                    txt.font = jua;
+                    txt.fontStyle = FontStyle.Normal;
+                }
+            }
         }
 
         private static GameObject CreateBasePlayerRoot(Vector3 spawnPos, Quaternion spawnRot, string name)
@@ -1535,6 +1553,11 @@ namespace DeliveryService.Woong.Ch4
 
             while (boardTf != null)
             {
+                if (ConsumePhaseSkipRequest())
+                {
+                    break;
+                }
+
                 float dist = Vector3.Distance(playerInstance.transform.position, boardTf.position);
                 bool inRange = dist <= boardingInteractRadius;
                 hud.SetInteractPrompt(inRange ? "[F] 헬기 탑승" : "");
@@ -1593,18 +1616,24 @@ namespace DeliveryService.Woong.Ch4
 
             yield return StartCoroutine(cutscenePlayer.FadeOut(1.1f));
             cutscenePlayer.EndCutsceneOverlay();
+            cutscenePlayer.SetBlackImmediate(1f);
             heliSequence.StopAudio();
 
             CurrentPhase = Ch4MissionPhase.Complete;
             onChapter4Completed?.Invoke();
 
-            if (!string.IsNullOrWhiteSpace(nextSceneName) && Application.CanStreamedLevelBeLoaded(nextSceneName))
+            string targetScene = string.IsNullOrWhiteSpace(nextSceneName) ? "Helicopter" : nextSceneName;
+            if (Application.CanStreamedLevelBeLoaded(targetScene))
             {
-                StorySceneFade.FadeOutAndLoad(nextSceneName, 0.4f);
+                Time.timeScale = 1f;
+                Time.fixedDeltaTime = 0.02f;
+                yield return new WaitForSecondsRealtime(0.15f);
+                SceneManager.LoadScene(targetScene, LoadSceneMode.Single);
             }
             else
             {
-                hud.ShowCenterBanner("CHAPTER 4 지상전 완료 · 다음 헬기 보스전 씬 연결 대기", 6f);
+                cutscenePlayer.SetBlackImmediate(0f);
+                hud.ShowCenterBanner($"다음 씬({targetScene})이 Build Settings에 등록되어 있지 않습니다.", 6f);
             }
         }
 

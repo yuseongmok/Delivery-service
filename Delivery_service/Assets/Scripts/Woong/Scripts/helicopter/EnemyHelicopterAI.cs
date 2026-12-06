@@ -19,7 +19,7 @@ namespace DeliveryService.Mok
             Destroyed
         }
 
-        [Header("¸ğµ¨")]
+        [Header("ëª¨ë¸")]
         public Transform visualBody;
         public Transform mainRotor;
         public Transform tailRotor;
@@ -28,7 +28,7 @@ namespace DeliveryService.Mok
         public Transform rightMissilePod;
         public GameObject phase2SmokeEffect;
 
-        [Header("±¸¿ª")]
+        [Header("êµ¬ì—­")]
         public Transform domeCenter;
         public float domeMaxRadius = 400f;
         public Transform phase1Center;
@@ -36,7 +36,7 @@ namespace DeliveryService.Mok
         public Transform oceanZoneCenter;
         public float oceanZoneRadius = 150f;
 
-        [Header("ºñÇà")]
+        [Header("ë¹„í–‰")]
         public float targetCruiseAltitude = 150f;
         public float minAltitude = 85f;
         public float maxAltitude = 185f;
@@ -47,7 +47,7 @@ namespace DeliveryService.Mok
         public float turnResponsiveness = 1.45f;
         public float minDistanceFromPlayer = 34f;
 
-        [Header("ÀüÅõ")]
+        [Header("ì „íˆ¬")]
         public float maxHealth = 1000f;
         public float phase2HealthRatio = 0.40f;
         public GameObject enemyBulletPrefab;
@@ -55,7 +55,7 @@ namespace DeliveryService.Mok
         public float minigunAttackCooldown = 4.4f;
         public float missileAttackCooldown = 6.8f;
 
-        [Header("Ãß¶ô")]
+        [Header("ì¶”ë½")]
         public float waterLevelY = 0f;
         public UnityEvent onShotDownInOcean;
 
@@ -84,6 +84,7 @@ namespace DeliveryService.Mok
         private float rollVel;
         private float rotorRpm;
         private bool isFiringPattern;
+        private bool keepHoverRpmWhileIdle;
 
         private void Awake()
         {
@@ -107,6 +108,37 @@ namespace DeliveryService.Mok
 
             nextMinigunTime = Time.time + 5.5f;
             nextMissileTime = Time.time + 8.0f;
+        }
+
+        /// <summary>
+        /// íŠœí† ë¦¬ì–¼ ì¢…ë£Œ ì§í›„ ë°•ì§„ì›… í—¬ê¸°ê°€ JJinCity ìƒê³µì— ë“±ì¥í•  ìˆ˜ ìˆë„ë¡ ìƒê³µ ìœ„ì¹˜Â·ë¡œí„°Â·ì²´ë ¥ì„ ì¤€ë¹„í•œë‹¤.
+        /// </summary>
+        public void PrepareForAirborneArrival(Vector3 worldPos, Quaternion worldRot)
+        {
+            StopAllCoroutines();
+            Current = this;
+            transform.SetPositionAndRotation(worldPos, worldRot);
+            CurrentHealth = maxHealth;
+            State = AIState.IdleWaiting;
+            CurrentVelocity = Vector3.zero;
+            previousVelocity = Vector3.zero;
+            previousYaw = worldRot.eulerAngles.y;
+            currentPitch = 0f;
+            pitchVel = 0f;
+            currentRoll = 0f;
+            rollVel = 0f;
+            rotorRpm = 1f;
+            keepHoverRpmWhileIdle = true;
+            isFiringPattern = false;
+            evadeTimer = 0f;
+            evadeOffsetVel = Vector3.zero;
+            if (phase2SmokeEffect != null) phase2SmokeEffect.SetActive(false);
+        }
+
+        public void ResetAndRestartCombat(Vector3 worldPos, Quaternion worldRot, PlayerHelicopterController player)
+        {
+            PrepareForAirborneArrival(worldPos, worldRot);
+            StartEscapeSequence(player);
         }
 
         public void TakeDamage(float amount, Vector3 hitWorldPos)
@@ -179,7 +211,9 @@ namespace DeliveryService.Mok
 
         private void SpinRotors()
         {
-            float targetRpm = State == AIState.IdleWaiting ? 0.15f : (State == AIState.Destroyed ? 0f : 1f);
+            float targetRpm = State == AIState.IdleWaiting
+                ? (keepHoverRpmWhileIdle ? 1f : 0.15f)
+                : (State == AIState.Destroyed ? 0f : 1f);
             rotorRpm = Mathf.MoveTowards(rotorRpm, targetRpm, Time.deltaTime * 0.8f);
 
             Transform refAxis = visualBody != null ? visualBody : transform;
@@ -275,7 +309,7 @@ namespace DeliveryService.Mok
             Vector3 desiredDir = toTarget.sqrMagnitude > 1f ? toTarget.normalized : transform.forward;
             Vector3 steerForce = desiredDir * steeringAcceleration;
 
-            // ÇÃ·¹ÀÌ¾î Ãæµ¹ È¸ÇÇ
+            // í”Œë ˆì´ì–´ ì¶©ëŒ íšŒí”¼
             if (playerHeli != null)
             {
                 Vector3 fromPlayer = transform.position - playerHeli.transform.position;
@@ -390,10 +424,10 @@ namespace DeliveryService.Mok
 
             string warningText = pattern switch
             {
-                0 => isPhase2 ? "4¿¬¹ß ±³Â÷ À¯µµ ¹Ì»çÀÏ ¹ß»ç!" : "3¿¬¹ß ±³Â÷ À¯µµ ¹Ì»çÀÏ ¹ß»ç!",
-                1 => isPhase2 ? "5¹ß ºÎÃ¤²Ã ÀÏÁ¦ ¹Ì»çÀÏ ¹ß»ç!" : "3¹ß ºÎÃ¤²Ã È®»ê ¹Ì»çÀÏ ¹ß»ç!",
-                2 => isPhase2 ? "»ó°ø °î»ç ³«ÇÏ ¹Ì»çÀÏ 3¹ß Á¢±Ù!" : "»ó°ø °î»ç ³«ÇÏ ¹Ì»çÀÏ Á¢±Ù!",
-                _ => "ÁÂ¿ì Æ÷À§ Çù°ø ¹Ì»çÀÏ 4¹ß Á¢±Ù!"
+                0 => isPhase2 ? "4ì—°ë°œ êµì°¨ ìœ ë„ ë¯¸ì‚¬ì¼ ë°œì‚¬!" : "3ì—°ë°œ êµì°¨ ìœ ë„ ë¯¸ì‚¬ì¼ ë°œì‚¬!",
+                1 => isPhase2 ? "5ë°œ ë¶€ì±„ê¼´ ì¼ì œ ë¯¸ì‚¬ì¼ ë°œì‚¬!" : "3ë°œ ë¶€ì±„ê¼´ í™•ì‚° ë¯¸ì‚¬ì¼ ë°œì‚¬!",
+                2 => isPhase2 ? "ìƒê³µ ê³¡ì‚¬ ë‚™í•˜ ë¯¸ì‚¬ì¼ 3ë°œ ì ‘ê·¼!" : "ìƒê³µ ê³¡ì‚¬ ë‚™í•˜ ë¯¸ì‚¬ì¼ ì ‘ê·¼!",
+                _ => "ì¢Œìš° í¬ìœ„ í˜‘ê³µ ë¯¸ì‚¬ì¼ 4ë°œ ì ‘ê·¼!"
             };
 
             playerHeli?.NotifyMissileIncoming(warningText);
@@ -403,7 +437,7 @@ namespace DeliveryService.Mok
 
             switch (pattern)
             {
-                case 0: // ±³Â÷ ¿¬»ç
+                case 0: // êµì°¨ ì—°ì‚¬
                     {
                         int count = isPhase2 ? 4 : 3;
                         for (int i = 0; i < count; i++)
@@ -418,7 +452,7 @@ namespace DeliveryService.Mok
                         }
                         break;
                     }
-                case 1: // ºÎÃ¤²Ã È®»ê
+                case 1: // ë¶€ì±„ê¼´ í™•ì‚°
                     {
                         int count = isPhase2 ? 5 : 3;
                         Vector3 basePos = weaponMuzzle != null ? weaponMuzzle.position : (transform.position + transform.forward * 3.5f - Vector3.up);
@@ -435,7 +469,7 @@ namespace DeliveryService.Mok
                         yield return new WaitForSeconds(0.4f);
                         break;
                     }
-                case 2: // »ó°ø °î»ç
+                case 2: // ìƒê³µ ê³¡ì‚¬
                     {
                         int count = isPhase2 ? 3 : 2;
                         for (int i = 0; i < count; i++)
@@ -449,7 +483,7 @@ namespace DeliveryService.Mok
                         }
                         break;
                     }
-                case 3: // Æ÷À§ Çù°ø
+                case 3: // í¬ìœ„ í˜‘ê³µ
                     {
                         Vector3 leftPos = GetMissilePodPosition(true);
                         Vector3 rightPos = GetMissilePodPosition(false);

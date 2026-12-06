@@ -1,0 +1,1201 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using DeliveryService.Mok;
+using DeliveryService.Woong.Ch4;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.UI;
+
+namespace DeliveryService.Woong.Helicopter
+{
+    /// <summary>
+    /// Helicopter 씬 전용 HUD 및 컷신/자막/페이드 오버레이.
+    /// JJinCity 2번째 사진(CompactHUD / StoryObjectiveCard)과 동일한 둥근 다크 슬레이트 카드,
+    /// 오렌지 아이콘·슬림 게이지 바, 크림색 BMJUA 주아체 스타일로 통일한다.
+    /// </summary>
+    public sealed class HelicopterHudUI : MonoBehaviour
+    {
+        private static readonly Color CardBg = new Color(0.055f, 0.10f, 0.15f, 0.86f);
+        private static readonly Color CardBgDark = new Color(0.035f, 0.065f, 0.09f, 0.88f);
+        private static readonly Color TrackBg = new Color(0.33f, 0.40f, 0.44f, 0.95f);
+        private static readonly Color Cream = new Color(0.98f, 0.95f, 0.86f, 1f);
+        private static readonly Color MutedCream = new Color(0.76f, 0.78f, 0.76f, 0.92f);
+        private static readonly Color Orange = new Color(0.95f, 0.57f, 0.25f, 1f);
+        private static readonly Color WarmTrail = new Color(0.98f, 0.84f, 0.62f, 0.78f);
+        private static readonly Color Danger = new Color(0.94f, 0.29f, 0.22f, 1f);
+        private static readonly Color Positive = new Color(0.57f, 0.86f, 0.65f, 1f);
+        private static readonly Color CoolZone = new Color(0.38f, 0.86f, 0.98f, 0.88f);
+
+        public bool IsCutscenePlaying { get; private set; }
+        public bool WasSkipped { get; private set; }
+
+        private readonly List<UnityEngine.Object> ownedAssets = new List<UnityEngine.Object>();
+        private Sprite rotorIconSprite;
+        private Sprite gatlingIconSprite;
+        private Sprite offscreenArrowSprite;
+
+        private PlayerHelicopterController playerHeli;
+        private EnemyHelicopterAI enemyHeli;
+
+        // 게임플레이 HUD 캔버스
+        private Canvas hudCanvas;
+        private CanvasGroup hudGroup;
+        private Image damageFlashOverlay;
+
+        // 좌측 상단 목표 / 튜토리얼 카드
+        private RectTransform objectiveCardRt;
+        private Text objectiveCaptionText;
+        private Text objectiveBodyText;
+        private GameObject tutorialChecklistRoot;
+        private Text tutorialChecklistText;
+        private GameObject tutorialProgressBarRoot;
+        private Image tutorialProgressFill;
+
+        // 상단 중앙 박진웅 헬기 보스 체력바
+        private GameObject bossBarRoot;
+        private Text bossTitleText;
+        private Text bossPhaseText;
+        private Image bossHpTrailFill;
+        private Image bossHpFill;
+        private float bossTrailRatio = 1f;
+
+        // 경고 배너 (미사일 / 거리 이탈 / 추격 실패 / 알림)
+        private GameObject warningBannerRoot;
+        private HudShape warningBannerBg;
+        private Text warningBannerText;
+        private GameObject centerBannerRoot;
+        private Text centerBannerText;
+        private float centerBannerTimer;
+
+        // 좌측 하단 헬기 상태 카드 (2번째 사진 연료/내구도 UI 스타일)
+        private HudShape hpWrenchIcon;
+        private Text hpStatusText;
+        private Image hpBarTrailFill;
+        private Image hpBarFill;
+        private float playerHpTrailRatio = 1f;
+        private Image rpmIcon;
+        private Text rpmStatusText;
+        private Image rpmBarFill;
+
+        // 우측 하단 헬기 게틀링/과열 카드 (좌측 하단과 대칭)
+        private Image weaponIcon;
+        private Text weaponStatusText;
+        private Text heatLabelText;
+        private Text heatPctText;
+        private Image heatBarFill;
+        private RectTransform activeCoolZoneRt;
+        private RectTransform heatCursorRt;
+        private Text weaponHintText;
+
+        // 중앙 조준점 / 락온 / 히트마커 / 예측 리드 박스 / 화면 밖 적 화살표
+        private GameObject crosshairRoot;
+        private readonly List<Image> crosshairLines = new List<Image>();
+        private GameObject hitmarkerRoot;
+        private Text lockOnText;
+        private RectTransform leadBoxRt;
+        private readonly List<Image> leadBoxEdges = new List<Image>();
+        private RectTransform offscreenArrowRt;
+        private Image offscreenArrowImg;
+        private RectTransform offscreenDistRt;
+        private Text offscreenDistText;
+
+        // 컷신/레터박스/자막/페이드 캔버스
+        private Canvas cutsceneCanvas;
+        private Image fadeImage;
+        private RectTransform topLetterbox;
+        private RectTransform bottomLetterbox;
+        private GameObject locationBadgeRoot;
+        private Text locationHeaderText;
+        private GameObject subtitleRoot;
+        private Text speakerText;
+        private Text bodyText;
+        private GameObject controlsHintRoot;
+        private bool letterboxActive;
+        private float letterboxBlend;
+        private AudioSource voiceBlipAudio;
+
+        private void Awake()
+        {
+            BuildSprites();
+            BuildGameplayHud();
+            BuildCutsceneOverlay();
+            EnsureVoiceAudio();
+        }
+
+        private void OnDestroy()
+        {
+            for (int i = 0; i < ownedAssets.Count; i++)
+            {
+                if (ownedAssets[i] != null) Destroy(ownedAssets[i]);
+            }
+            ownedAssets.Clear();
+        }
+
+        public void BindHelicopters(PlayerHelicopterController player, EnemyHelicopterAI enemy)
+        {
+            playerHeli = player;
+            enemyHeli = enemy;
+            playerHpTrailRatio = player != null ? Mathf.Clamp01(player.CurrentHealth / Mathf.Max(1f, player.maxHealth)) : 1f;
+            bossTrailRatio = enemy != null ? enemy.HealthRatio : 1f;
+        }
+
+        public void SetObjective(string caption, string body, string checklistRichText = null, float? progressRatio = null)
+        {
+            if (objectiveCardRt == null) return;
+            bool show = !string.IsNullOrWhiteSpace(body) || !string.IsNullOrWhiteSpace(checklistRichText);
+            objectiveCardRt.gameObject.SetActive(show);
+            if (!show) return;
+
+            objectiveCaptionText.text = string.IsNullOrWhiteSpace(caption) ? "CHAPTER 4 · 공중전" : caption;
+            objectiveBodyText.text = body ?? "";
+
+            bool hasChecklist = !string.IsNullOrWhiteSpace(checklistRichText);
+            tutorialChecklistRoot.SetActive(hasChecklist);
+            if (hasChecklist) tutorialChecklistText.text = checklistRichText;
+
+            bool hasBar = progressRatio.HasValue;
+            tutorialProgressBarRoot.SetActive(hasBar);
+            if (hasBar) tutorialProgressFill.fillAmount = Mathf.Clamp01(progressRatio.Value);
+
+            float h = 104f;
+            if (hasChecklist)
+            {
+                int lineCount = checklistRichText.Split('\n').Length;
+                h += 14f + lineCount * 24f;
+            }
+            if (hasBar) h += 20f;
+            objectiveCardRt.sizeDelta = new Vector2(468f, h);
+        }
+
+        public void ShowCenterBanner(string message, float seconds = 2.2f)
+        {
+            if (centerBannerRoot == null || centerBannerText == null) return;
+            centerBannerText.text = message;
+            centerBannerRoot.SetActive(true);
+            centerBannerTimer = seconds;
+        }
+
+        public void SetBlackImmediate(float alpha)
+        {
+            if (fadeImage != null) fadeImage.color = new Color(0f, 0f, 0f, Mathf.Clamp01(alpha));
+        }
+
+        public IEnumerator FadeOut(float seconds = 0.8f)
+        {
+            float dur = Mathf.Max(0.05f, seconds);
+            float startA = fadeImage != null ? fadeImage.color.a : 0f;
+            float t = 0f;
+            while (t < dur)
+            {
+                t += Time.unscaledDeltaTime;
+                SetBlackImmediate(Mathf.Lerp(startA, 1f, Mathf.SmoothStep(0f, 1f, t / dur)));
+                yield return null;
+            }
+            SetBlackImmediate(1f);
+        }
+
+        public IEnumerator FadeIn(float seconds = 0.9f)
+        {
+            float dur = Mathf.Max(0.05f, seconds);
+            float startA = fadeImage != null ? fadeImage.color.a : 1f;
+            float t = 0f;
+            while (t < dur)
+            {
+                t += Time.unscaledDeltaTime;
+                SetBlackImmediate(Mathf.Lerp(startA, 0f, Mathf.SmoothStep(0f, 1f, t / dur)));
+                yield return null;
+            }
+            SetBlackImmediate(0f);
+        }
+
+        /// <summary>
+        /// 프로젝트 자막 기준 준수: 상·하단 검은 레터박스 + 우측 하단 'F [다음 대사] / Space [건너뛰기]'
+        /// + 저음 전자음 보이스 + 종료 시 일괄 숨김.
+        /// </summary>
+        public IEnumerator PlayDialogueSequence(Ch4DialogueLine[] lines, bool keepLetterboxAfter = false)
+        {
+            if (lines == null || lines.Length == 0) yield break;
+
+            IsCutscenePlaying = true;
+            WasSkipped = false;
+            letterboxActive = true;
+            subtitleRoot.SetActive(true);
+            controlsHintRoot.SetActive(true);
+
+            string activeHeader = "";
+
+            for (int i = 0; i < lines.Length; i++)
+            {
+                var line = lines[i];
+                if (!string.IsNullOrEmpty(line.locationHeader)) activeHeader = line.locationHeader;
+                bool showLoc = !string.IsNullOrWhiteSpace(activeHeader);
+                locationBadgeRoot.SetActive(showLoc);
+                if (showLoc) locationHeaderText.text = activeHeader;
+
+                string speaker = line.speaker ?? "";
+                string fullText = line.text ?? "";
+                speakerText.text = speaker;
+                speakerText.color = ResolveSpeakerColor(speaker);
+                bodyText.color = speaker.Contains("상황") ? MutedCream : Cream;
+
+                bool isNarration = speaker.Contains("상황");
+                bool useRadio = speaker.Contains("무전") || speaker.Contains("실장") || speaker.Contains("조종사");
+                float basePitch = ResolveLowVoicePitch(speaker);
+
+                int totalLen = fullText.Length;
+                int revealed = 0;
+                float charAccum = 0f;
+                float punctPause = 0f;
+                float nextBlipAt = 0f;
+                bool typingDone = totalLen == 0;
+                bodyText.text = typingDone ? fullText : "";
+
+                float typeDur = totalLen / 26f;
+                float autoSec = Mathf.Max(line.autoAdvanceSeconds > 0.5f ? line.autoAdvanceSeconds : Mathf.Clamp(2.8f + totalLen * 0.065f, 3.2f, 7.5f), typeDur + 1.6f);
+                float shownAt = Time.unscaledTime;
+                float elapsed = 0f;
+
+                yield return null;
+
+                while (true)
+                {
+                    if (Time.timeScale <= 0f) { yield return null; continue; }
+
+                    float udt = Time.unscaledDeltaTime;
+                    elapsed += udt;
+
+                    if (!typingDone)
+                    {
+                        if (punctPause > 0f)
+                        {
+                            punctPause -= udt;
+                        }
+                        else
+                        {
+                            charAccum += udt * 26f;
+                            int step = Mathf.FloorToInt(charAccum);
+                            if (step > 0)
+                            {
+                                charAccum -= step;
+                                int prev = revealed;
+                                revealed = Mathf.Min(totalLen, revealed + step);
+                                bodyText.text = fullText.Substring(0, revealed);
+
+                                char lastCh = fullText[revealed - 1];
+                                bool speakable = !char.IsWhiteSpace(lastCh) && !IsPausePunct(lastCh);
+                                if (!isNarration && speakable && Time.unscaledTime >= nextBlipAt)
+                                {
+                                    PlayLowVoiceBlip(basePitch, useRadio, lastCh);
+                                    nextBlipAt = Time.unscaledTime + 0.068f;
+                                }
+
+                                for (int k = prev; k < revealed; k++)
+                                {
+                                    if (IsPausePunct(fullText[k])) { punctPause = 0.09f; break; }
+                                }
+                                if (revealed >= totalLen) typingDone = true;
+                            }
+                        }
+                    }
+
+                    bool canInput = Time.unscaledTime - shownAt >= 0.2f;
+                    if (canInput && Ch4Input.KeyPressed(Key.Space, KeyCode.Space))
+                    {
+                        WasSkipped = true;
+                        bodyText.text = fullText;
+                        break;
+                    }
+                    if (canInput && Ch4Input.KeyPressed(Key.F, KeyCode.F))
+                    {
+                        if (!typingDone)
+                        {
+                            typingDone = true;
+                            revealed = totalLen;
+                            bodyText.text = fullText;
+                            shownAt = Time.unscaledTime;
+                        }
+                        else
+                        {
+                            break;
+                        }
+                    }
+                    if (elapsed >= autoSec)
+                    {
+                        bodyText.text = fullText;
+                        break;
+                    }
+
+                    yield return null;
+                }
+
+                if (WasSkipped) break;
+            }
+
+            subtitleRoot.SetActive(false);
+            controlsHintRoot.SetActive(false);
+            locationBadgeRoot.SetActive(false);
+            if (!keepLetterboxAfter)
+            {
+                letterboxActive = false;
+                IsCutscenePlaying = false;
+            }
+
+            float waitRelease = 0.35f;
+            while (waitRelease > 0f && (Ch4Input.KeyHeld(Key.Space, KeyCode.Space) || Ch4Input.KeyHeld(Key.F, KeyCode.F)))
+            {
+                waitRelease -= Time.unscaledDeltaTime;
+                yield return null;
+            }
+        }
+
+        public void EndCutsceneOverlay()
+        {
+            subtitleRoot.SetActive(false);
+            controlsHintRoot.SetActive(false);
+            locationBadgeRoot.SetActive(false);
+            letterboxActive = false;
+            IsCutscenePlaying = false;
+        }
+
+        private void BuildGameplayHud()
+        {
+            var go = new GameObject("Helicopter_GameplayHUD");
+            go.transform.SetParent(transform, false);
+            hudCanvas = go.AddComponent<Canvas>();
+            hudCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            hudCanvas.sortingOrder = 4150;
+
+            var scaler = go.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920f, 1080f);
+            scaler.matchWidthOrHeight = 0.5f;
+
+            hudGroup = go.AddComponent<CanvasGroup>();
+            hudGroup.blocksRaycasts = false;
+            hudGroup.interactable = false;
+
+            Font font = Ch4SharedAssets.UIFont;
+
+            // 피격 붉은 플래시
+            var dmgRt = MakeRect(go.transform, "DamageFlash", Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f));
+            dmgRt.offsetMin = Vector2.zero;
+            dmgRt.offsetMax = Vector2.zero;
+            damageFlashOverlay = dmgRt.gameObject.AddComponent<Image>();
+            damageFlashOverlay.color = new Color(0.88f, 0.12f, 0.10f, 0f);
+            damageFlashOverlay.raycastTarget = false;
+
+            // 1) 좌측 상단 목표 / 튜토리얼 카드
+            objectiveCardRt = MakeRoundedCard(go.transform, "ObjectiveCard", new Vector2(0f, 1f), new Vector2(28f, -28f), new Vector2(468f, 108f), CardBg);
+            objectiveCaptionText = MakeText(objectiveCardRt, "Caption", new Vector2(18f, -12f), new Vector2(432f, 28f), font, 23, Orange, TextAnchor.UpperLeft);
+            objectiveBodyText = MakeText(objectiveCardRt, "Body", new Vector2(18f, -44f), new Vector2(432f, 52f), font, 20, Cream, TextAnchor.UpperLeft);
+
+            var checkRt = MakeRect(objectiveCardRt, "TutorialChecklist", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f));
+            checkRt.anchoredPosition = new Vector2(18f, -100f);
+            checkRt.sizeDelta = new Vector2(432f, 110f);
+            tutorialChecklistText = checkRt.gameObject.AddComponent<Text>();
+            tutorialChecklistText.font = font;
+            tutorialChecklistText.fontStyle = FontStyle.Normal;
+            tutorialChecklistText.fontSize = 19;
+            tutorialChecklistText.lineSpacing = 1.15f;
+            tutorialChecklistText.color = Cream;
+            tutorialChecklistText.supportRichText = true;
+            tutorialChecklistText.alignment = TextAnchor.UpperLeft;
+            tutorialChecklistText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            tutorialChecklistText.verticalOverflow = VerticalWrapMode.Overflow;
+            tutorialChecklistText.raycastTarget = false;
+            tutorialChecklistRoot = checkRt.gameObject;
+            tutorialChecklistRoot.SetActive(false);
+
+            var tBarBg = MakeRect(objectiveCardRt, "TutorialProgressBg", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f));
+            tBarBg.offsetMin = new Vector2(18f, 14f);
+            tBarBg.offsetMax = new Vector2(-18f, 23f);
+            var tBgImg = tBarBg.gameObject.AddComponent<Image>();
+            tBgImg.color = TrackBg;
+            tBgImg.raycastTarget = false;
+            tutorialProgressBarRoot = tBarBg.gameObject;
+
+            var tBarFill = MakeRect(tBarBg, "Fill", Vector2.zero, Vector2.one, new Vector2(0f, 0.5f));
+            tBarFill.offsetMin = Vector2.zero;
+            tBarFill.offsetMax = Vector2.zero;
+            tutorialProgressFill = tBarFill.gameObject.AddComponent<Image>();
+            tutorialProgressFill.type = Image.Type.Filled;
+            tutorialProgressFill.fillMethod = Image.FillMethod.Horizontal;
+            tutorialProgressFill.color = Orange;
+            tutorialProgressFill.raycastTarget = false;
+            tutorialProgressBarRoot.SetActive(false);
+
+            // 2) 상단 중앙 박진웅 헬리콥터 체력 카드
+            var bossRt = MakeRoundedCard(go.transform, "BossHeliCard", new Vector2(0.5f, 1f), new Vector2(0f, -28f), new Vector2(660f, 82f), CardBgDark);
+            bossBarRoot = bossRt.gameObject;
+            bossTitleText = MakeText(bossRt, "BossTitle", new Vector2(20f, -12f), new Vector2(240f, 28f), font, 23, Orange, TextAnchor.MiddleLeft);
+            bossTitleText.text = "박진웅 헬리콥터";
+            bossPhaseText = MakeText(bossRt, "BossPhase", new Vector2(240f, -13f), new Vector2(400f, 26f), font, 19, Cream, TextAnchor.MiddleRight);
+
+            var bHpBg = MakeRect(bossRt, "HpTrack", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f));
+            bHpBg.anchoredPosition = new Vector2(0f, 18f);
+            bHpBg.sizeDelta = new Vector2(620f, 12f);
+            bHpBg.gameObject.AddComponent<Image>().color = TrackBg;
+
+            var bTrailRt = MakeRect(bHpBg, "Trail", Vector2.zero, Vector2.one, new Vector2(0f, 0.5f));
+            bTrailRt.offsetMin = Vector2.zero;
+            bTrailRt.offsetMax = Vector2.zero;
+            bossHpTrailFill = bTrailRt.gameObject.AddComponent<Image>();
+            bossHpTrailFill.type = Image.Type.Filled;
+            bossHpTrailFill.fillMethod = Image.FillMethod.Horizontal;
+            bossHpTrailFill.color = WarmTrail;
+            bossHpTrailFill.raycastTarget = false;
+
+            var bFillRt = MakeRect(bHpBg, "Fill", Vector2.zero, Vector2.one, new Vector2(0f, 0.5f));
+            bFillRt.offsetMin = Vector2.zero;
+            bFillRt.offsetMax = Vector2.zero;
+            bossHpFill = bFillRt.gameObject.AddComponent<Image>();
+            bossHpFill.type = Image.Type.Filled;
+            bossHpFill.fillMethod = Image.FillMethod.Horizontal;
+            bossHpFill.color = Orange;
+            bossHpFill.raycastTarget = false;
+            bossBarRoot.SetActive(false);
+
+            // 3) 경고 배너 (미사일 접근 / 거리 이탈 / 추격 실패)
+            var warnRt = MakeRoundedCard(go.transform, "WarningBanner", new Vector2(0.5f, 1f), new Vector2(0f, -122f), new Vector2(780f, 56f), new Color(0.32f, 0.06f, 0.06f, 0.90f));
+            warningBannerBg = warnRt.GetComponent<HudShape>();
+            warningBannerText = MakeText(warnRt, "Text", Vector2.zero, new Vector2(740f, 44f), font, 22, Cream, TextAnchor.MiddleCenter, true);
+            warningBannerRoot = warnRt.gameObject;
+            warningBannerRoot.SetActive(false);
+
+            // 4) 중앙 알림 배너
+            var banRt = MakeRoundedCard(go.transform, "CenterBanner", new Vector2(0.5f, 0.64f), Vector2.zero, new Vector2(640f, 62f), CardBgDark);
+            banRt.pivot = new Vector2(0.5f, 0.5f);
+            centerBannerText = MakeText(banRt, "Text", Vector2.zero, new Vector2(610f, 48f), font, 24, Orange, TextAnchor.MiddleCenter, true);
+            centerBannerRoot = banRt.gameObject;
+            centerBannerRoot.SetActive(false);
+
+            // 5) 좌측 하단 헬기 상태 카드 (2번째 사진 연료·내구도 카드와 동일한 구조!)
+            BuildHeliStatusCard(go.transform, font);
+
+            // 6) 우측 하단 헬기 게틀링/과열 카드 (좌측 하단과 대칭)
+            BuildHeliWeaponCard(go.transform, font);
+
+            // 7) 중앙 조준점 / 히트마커 / LOCK-ON / 리드 예측 박스 / 화면 밖 적 화살표
+            BuildCombatReticles(go.transform, font);
+        }
+
+        private void BuildHeliStatusCard(Transform parent, Font font)
+        {
+            var card = MakeRoundedCard(parent, "HeliStatusCard", Vector2.zero, new Vector2(28f, 28f), new Vector2(364f, 134f), CardBg);
+
+            // Row 1: 헬기 내구도 (2번째 사진의 스패너 아이콘 HudShape Kind=1 그대로 사용!)
+            var wrenchRt = MakeRect(card, "DurabilityIcon", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f));
+            wrenchRt.anchoredPosition = new Vector2(14f, -14f);
+            wrenchRt.sizeDelta = new Vector2(28f, 28f);
+            hpWrenchIcon = wrenchRt.gameObject.AddComponent<HudShape>();
+            hpWrenchIcon.Kind = 1;
+            hpWrenchIcon.color = Orange;
+
+            var hpLbl = MakeText(card, "HpLabel", new Vector2(52f, -11f), new Vector2(96f, 22f), font, 19, Cream, TextAnchor.MiddleLeft);
+            hpLbl.text = "내구도";
+
+            hpStatusText = MakeText(card, "HpStatus", new Vector2(150f, -11f), new Vector2(196f, 22f), font, 17, Cream, TextAnchor.MiddleRight);
+            hpStatusText.text = "250 / 250";
+
+            var hpTrack = MakeRect(card, "HpTrack", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f));
+            hpTrack.anchoredPosition = new Vector2(52f, -38f);
+            hpTrack.sizeDelta = new Vector2(294f, 9f);
+            hpTrack.gameObject.AddComponent<Image>().color = TrackBg;
+
+            var hpTrailRt = MakeRect(hpTrack, "Trail", Vector2.zero, Vector2.one, new Vector2(0f, 0.5f));
+            hpTrailRt.offsetMin = Vector2.zero;
+            hpTrailRt.offsetMax = Vector2.zero;
+            hpBarTrailFill = hpTrailRt.gameObject.AddComponent<Image>();
+            hpBarTrailFill.type = Image.Type.Filled;
+            hpBarTrailFill.fillMethod = Image.FillMethod.Horizontal;
+            hpBarTrailFill.color = WarmTrail;
+            hpBarTrailFill.raycastTarget = false;
+
+            var hpFillRt = MakeRect(hpTrack, "Fill", Vector2.zero, Vector2.one, new Vector2(0f, 0.5f));
+            hpFillRt.offsetMin = Vector2.zero;
+            hpFillRt.offsetMax = Vector2.zero;
+            hpBarFill = hpFillRt.gameObject.AddComponent<Image>();
+            hpBarFill.type = Image.Type.Filled;
+            hpBarFill.fillMethod = Image.FillMethod.Horizontal;
+            hpBarFill.color = Orange;
+            hpBarFill.raycastTarget = false;
+
+            // Row 2: 엔진 출력 (RPM) + 속도·고도
+            var rotorRt = MakeRect(card, "RotorIcon", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f));
+            rotorRt.anchoredPosition = new Vector2(14f, -60f);
+            rotorRt.sizeDelta = new Vector2(28f, 28f);
+            rpmIcon = rotorRt.gameObject.AddComponent<Image>();
+            rpmIcon.sprite = rotorIconSprite;
+            rpmIcon.color = Orange;
+            rpmIcon.raycastTarget = false;
+
+            var rpmLbl = MakeText(card, "RpmLabel", new Vector2(52f, -57f), new Vector2(72f, 22f), font, 19, Cream, TextAnchor.MiddleLeft);
+            rpmLbl.text = "출력";
+
+            rpmStatusText = MakeText(card, "RpmStatus", new Vector2(116f, -57f), new Vector2(230f, 22f), font, 16, MutedCream, TextAnchor.MiddleRight);
+            rpmStatusText.text = "100% · 0m/s · 128m";
+
+            var rpmTrack = MakeRect(card, "RpmTrack", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f));
+            rpmTrack.anchoredPosition = new Vector2(52f, -84f);
+            rpmTrack.sizeDelta = new Vector2(294f, 9f);
+            rpmTrack.gameObject.AddComponent<Image>().color = TrackBg;
+
+            var rpmFillRt = MakeRect(rpmTrack, "Fill", Vector2.zero, Vector2.one, new Vector2(0f, 0.5f));
+            rpmFillRt.offsetMin = Vector2.zero;
+            rpmFillRt.offsetMax = Vector2.zero;
+            rpmBarFill = rpmFillRt.gameObject.AddComponent<Image>();
+            rpmBarFill.type = Image.Type.Filled;
+            rpmBarFill.fillMethod = Image.FillMethod.Horizontal;
+            rpmBarFill.color = Orange;
+            rpmBarFill.raycastTarget = false;
+
+            // 하단 조작 요약
+            var hint = MakeText(card, "FlightHint", new Vector2(16f, -104f), new Vector2(332f, 22f), font, 15, MutedCream, TextAnchor.MiddleLeft);
+            hint.text = "[W/A/S/D] 기동  ·  [Space/Shift] 상승·하강  ·  [Q/E] 측면";
+        }
+
+        private void BuildHeliWeaponCard(Transform parent, Font font)
+        {
+            var card = MakeRoundedCard(parent, "HeliWeaponCard", new Vector2(1f, 0f), new Vector2(-28f, 28f), new Vector2(364f, 134f), CardBg);
+
+            var iconRt = MakeRect(card, "WeaponIcon", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f));
+            iconRt.anchoredPosition = new Vector2(14f, -15f);
+            iconRt.sizeDelta = new Vector2(36f, 24f);
+            weaponIcon = iconRt.gameObject.AddComponent<Image>();
+            weaponIcon.sprite = gatlingIconSprite;
+            weaponIcon.color = Orange;
+            weaponIcon.raycastTarget = false;
+
+            var title = MakeText(card, "WeaponName", new Vector2(58f, -11f), new Vector2(154f, 28f), font, 21, Cream, TextAnchor.MiddleLeft);
+            title.text = "헬기 게틀링";
+
+            weaponStatusText = MakeText(card, "WeaponStatus", new Vector2(210f, -11f), new Vector2(138f, 28f), font, 19, Orange, TextAnchor.MiddleRight);
+            weaponStatusText.text = "사격 가능";
+
+            heatLabelText = MakeText(card, "HeatLabel", new Vector2(16f, -54f), new Vector2(180f, 22f), font, 18, Cream, TextAnchor.MiddleLeft);
+            heatLabelText.text = "총열 온도";
+
+            heatPctText = MakeText(card, "HeatPct", new Vector2(198f, -54f), new Vector2(150f, 22f), font, 17, MutedCream, TextAnchor.MiddleRight);
+            heatPctText.text = "0%";
+
+            var hTrack = MakeRect(card, "HeatTrack", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f));
+            hTrack.anchoredPosition = new Vector2(16f, -82f);
+            hTrack.sizeDelta = new Vector2(332f, 10f);
+            hTrack.gameObject.AddComponent<Image>().color = TrackBg;
+
+            // 액티브 쿨링 구간 (과열 시 표시)
+            activeCoolZoneRt = MakeRect(hTrack, "ActiveCoolZone", new Vector2(0.32f, 0f), new Vector2(0.54f, 1f), new Vector2(0.5f, 0.5f));
+            activeCoolZoneRt.offsetMin = Vector2.zero;
+            activeCoolZoneRt.offsetMax = Vector2.zero;
+            var coolImg = activeCoolZoneRt.gameObject.AddComponent<Image>();
+            coolImg.color = CoolZone;
+            coolImg.raycastTarget = false;
+            activeCoolZoneRt.gameObject.SetActive(false);
+
+            var hFillRt = MakeRect(hTrack, "Fill", Vector2.zero, Vector2.one, new Vector2(0f, 0.5f));
+            hFillRt.offsetMin = Vector2.zero;
+            hFillRt.offsetMax = Vector2.zero;
+            heatBarFill = hFillRt.gameObject.AddComponent<Image>();
+            heatBarFill.type = Image.Type.Filled;
+            heatBarFill.fillMethod = Image.FillMethod.Horizontal;
+            heatBarFill.color = Orange;
+            heatBarFill.raycastTarget = false;
+
+            heatCursorRt = MakeRect(hTrack, "Cursor", new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0.5f, 0.5f));
+            heatCursorRt.sizeDelta = new Vector2(4f, 16f);
+            var curImg = heatCursorRt.gameObject.AddComponent<Image>();
+            curImg.color = Cream;
+            curImg.raycastTarget = false;
+            heatCursorRt.gameObject.SetActive(false);
+
+            weaponHintText = MakeText(card, "WeaponHint", new Vector2(16f, -104f), new Vector2(332f, 22f), font, 15, MutedCream, TextAnchor.MiddleLeft);
+            weaponHintText.text = "[좌클릭] 게틀링 발사  ·  [R] 과열 시 즉시 냉각";
+        }
+
+        private void BuildCombatReticles(Transform parent, Font font)
+        {
+            var crossRt = MakeRect(parent, "Crosshair", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
+            crossRt.sizeDelta = new Vector2(48f, 48f);
+            crosshairRoot = crossRt.gameObject;
+            crosshairLines.Clear();
+            crosshairLines.Add(CreateReticleLine(crossRt, new Vector2(-16f, 0f), new Vector2(14f, 3f)));
+            crosshairLines.Add(CreateReticleLine(crossRt, new Vector2(16f, 0f), new Vector2(14f, 3f)));
+            crosshairLines.Add(CreateReticleLine(crossRt, new Vector2(0f, 16f), new Vector2(3f, 14f)));
+            crosshairLines.Add(CreateReticleLine(crossRt, new Vector2(0f, -16f), new Vector2(3f, 14f)));
+
+            var hitRt = MakeRect(parent, "Hitmarker", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
+            hitRt.sizeDelta = new Vector2(24f, 24f);
+            hitmarkerRoot = hitRt.gameObject;
+            CreateReticleLine(hitRt, new Vector2(-8f, 8f), new Vector2(7f, 3f), Orange).rectTransform.localRotation = Quaternion.Euler(0f, 0f, -45f);
+            CreateReticleLine(hitRt, new Vector2(8f, 8f), new Vector2(7f, 3f), Orange).rectTransform.localRotation = Quaternion.Euler(0f, 0f, 45f);
+            CreateReticleLine(hitRt, new Vector2(-8f, -8f), new Vector2(7f, 3f), Orange).rectTransform.localRotation = Quaternion.Euler(0f, 0f, 45f);
+            CreateReticleLine(hitRt, new Vector2(8f, -8f), new Vector2(7f, 3f), Orange).rectTransform.localRotation = Quaternion.Euler(0f, 0f, -45f);
+            hitmarkerRoot.SetActive(false);
+
+            lockOnText = MakeText(parent, "LockOn", new Vector2(0f, -42f), new Vector2(220f, 28f), font, 20, Danger, TextAnchor.MiddleCenter, true);
+            lockOnText.text = "[ LOCK-ON ]";
+            AddSoftShadow(lockOnText.gameObject);
+            lockOnText.gameObject.SetActive(false);
+
+            // 예측 리드 박스
+            leadBoxRt = MakeRect(parent, "LeadBox", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
+            leadBoxRt.sizeDelta = new Vector2(28f, 28f);
+            leadBoxEdges.Clear();
+            leadBoxEdges.Add(CreateEdge(leadBoxRt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -2f), Vector2.zero));
+            leadBoxEdges.Add(CreateEdge(leadBoxRt, new Vector2(0f, 0f), new Vector2(1f, 0f), Vector2.zero, new Vector2(0f, 2f)));
+            leadBoxEdges.Add(CreateEdge(leadBoxRt, new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(2f, 0f)));
+            leadBoxEdges.Add(CreateEdge(leadBoxRt, new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-2f, 0f), Vector2.zero));
+            leadBoxRt.gameObject.SetActive(false);
+
+            // 화면 밖 적 방향 화살표 + 거리
+            offscreenArrowRt = MakeRect(parent, "OffscreenEnemyArrow", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
+            offscreenArrowRt.sizeDelta = new Vector2(54f, 54f);
+            offscreenArrowImg = offscreenArrowRt.gameObject.AddComponent<Image>();
+            offscreenArrowImg.sprite = offscreenArrowSprite;
+            offscreenArrowImg.color = Danger;
+            offscreenArrowImg.raycastTarget = false;
+            offscreenArrowRt.gameObject.SetActive(false);
+
+            offscreenDistRt = MakeRect(parent, "OffscreenEnemyDist", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
+            offscreenDistRt.sizeDelta = new Vector2(100f, 28f);
+            offscreenDistText = offscreenDistRt.gameObject.AddComponent<Text>();
+            offscreenDistText.font = font;
+            offscreenDistText.fontStyle = FontStyle.Normal;
+            offscreenDistText.fontSize = 20;
+            offscreenDistText.color = Danger;
+            offscreenDistText.alignment = TextAnchor.MiddleCenter;
+            offscreenDistText.raycastTarget = false;
+            AddSoftShadow(offscreenDistRt.gameObject);
+            offscreenDistRt.gameObject.SetActive(false);
+        }
+
+        private void BuildCutsceneOverlay()
+        {
+            var go = new GameObject("Helicopter_CutsceneCanvas");
+            go.transform.SetParent(transform, false);
+            cutsceneCanvas = go.AddComponent<Canvas>();
+            cutsceneCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            cutsceneCanvas.sortingOrder = 5200;
+
+            var scaler = go.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920f, 1080f);
+            scaler.matchWidthOrHeight = 0.5f;
+
+            Font font = Ch4SharedAssets.UIFont;
+
+            topLetterbox = MakeRect(go.transform, "TopLetterbox", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f));
+            topLetterbox.sizeDelta = Vector2.zero;
+            var topImg = topLetterbox.gameObject.AddComponent<Image>();
+            topImg.color = Color.black;
+            topImg.raycastTarget = false;
+
+            bottomLetterbox = MakeRect(go.transform, "BottomLetterbox", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f));
+            bottomLetterbox.sizeDelta = Vector2.zero;
+            var botImg = bottomLetterbox.gameObject.AddComponent<Image>();
+            botImg.color = Color.black;
+            botImg.raycastTarget = false;
+
+            var locRt = MakeRoundedCard(go.transform, "LocationBadge", new Vector2(0f, 1f), new Vector2(36f, -134f), new Vector2(520f, 54f), CardBg);
+            var accRt = MakeRect(locRt, "Accent", new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f));
+            accRt.anchoredPosition = new Vector2(10f, 0f);
+            accRt.sizeDelta = new Vector2(4f, 30f);
+            accRt.gameObject.AddComponent<Image>().color = Orange;
+            locationHeaderText = MakeText(locRt, "HeaderText", new Vector2(24f, -8f), new Vector2(480f, 38f), font, 24, Cream, TextAnchor.MiddleLeft);
+            locationBadgeRoot = locRt.gameObject;
+            locationBadgeRoot.SetActive(false);
+
+            var subRt = MakeRect(go.transform, "SubtitleArea", new Vector2(0.12f, 0f), new Vector2(0.88f, 0f), new Vector2(0.5f, 0f));
+            subRt.anchoredPosition = new Vector2(0f, 18f);
+            subRt.sizeDelta = new Vector2(0f, 134f);
+            subtitleRoot = subRt.gameObject;
+
+            var spkRt = MakeRect(subRt, "Speaker", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f));
+            spkRt.anchoredPosition = new Vector2(0f, -2f);
+            spkRt.sizeDelta = new Vector2(0f, 36f);
+            speakerText = spkRt.gameObject.AddComponent<Text>();
+            speakerText.font = font;
+            speakerText.fontStyle = FontStyle.Normal;
+            speakerText.fontSize = 26;
+            speakerText.alignment = TextAnchor.MiddleCenter;
+            speakerText.color = Orange;
+            speakerText.raycastTarget = false;
+            AddSoftShadow(spkRt.gameObject);
+
+            var bodyRt = MakeRect(subRt, "Body", Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f));
+            bodyRt.offsetMin = new Vector2(20f, 8f);
+            bodyRt.offsetMax = new Vector2(-20f, -38f);
+            bodyText = bodyRt.gameObject.AddComponent<Text>();
+            bodyText.font = font;
+            bodyText.fontStyle = FontStyle.Normal;
+            bodyText.fontSize = 30;
+            bodyText.alignment = TextAnchor.UpperCenter;
+            bodyText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            bodyText.verticalOverflow = VerticalWrapMode.Overflow;
+            bodyText.color = Cream;
+            bodyText.raycastTarget = false;
+            AddSoftShadow(bodyRt.gameObject);
+            subtitleRoot.SetActive(false);
+
+            var hintRt = MakeRect(go.transform, "ControlsHint", new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(1f, 0f));
+            hintRt.anchoredPosition = new Vector2(-36f, 16f);
+            hintRt.sizeDelta = new Vector2(460f, 36f);
+            var hintTxt = hintRt.gameObject.AddComponent<Text>();
+            hintTxt.font = font;
+            hintTxt.fontStyle = FontStyle.Normal;
+            hintTxt.fontSize = 22;
+            hintTxt.alignment = TextAnchor.MiddleRight;
+            hintTxt.color = new Color(0.92f, 0.92f, 0.88f, 0.92f);
+            hintTxt.text = "F [다음 대사] / Space [건너뛰기]";
+            hintTxt.raycastTarget = false;
+            AddSoftShadow(hintRt.gameObject);
+            controlsHintRoot = hintRt.gameObject;
+            controlsHintRoot.SetActive(false);
+
+            var fadeRt = MakeRect(go.transform, "BlackFade", Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f));
+            fadeRt.offsetMin = Vector2.zero;
+            fadeRt.offsetMax = Vector2.zero;
+            fadeImage = fadeRt.gameObject.AddComponent<Image>();
+            fadeImage.color = new Color(0f, 0f, 0f, 0f);
+            fadeImage.raycastTarget = false;
+        }
+
+        private void LateUpdate()
+        {
+            float targetLb = letterboxActive ? 1f : 0f;
+            if (!Mathf.Approximately(letterboxBlend, targetLb))
+            {
+                letterboxBlend = Mathf.MoveTowards(letterboxBlend, targetLb, Time.unscaledDeltaTime * 4.5f);
+                float sm = Mathf.SmoothStep(0f, 1f, letterboxBlend);
+                topLetterbox.sizeDelta = new Vector2(0f, 1080f * 0.105f * sm);
+                bottomLetterbox.sizeDelta = new Vector2(0f, 1080f * 0.145f * sm);
+            }
+
+            if (centerBannerTimer > 0f)
+            {
+                centerBannerTimer -= Time.unscaledDeltaTime;
+                if (centerBannerTimer <= 0f && centerBannerRoot != null) centerBannerRoot.SetActive(false);
+            }
+
+            bool hideHud = IsCutscenePlaying || playerHeli == null || !playerHeli.IsPiloting;
+            if (hudGroup != null) hudGroup.alpha = hideHud ? 0f : 1f;
+            if (hideHud) return;
+
+            UpdateHeliStatusCard();
+            UpdateHeliWeaponCard();
+            UpdateBossBarAndWarnings();
+            UpdateReticlesAndMarkers();
+        }
+
+        private void UpdateHeliStatusCard()
+        {
+            float hpRatio = Mathf.Clamp01(playerHeli.CurrentHealth / Mathf.Max(1f, playerHeli.maxHealth));
+            hpBarFill.fillAmount = hpRatio;
+            if (playerHpTrailRatio < hpRatio) playerHpTrailRatio = hpRatio;
+            else playerHpTrailRatio = Mathf.MoveTowards(playerHpTrailRatio, hpRatio, Time.unscaledDeltaTime * 0.5f);
+            hpBarTrailFill.fillAmount = playerHpTrailRatio;
+
+            bool lowHp = hpRatio <= 0.25f;
+            Color hpCol = lowHp ? Danger : Orange;
+            hpBarFill.color = hpCol;
+            hpWrenchIcon.color = hpCol;
+            hpStatusText.text = $"{playerHeli.CurrentHealth:0} / {playerHeli.maxHealth:0}";
+            hpStatusText.color = lowHp ? Danger : Cream;
+
+            float rpm = Mathf.Clamp01(playerHeli.CurrentRpm);
+            rpmBarFill.fillAmount = rpm;
+            rpmBarFill.color = playerHeli.IsAirborne ? Orange : MutedCream;
+            rpmIcon.color = playerHeli.IsAirborne ? Orange : MutedCream;
+            rpmStatusText.text = $"{Mathf.RoundToInt(rpm * 100f)}%  ·  {playerHeli.CurrentVelocity.magnitude:0}m/s  ·  {playerHeli.CurrentAltitude:0}m";
+
+            if (damageFlashOverlay != null)
+            {
+                float a = Mathf.Clamp01(playerHeli.DamageFlashTimer * 0.5f);
+                damageFlashOverlay.color = new Color(0.88f, 0.12f, 0.10f, a);
+            }
+        }
+
+        private void UpdateHeliWeaponCard()
+        {
+            float heat = Mathf.Clamp01(playerHeli.CurrentHeat);
+            bool overheated = playerHeli.IsOverheated;
+            bool coolSuccess = playerHeli.ActiveCoolSuccessTimer > 0f;
+
+            heatBarFill.fillAmount = heat;
+            heatPctText.text = $"{Mathf.RoundToInt(heat * 100f)}%";
+
+            if (overheated)
+            {
+                float flash = 0.6f + 0.4f * Mathf.Sin(Time.unscaledTime * 16f);
+                Color warn = new Color(Danger.r, Danger.g, Danger.b, flash);
+                weaponIcon.color = warn;
+                weaponStatusText.text = "과열!";
+                weaponStatusText.color = Danger;
+                heatBarFill.color = warn;
+                heatLabelText.text = playerHeli.ActiveCoolLocked ? "강제 냉각 대기..." : "파란 구간에서 [R]";
+                heatLabelText.color = playerHeli.ActiveCoolLocked ? Danger : CoolZone;
+                heatPctText.color = Danger;
+
+                activeCoolZoneRt.gameObject.SetActive(!playerHeli.ActiveCoolLocked);
+                activeCoolZoneRt.anchorMin = new Vector2(playerHeli.activeCoolMin, 0f);
+                activeCoolZoneRt.anchorMax = new Vector2(playerHeli.activeCoolMax, 1f);
+                heatCursorRt.gameObject.SetActive(true);
+                heatCursorRt.anchorMin = new Vector2(heat, 0.5f);
+                heatCursorRt.anchorMax = new Vector2(heat, 0.5f);
+                weaponHintText.text = playerHeli.ActiveCoolLocked ? "자동 냉각을 기다리세요" : "파란 구간에 맞춰 [R] 키로 즉시 냉각!";
+            }
+            else if (coolSuccess)
+            {
+                weaponIcon.color = Positive;
+                weaponStatusText.text = "쿨링 성공!";
+                weaponStatusText.color = Positive;
+                heatBarFill.color = Positive;
+                heatLabelText.text = "총열 온도";
+                heatLabelText.color = Cream;
+                heatPctText.color = Positive;
+                activeCoolZoneRt.gameObject.SetActive(false);
+                heatCursorRt.gameObject.SetActive(false);
+                weaponHintText.text = "[좌클릭] 게틀링 발사  ·  [R] 과열 시 즉시 냉각";
+            }
+            else
+            {
+                bool locked = playerHeli.HasTargetLock;
+                weaponIcon.color = locked ? Danger : Orange;
+                weaponStatusText.text = locked ? "LOCK-ON" : "사격 가능";
+                weaponStatusText.color = locked ? Danger : Orange;
+                heatBarFill.color = heat > 0.72f ? Danger : Orange;
+                heatLabelText.text = "총열 온도";
+                heatLabelText.color = Cream;
+                heatPctText.color = heat > 0.72f ? Danger : Cream;
+                activeCoolZoneRt.gameObject.SetActive(false);
+                heatCursorRt.gameObject.SetActive(false);
+                weaponHintText.text = "[좌클릭] 게틀링 발사  ·  [R] 과열 시 즉시 냉각";
+            }
+        }
+
+        private void UpdateBossBarAndWarnings()
+        {
+            bool showBoss = enemyHeli != null && enemyHeli.gameObject.activeInHierarchy && enemyHeli.State != EnemyHelicopterAI.AIState.IdleWaiting;
+            bossBarRoot.SetActive(showBoss);
+            if (showBoss)
+            {
+                bossPhaseText.text = enemyHeli.State switch
+                {
+                    EnemyHelicopterAI.AIState.TakeoffEscape => "JJinCity 상공 이탈 중 · 추격하세요!",
+                    EnemyHelicopterAI.AIState.Phase1_Combat => "1페이즈 · JJinCity 상공 추격전",
+                    EnemyHelicopterAI.AIState.Phase2_RetreatToOcean => "HP 40% 이하 · 바다 상공으로 도주 중!",
+                    EnemyHelicopterAI.AIState.Phase2_OceanBoss => "2페이즈 결전 · 바다 상공",
+                    EnemyHelicopterAI.AIState.Crashing => "격추 성공! 바다로 추락 중!",
+                    _ => "격추 완료"
+                };
+
+                float hp = enemyHeli.HealthRatio;
+                bossHpFill.fillAmount = hp;
+                bossTrailRatio = Mathf.MoveTowards(bossTrailRatio, hp, Time.deltaTime * 0.45f);
+                bossHpTrailFill.fillAmount = bossTrailRatio;
+                bossHpFill.color = hp <= 0.40f ? Danger : Orange;
+            }
+
+            if (playerHeli.IsChaseFailed)
+            {
+                warningBannerRoot.SetActive(true);
+                warningBannerBg.color = new Color(0.28f, 0.05f, 0.05f, 0.92f);
+                warningBannerText.text = "추격 실패 - 박진웅 헬기를 놓쳤습니다!  [R] 키로 다시 시작";
+                warningBannerText.color = Cream;
+            }
+            else if (playerHeli.IsOutOfRange)
+            {
+                warningBannerRoot.SetActive(true);
+                float pulse = 0.78f + 0.22f * Mathf.Sin(Time.unscaledTime * 12f);
+                warningBannerBg.color = new Color(0.38f, 0.08f, 0.05f, 0.90f * pulse);
+                warningBannerText.text = $"타겟 이탈 ({playerHeli.CurrentEnemyDist:0}m)  ·  {playerHeli.EscapeCountdown:0.0}초 안에 거리를 좁히세요!";
+                warningBannerText.color = Cream;
+            }
+            else if (playerHeli.MissileWarningTimer > 0f && Mathf.Sin(Time.unscaledTime * 15f) > -0.2f)
+            {
+                warningBannerRoot.SetActive(true);
+                warningBannerBg.color = new Color(0.36f, 0.06f, 0.06f, 0.90f);
+                warningBannerText.text = $"[ 경고 ] {playerHeli.MissileWarningLabel}  ·  급선회 또는 고도 변경으로 회피!";
+                warningBannerText.color = Cream;
+            }
+            else
+            {
+                warningBannerRoot.SetActive(false);
+            }
+        }
+
+        private void UpdateReticlesAndMarkers()
+        {
+            bool showCross = !playerHeli.ControlsLocked && !playerHeli.IsChaseFailed;
+            crosshairRoot.SetActive(showCross);
+            Color cCol = playerHeli.IsOverheated
+                ? new Color(0.6f, 0.6f, 0.6f, 0.7f)
+                : (playerHeli.HasTargetLock ? Danger : Cream);
+            for (int i = 0; i < crosshairLines.Count; i++) crosshairLines[i].color = cCol;
+
+            hitmarkerRoot.SetActive(showCross && playerHeli.HitMarkerTimer > 0f);
+            lockOnText.gameObject.SetActive(showCross && playerHeli.HasTargetLock && !playerHeli.IsOverheated);
+
+            Camera cam = playerHeli.helicopterCamera;
+            bool enemyCombat = cam != null && cam.isActiveAndEnabled && enemyHeli != null && enemyHeli.gameObject.activeInHierarchy
+                               && !enemyHeli.IsDead && enemyHeli.State != EnemyHelicopterAI.AIState.IdleWaiting;
+            if (!enemyCombat)
+            {
+                leadBoxRt.gameObject.SetActive(false);
+                offscreenArrowRt.gameObject.SetActive(false);
+                offscreenDistRt.gameObject.SetActive(false);
+                return;
+            }
+
+            Vector3 enemyPos = enemyHeli.transform.position;
+            Vector3 vp = cam.WorldToViewportPoint(enemyPos);
+            bool onScreen = vp.z > 0.1f && vp.x >= 0.03f && vp.x <= 0.97f && vp.y >= 0.03f && vp.y <= 0.97f;
+
+            if (onScreen)
+            {
+                offscreenArrowRt.gameObject.SetActive(false);
+                offscreenDistRt.gameObject.SetActive(false);
+
+                if (playerHeli.HasPredictedLead)
+                {
+                    Vector3 lvp = cam.WorldToViewportPoint(playerHeli.PredictedLeadWorldPos);
+                    if (lvp.z > 0.1f)
+                    {
+                        leadBoxRt.gameObject.SetActive(true);
+                        leadBoxRt.anchorMin = new Vector2(lvp.x, lvp.y);
+                        leadBoxRt.anchorMax = new Vector2(lvp.x, lvp.y);
+                        leadBoxRt.anchoredPosition = Vector2.zero;
+                        float sz = playerHeli.HasTargetLock ? 30f : 22f;
+                        leadBoxRt.sizeDelta = new Vector2(sz, sz);
+                        Color bCol = playerHeli.HasTargetLock ? Danger : Orange;
+                        for (int i = 0; i < leadBoxEdges.Count; i++) leadBoxEdges[i].color = bCol;
+                    }
+                    else leadBoxRt.gameObject.SetActive(false);
+                }
+                else leadBoxRt.gameObject.SetActive(false);
+                return;
+            }
+
+            leadBoxRt.gameObject.SetActive(false);
+
+            Vector3 localPos = cam.transform.InverseTransformPoint(enemyPos);
+            Vector2 dir = new Vector2(localPos.x, localPos.y);
+            if (dir.sqrMagnitude < 0.0001f) dir = Vector2.down;
+            dir.Normalize();
+
+            float halfW = 0.45f;
+            float halfH = 0.43f;
+            float tx = Mathf.Abs(dir.x) > 0.0001f ? halfW / Mathf.Abs(dir.x) : float.MaxValue;
+            float ty = Mathf.Abs(dir.y) > 0.0001f ? halfH / Mathf.Abs(dir.y) : float.MaxValue;
+            Vector2 edgePos = new Vector2(0.5f, 0.5f) + dir * Mathf.Min(tx, ty);
+
+            offscreenArrowRt.gameObject.SetActive(true);
+            offscreenArrowRt.anchorMin = edgePos;
+            offscreenArrowRt.anchorMax = edgePos;
+            offscreenArrowRt.anchoredPosition = Vector2.zero;
+            float angleDeg = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
+            offscreenArrowRt.localRotation = Quaternion.Euler(0f, 0f, angleDeg);
+
+            float distMeters = Vector3.Distance(playerHeli.transform.position, enemyPos);
+            offscreenDistRt.gameObject.SetActive(true);
+            offscreenDistRt.anchorMin = edgePos;
+            offscreenDistRt.anchorMax = edgePos;
+            offscreenDistRt.anchoredPosition = -dir * 42f;
+            offscreenDistText.text = $"{distMeters:0}m";
+        }
+
+        private void EnsureVoiceAudio()
+        {
+            if (voiceBlipAudio != null) return;
+            voiceBlipAudio = gameObject.AddComponent<AudioSource>();
+            voiceBlipAudio.playOnAwake = false;
+            voiceBlipAudio.loop = false;
+            voiceBlipAudio.spatialBlend = 0f;
+            voiceBlipAudio.priority = 64;
+        }
+
+        private void PlayLowVoiceBlip(float basePitch, bool radioTone, char ch)
+        {
+            EnsureVoiceAudio();
+            AudioClip clip = radioTone ? Ch4SharedAssets.RadioVoiceBlipClip : Ch4SharedAssets.VoiceBlipClip;
+            if (clip == null) return;
+            float inflection = (((int)ch % 7) - 3) * 0.014f;
+            voiceBlipAudio.pitch = Mathf.Clamp(basePitch + inflection, 0.48f, 1.05f);
+            voiceBlipAudio.PlayOneShot(clip, Mathf.Clamp01(0.60f * SuppliedAudio.Volume));
+        }
+
+        private static float ResolveLowVoicePitch(string speaker)
+        {
+            if (string.IsNullOrWhiteSpace(speaker)) return 0.84f;
+            if (speaker.Contains("박진웅")) return 0.74f;
+            if (speaker.Contains("플레이어")) return 0.86f;
+            if (speaker.Contains("실장")) return 0.88f;
+            if (speaker.Contains("조종사") || speaker.Contains("무전")) return 0.92f;
+            return 0.82f;
+        }
+
+        private static Color ResolveSpeakerColor(string speaker)
+        {
+            if (speaker.Contains("박진웅")) return Danger;
+            if (speaker.Contains("무전") || speaker.Contains("조종사") || speaker.Contains("실장")) return Orange;
+            return Cream;
+        }
+
+        private static bool IsPausePunct(char c)
+        {
+            return c == '.' || c == ',' || c == '…' || c == '?' || c == '!' || c == '~' || c == ':' || c == ';';
+        }
+
+        private static RectTransform MakeRoundedCard(Transform parent, string name, Vector2 anchor, Vector2 pos, Vector2 size, Color bgColor)
+        {
+            var rt = MakeRect(parent, name, anchor, anchor, anchor);
+            rt.anchoredPosition = pos;
+            rt.sizeDelta = size;
+            var shape = rt.gameObject.AddComponent<HudShape>();
+            shape.Kind = -1;
+            shape.color = bgColor;
+            shape.raycastTarget = false;
+            return rt;
+        }
+
+        private static RectTransform MakeRect(Transform parent, string name, Vector2 min, Vector2 max, Vector2 pivot)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            var rt = (RectTransform)go.transform;
+            rt.anchorMin = min;
+            rt.anchorMax = max;
+            rt.pivot = pivot;
+            rt.anchoredPosition = Vector2.zero;
+            return rt;
+        }
+
+        private static Text MakeText(Transform parent, string name, Vector2 pos, Vector2 size, Font font, int fontSize, Color color, TextAnchor align, bool centeredAnchor = false)
+        {
+            Vector2 anc = centeredAnchor ? new Vector2(0.5f, 0.5f) : new Vector2(0f, 1f);
+            var rt = MakeRect(parent, name, anc, anc, anc);
+            rt.anchoredPosition = pos;
+            rt.sizeDelta = size;
+            var txt = rt.gameObject.AddComponent<Text>();
+            txt.font = font;
+            txt.fontStyle = FontStyle.Normal;
+            txt.fontSize = fontSize;
+            txt.color = color;
+            txt.alignment = align;
+            txt.horizontalOverflow = HorizontalWrapMode.Wrap;
+            txt.verticalOverflow = VerticalWrapMode.Overflow;
+            txt.raycastTarget = false;
+            return txt;
+        }
+
+        private static Image CreateReticleLine(Transform parent, Vector2 pos, Vector2 size, Color? color = null)
+        {
+            var rt = MakeRect(parent, "Line", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
+            rt.anchoredPosition = pos;
+            rt.sizeDelta = size;
+            var img = rt.gameObject.AddComponent<Image>();
+            img.color = color ?? Cream;
+            img.raycastTarget = false;
+            return img;
+        }
+
+        private static Image CreateEdge(Transform parent, Vector2 min, Vector2 max, Vector2 offMin, Vector2 offMax)
+        {
+            var rt = MakeRect(parent, "Edge", min, max, new Vector2(0.5f, 0.5f));
+            rt.offsetMin = offMin;
+            rt.offsetMax = offMax;
+            var img = rt.gameObject.AddComponent<Image>();
+            img.color = Orange;
+            img.raycastTarget = false;
+            return img;
+        }
+
+        private static void AddSoftShadow(GameObject go)
+        {
+            var sh = go.AddComponent<Shadow>();
+            sh.effectColor = new Color(0f, 0f, 0f, 0.78f);
+            sh.effectDistance = new Vector2(1.5f, -1.5f);
+        }
+
+        private void BuildSprites()
+        {
+            rotorIconSprite = CreateRotorIconSprite(32);
+            gatlingIconSprite = CreateGatlingIconSprite(44, 26);
+            offscreenArrowSprite = CreateRightArrowSprite(48);
+        }
+
+        private Sprite RegisterSprite(Texture2D tex)
+        {
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            tex.Apply();
+            ownedAssets.Add(tex);
+            Sprite sp = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f);
+            ownedAssets.Add(sp);
+            return sp;
+        }
+
+        private Sprite CreateRotorIconSprite(int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            float c = size * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = x + 0.5f - c;
+                    float dy = y + 0.5f - c;
+                    float r = Mathf.Sqrt(dx * dx + dy * dy);
+                    bool hub = r <= 4.0f;
+                    bool bladeH = Mathf.Abs(dy) <= 2.3f && Mathf.Abs(dx) <= 13.5f;
+                    bool bladeV = Mathf.Abs(dx) <= 2.3f && Mathf.Abs(dy) <= 13.5f;
+                    tex.SetPixel(x, y, (hub || bladeH || bladeV) ? Color.white : Color.clear);
+                }
+            }
+            return RegisterSprite(tex);
+        }
+
+        private Sprite CreateGatlingIconSprite(int w, int h)
+        {
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            tex.SetPixels32(new Color32[w * h]);
+            FillRect(tex, 4, 8, 16, 18, Color.white);
+            FillRect(tex, 16, 15, 40, 17, Color.white);
+            FillRect(tex, 16, 12, 41, 14, Color.white);
+            FillRect(tex, 16, 9, 40, 11, Color.white);
+            FillRect(tex, 31, 8, 34, 18, Color.white);
+            FillRect(tex, 6, 18, 15, 21, Color.white);
+            FillRect(tex, 8, 4, 15, 8, Color.white);
+            return RegisterSprite(tex);
+        }
+
+        private Sprite CreateRightArrowSprite(int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float nx = (x / (float)(size - 1)) * 2f - 1f;
+                    float ny = (y / (float)(size - 1)) * 2f - 1f;
+                    float tipLimit = (1f - nx) * 0.56f;
+                    bool inBody = nx >= -0.65f && nx <= 0.92f && Mathf.Abs(ny) <= tipLimit && nx >= (Mathf.Abs(ny) * 0.45f - 0.65f);
+                    tex.SetPixel(x, y, inBody ? Color.white : Color.clear);
+                }
+            }
+            return RegisterSprite(tex);
+        }
+
+        private static void FillRect(Texture2D tex, int xMin, int yMin, int xMax, int yMax, Color col)
+        {
+            for (int y = Mathf.Clamp(yMin, 0, tex.height); y < Mathf.Clamp(yMax, 0, tex.height); y++)
+            {
+                for (int x = Mathf.Clamp(xMin, 0, tex.width); x < Mathf.Clamp(xMax, 0, tex.width); x++)
+                {
+                    tex.SetPixel(x, y, col);
+                }
+            }
+        }
+    }
+}

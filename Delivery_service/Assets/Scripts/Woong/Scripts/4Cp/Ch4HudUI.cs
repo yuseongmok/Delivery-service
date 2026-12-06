@@ -6,35 +6,37 @@ using UnityEngine.UI;
 namespace DeliveryService.Woong.Ch4
 {
     /// <summary>
-    /// 챕터 4 전용 게임플레이 HUD (Jua 폰트 MokUIFont.Font 사용).
-    /// - 좌측 상단 미션 목표 카드
-    /// - 상단 중앙 전투 파트 1·2 적 섬멸 진행 바 (처치 수 / 남은 수 바 형식)
-    /// - 플레이어를 발각한 적 머리 위 빨간 역삼각형 마커 + 화면 테두리 붉은색 방향 경고 표시
-    /// - 3D-2D 목적지 거리 마커 ("회담장 입구 · 42m" 등, 화면 밖 가장자리 고정 지원)
-    /// - 슬로우 모션 경비원 3명 제압 전용 UI (타이머 바 + 남은 인원 + 각 경비원 "▼ 제압" 마커)
-    /// - 상단 중앙 중간보스(박진웅의 오른팔) 체력바 + 페이즈/잔상 회피 쿨다운 표시
-    /// - 좌측 하단 전술 플레이어 HP 패널 (대미지 트레일 바, 상태 배지, 동적 키캡 안내)
-    /// - 우측 하단 전술 무기 패널 (무기 아이콘, 권총 15발 탄창 스트립/재장전 바, 게틀링 분할 과열 게이지)
-    /// - 중앙 조준점 + 히트마커 + 피격 비네트 + 상호작용 안내([F] 헬기 탑승)
+    /// 챕터 4 전용 게임플레이 HUD.
+    /// JJinCity의 CompactHUD / StoryObjectiveCard와 동일한 비주얼 언어(둥근 다크 슬레이트 카드,
+    /// 오렌지 아이콘·슬림 게이지 바, 크림색 BMJUA 주아체)로 통일한다.
     /// </summary>
     public sealed class Ch4HudUI : MonoBehaviour
     {
+        // JJinCity CompactHUD / StoryObjectiveCard 공용 컬러 팔레트
+        private static readonly Color CardBg = new Color(0.055f, 0.10f, 0.15f, 0.86f);
+        private static readonly Color CardBgDark = new Color(0.035f, 0.065f, 0.09f, 0.88f);
+        private static readonly Color TrackBg = new Color(0.33f, 0.40f, 0.44f, 0.95f);
+        private static readonly Color Cream = new Color(0.98f, 0.95f, 0.86f, 1f);
+        private static readonly Color MutedCream = new Color(0.76f, 0.78f, 0.76f, 0.92f);
+        private static readonly Color Orange = new Color(0.95f, 0.57f, 0.25f, 1f);
+        private static readonly Color WarmTrail = new Color(0.98f, 0.84f, 0.62f, 0.78f);
+        private static readonly Color Danger = new Color(0.94f, 0.29f, 0.22f, 1f);
+        private static readonly Color Positive = new Color(0.57f, 0.86f, 0.65f, 1f);
+
         private Canvas hudCanvas;
         private CanvasGroup gameplayHudGroup;
 
         // 절차적 UI 스프라이트 & 텍스처 (OnDestroy에서 정리, 공용 폰트 에셋은 절대 파괴하지 않음)
         private readonly List<Object> ownedUiAssets = new List<Object>();
-        private Sprite panelSprite;
-        private Sprite pillSprite;
-        private Sprite barFillSprite;
         private Sprite redTriangleSprite;
         private Sprite edgeThreatSprite;
         private Sprite hpCrossSprite;
+        private Sprite slideIconSprite;
         private Sprite gatlingIconSprite;
         private Sprite pistolIconSprite;
         private Sprite handIconSprite;
 
-        // 좌측 상단 목표 카드
+        // 좌측 상단 목표 카드 (JJinCity StoryObjectiveCard / CompactHUD 스타일)
         private GameObject objectiveCard;
         private Text objectiveCaption;
         private Text objectiveBody;
@@ -44,7 +46,6 @@ namespace DeliveryService.Woong.Ch4
         private Text combatProgressTitleText;
         private Text combatProgressCountText;
         private Image combatProgressFill;
-        private Image combatProgressAccent;
         private bool combatProgressActive;
         private float combatProgressTargetRatio;
         private float combatProgressVisualRatio;
@@ -81,57 +82,33 @@ namespace DeliveryService.Woong.Ch4
         private Image bossDodgeFill;
         private float bossTrailRatio = 1f;
 
-        // 좌측 하단 플레이어 HP 전술 패널
-        private Image playerPanelAccent;
+        // 좌측 하단 플레이어 체력 & 슬라이드 카드 (2번째 사진 연료/내구도 UI 스타일)
         private Image playerHpIcon;
         private Image playerHpFill;
         private Image playerHpTrailFill;
-        private Text playerHpValueText;
-        private Text playerHpMaxText;
-        private Image playerStatusPillBg;
-        private Text playerStatusPillText;
-        private Image keySlideBg;
-        private Text keySlideText;
-        private Image keyLeanBg;
-        private Text keyLeanText;
-        private Image keySprintBg;
-        private Text keySprintText;
-        private Image keyCrouchBg;
-        private Text keyCrouchText;
-        private float playerHpTrailRatio = 1f;
-
-        // 좌측 하단 슬라이드 쿨타임 카드 (HP 패널 바로 위)
-        private Image slidePanelBg;
-        private Image slidePanelAccent;
-        private Image slideKeyPillBg;
-        private Text slideKeyPillText;
-        private Text slideStatusText;
+        private Text playerHpStatusText;
+        private Image slideIcon;
         private Image slideCooldownFill;
+        private Text slideStatusText;
+        private Text playerActionHintText;
+        private float playerHpTrailRatio = 1f;
         private bool wasSlideCooling;
         private float slideReadyFlashTimer;
 
-        // 우측 하단 무기 전술 패널
-        private Image weaponPanelAccent;
+        // 우측 하단 무기 카드 (좌측 하단과 대칭되는 2번째 사진 스타일)
         private Image weaponIconImage;
         private Text weaponNameText;
         private Text weaponAmmoMainText;
-        private Text weaponAmmoSubText;
-        private Image weaponBuffPillBg;
-        private Text weaponBuffText;
-        private Text weaponHolsterHintText;
-
-        // 게틀링 과열 그룹
+        private Text weaponGaugeLabelText;
+        private Text weaponGaugeValueText;
         private GameObject heatBarRoot;
         private Image heatBarFill;
-        private Text heatStatusText;
-        private Text heatPercentText;
-
-        // 권총 탄창 스트립 & 재장전 바 그룹
         private GameObject pistolMagRoot;
         private readonly List<Image> pistolBulletPips = new List<Image>();
         private GameObject pistolReloadBarRoot;
         private Image pistolReloadFill;
-        private Text pistolReloadText;
+        private Text weaponBuffText;
+        private Text weaponHolsterHintText;
 
         // 중앙 조준점 & 히트마커 & 상호작용 프롬프트 & 피격 비네트 & 알림 배너
         private GameObject crosshairRoot;
@@ -192,7 +169,7 @@ namespace DeliveryService.Woong.Ch4
         {
             bool show = !string.IsNullOrWhiteSpace(body);
             if (objectiveCard != null) objectiveCard.SetActive(show);
-            if (objectiveCaption != null) objectiveCaption.text = caption ?? "CHAPTER 4";
+            if (objectiveCaption != null) objectiveCaption.text = string.IsNullOrWhiteSpace(caption) ? "CHAPTER 4" : caption;
             if (objectiveBody != null) objectiveBody.text = body ?? "";
         }
 
@@ -216,22 +193,12 @@ namespace DeliveryService.Woong.Ch4
             {
                 combatProgressCountText.text = allCleared
                     ? $"처치 완료  {safeElim} / {safeTotal}"
-                    : $"처치  {safeElim} / {safeTotal}   ·   남은 적 {remaining}명";
-                combatProgressCountText.color = allCleared
-                    ? new Color(0.38f, 0.96f, 0.58f, 1f)
-                    : new Color(1f, 0.92f, 0.78f, 1f);
+                    : $"처치 {safeElim} / {safeTotal}  ·  남은 적 {remaining}명";
+                combatProgressCountText.color = allCleared ? Positive : Cream;
             }
             if (combatProgressFill != null)
             {
-                combatProgressFill.color = allCleared
-                    ? new Color(0.24f, 0.88f, 0.52f, 1f)
-                    : Color.Lerp(new Color(0.96f, 0.34f, 0.20f, 1f), new Color(1f, 0.74f, 0.22f, 1f), combatProgressTargetRatio);
-            }
-            if (combatProgressAccent != null)
-            {
-                combatProgressAccent.color = allCleared
-                    ? new Color(0.28f, 0.94f, 0.56f, 1f)
-                    : new Color(1f, 0.42f, 0.22f, 1f);
+                combatProgressFill.color = allCleared ? Positive : Orange;
             }
         }
 
@@ -296,10 +263,10 @@ namespace DeliveryService.Woong.Ch4
         {
             hitmarkerTimer = killed ? 0.24f : 0.14f;
             hitmarkerColor = killed
-                ? new Color(1f, 0.22f, 0.18f, 1f)
+                ? Danger
                 : isHeadshot
-                    ? new Color(1f, 0.78f, 0.20f, 1f)
-                    : Color.white;
+                    ? Orange
+                    : Cream;
         }
 
         private void BuildHUD()
@@ -335,20 +302,12 @@ namespace DeliveryService.Woong.Ch4
             threatRt.offsetMax = Vector2.zero;
             threatOverlayLayer = threatRt;
 
-            // 1) 좌측 상단 목표 카드
-            var objRect = MakeRect(go.transform, "ObjectiveCard", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f));
-            objRect.anchoredPosition = new Vector2(30f, -28f);
-            objRect.sizeDelta = new Vector2(520f, 102f);
-            ApplyPanelStyle(objRect.gameObject, new Color(0.05f, 0.07f, 0.11f, 0.86f));
+            // 1) 좌측 상단 목표 카드 (JJinCity '다음 이야기' 카드와 동일한 둥근 카드 + 오렌지 제목 + 크림 본문)
+            var objRect = MakeRoundedCard(go.transform, "ObjectiveCard", new Vector2(0f, 1f), new Vector2(28f, -28f), new Vector2(460f, 108f), CardBg);
             objectiveCard = objRect.gameObject;
 
-            var objAccent = MakeRect(objRect, "Accent", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f));
-            objAccent.anchoredPosition = new Vector2(10f, -14f);
-            objAccent.sizeDelta = new Vector2(4f, 74f);
-            objAccent.gameObject.AddComponent<Image>().color = new Color(1f, 0.50f, 0.18f);
-
-            objectiveCaption = MakeText(objRect, "Caption", new Vector2(26f, -12f), new Vector2(480f, 26f), font, 19, new Color(1f, 0.64f, 0.28f), TextAnchor.UpperLeft);
-            objectiveBody = MakeText(objRect, "Body", new Vector2(26f, -42f), new Vector2(480f, 52f), font, 23, new Color(0.98f, 0.96f, 0.91f), TextAnchor.UpperLeft);
+            objectiveCaption = MakeText(objRect, "Caption", new Vector2(18f, -12f), new Vector2(424f, 28f), font, 23, Orange, TextAnchor.UpperLeft);
+            objectiveBody = MakeText(objRect, "Body", new Vector2(18f, -46f), new Vector2(424f, 54f), font, 21, Cream, TextAnchor.UpperLeft);
 
             // 1-B) 상단 중앙 전투 파트 적 섬멸 진행 바
             BuildCombatProgressBar(go.transform, font);
@@ -359,47 +318,49 @@ namespace DeliveryService.Woong.Ch4
 
             var diaRect = MakeRect(markerRoot, "Diamond", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
             diaRect.anchoredPosition = new Vector2(0f, -14f);
-            diaRect.sizeDelta = new Vector2(18f, 18f);
+            diaRect.sizeDelta = new Vector2(16f, 16f);
             diaRect.localRotation = Quaternion.Euler(0f, 0f, 45f);
             markerDiamond = diaRect.gameObject.AddComponent<Image>();
-            markerDiamond.color = new Color(1f, 0.62f, 0.18f, 0.96f);
+            markerDiamond.color = Orange;
+            markerDiamond.raycastTarget = false;
 
             var mTextRect = MakeRect(markerRoot, "Label", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f));
             mTextRect.anchoredPosition = new Vector2(0f, 2f);
             mTextRect.sizeDelta = new Vector2(320f, 34f);
             markerText = mTextRect.gameObject.AddComponent<Text>();
             markerText.font = font;
+            markerText.fontStyle = FontStyle.Normal;
             markerText.fontSize = 22;
             markerText.alignment = TextAnchor.MiddleCenter;
-            markerText.color = new Color(1f, 0.95f, 0.82f);
-            AddOutline(mTextRect.gameObject);
+            markerText.color = Cream;
+            markerText.raycastTarget = false;
+            AddSoftShadow(mTextRect.gameObject);
             markerRoot.gameObject.SetActive(false);
 
             // 3) 슬로우 모션 경비원 3명 제압 HUD
-            var smRect = MakeRect(go.transform, "SlowMoPanel", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
-            smRect.anchoredPosition = new Vector2(0f, -28f);
-            smRect.sizeDelta = new Vector2(680f, 114f);
-            ApplyPanelStyle(smRect.gameObject, new Color(0.10f, 0.04f, 0.05f, 0.90f));
+            var smRect = MakeRoundedCard(go.transform, "SlowMoPanel", new Vector2(0.5f, 1f), new Vector2(0f, -28f), new Vector2(640f, 108f), CardBgDark);
             slowMoRoot = smRect.gameObject;
 
-            slowMoTitleText = MakeText(smRect, "SlowMoTitle", new Vector2(0f, 34f), new Vector2(660f, 34f), font, 26, new Color(1f, 0.84f, 0.28f), TextAnchor.MiddleCenter, true);
+            slowMoTitleText = MakeText(smRect, "SlowMoTitle", new Vector2(0f, 28f), new Vector2(600f, 32f), font, 24, Orange, TextAnchor.MiddleCenter, true);
             slowMoTitleText.text = "지금이다! 뒤돌아선 경비원 3명을 모두 제압하라!";
 
-            slowMoCountText = MakeText(smRect, "SlowMoCount", new Vector2(0f, 2f), new Vector2(660f, 26f), font, 22, Color.white, TextAnchor.MiddleCenter, true);
+            slowMoCountText = MakeText(smRect, "SlowMoCount", new Vector2(0f, -2f), new Vector2(600f, 24f), font, 20, Cream, TextAnchor.MiddleCenter, true);
 
             var smBarBg = MakeRect(smRect, "SlowMoBarBg", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f));
             smBarBg.anchoredPosition = new Vector2(0f, 16f);
-            smBarBg.sizeDelta = new Vector2(600f, 14f);
-            smBarBg.gameObject.AddComponent<Image>().color = new Color(0.16f, 0.14f, 0.17f, 0.95f);
+            smBarBg.sizeDelta = new Vector2(560f, 10f);
+            var smBgImg = smBarBg.gameObject.AddComponent<Image>();
+            smBgImg.color = TrackBg;
+            smBgImg.raycastTarget = false;
 
             var smBarFill = MakeRect(smBarBg, "Fill", Vector2.zero, Vector2.one, new Vector2(0f, 0.5f));
             smBarFill.offsetMin = Vector2.zero;
             smBarFill.offsetMax = Vector2.zero;
             slowMoTimerFill = smBarFill.gameObject.AddComponent<Image>();
-            slowMoTimerFill.sprite = barFillSprite;
             slowMoTimerFill.type = Image.Type.Filled;
             slowMoTimerFill.fillMethod = Image.FillMethod.Horizontal;
-            slowMoTimerFill.color = new Color(1f, 0.36f, 0.16f, 1f);
+            slowMoTimerFill.color = Orange;
+            slowMoTimerFill.raycastTarget = false;
             slowMoRoot.SetActive(false);
 
             // 경비원 3명 개별 타겟 마커 풀 ("▼ 제압")
@@ -409,30 +370,31 @@ namespace DeliveryService.Woong.Ch4
                 gm.sizeDelta = new Vector2(140f, 44f);
                 var gText = gm.gameObject.AddComponent<Text>();
                 gText.font = font;
+                gText.fontStyle = FontStyle.Normal;
                 gText.fontSize = 22;
                 gText.alignment = TextAnchor.MiddleCenter;
-                gText.color = new Color(1f, 0.24f, 0.20f, 1f);
+                gText.color = Danger;
                 gText.text = "▼ 제압";
-                AddOutline(gm.gameObject);
+                gText.raycastTarget = false;
+                AddSoftShadow(gm.gameObject);
                 gm.gameObject.SetActive(false);
                 ambushGuardMarkers.Add(gm);
                 ambushGuardMarkerTexts.Add(gText);
             }
 
             // 4) 상단 중앙 중간보스(박진웅의 오른팔) 체력바
-            var bossRect = MakeRect(go.transform, "MidBossBar", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
-            bossRect.anchoredPosition = new Vector2(0f, -26f);
-            bossRect.sizeDelta = new Vector2(740f, 96f);
-            ApplyPanelStyle(bossRect.gameObject, new Color(0.06f, 0.04f, 0.08f, 0.90f));
+            var bossRect = MakeRoundedCard(go.transform, "MidBossBar", new Vector2(0.5f, 1f), new Vector2(0f, -28f), new Vector2(680f, 88f), CardBgDark);
             bossBarRoot = bossRect.gameObject;
 
-            bossNameText = MakeText(bossRect, "BossName", new Vector2(24f, -10f), new Vector2(400f, 32f), font, 26, new Color(1f, 0.88f, 0.82f), TextAnchor.MiddleLeft);
-            bossPatternText = MakeText(bossRect, "BossPattern", new Vector2(400f, -12f), new Vector2(316f, 28f), font, 20, new Color(0.5f, 0.88f, 1f), TextAnchor.MiddleRight);
+            bossNameText = MakeText(bossRect, "BossName", new Vector2(20f, -12f), new Vector2(360f, 28f), font, 23, Orange, TextAnchor.MiddleLeft);
+            bossPatternText = MakeText(bossRect, "BossPattern", new Vector2(360f, -13f), new Vector2(300f, 26f), font, 19, Cream, TextAnchor.MiddleRight);
 
             var hpBg = MakeRect(bossRect, "BossHpBg", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f));
-            hpBg.anchoredPosition = new Vector2(0f, 26f);
-            hpBg.sizeDelta = new Vector2(692f, 22f);
-            hpBg.gameObject.AddComponent<Image>().color = new Color(0.16f, 0.12f, 0.15f, 0.95f);
+            hpBg.anchoredPosition = new Vector2(0f, 24f);
+            hpBg.sizeDelta = new Vector2(640f, 12f);
+            var hpBgImg = hpBg.gameObject.AddComponent<Image>();
+            hpBgImg.color = TrackBg;
+            hpBgImg.raycastTarget = false;
 
             var trailRt = MakeRect(hpBg, "Trail", Vector2.zero, Vector2.one, new Vector2(0f, 0.5f));
             trailRt.offsetMin = Vector2.zero;
@@ -440,21 +402,24 @@ namespace DeliveryService.Woong.Ch4
             bossHpTrailFill = trailRt.gameObject.AddComponent<Image>();
             bossHpTrailFill.type = Image.Type.Filled;
             bossHpTrailFill.fillMethod = Image.FillMethod.Horizontal;
-            bossHpTrailFill.color = new Color(1f, 0.75f, 0.35f, 0.9f);
+            bossHpTrailFill.color = WarmTrail;
+            bossHpTrailFill.raycastTarget = false;
 
             var fillRt = MakeRect(hpBg, "Fill", Vector2.zero, Vector2.one, new Vector2(0f, 0.5f));
             fillRt.offsetMin = Vector2.zero;
             fillRt.offsetMax = Vector2.zero;
             bossHpFill = fillRt.gameObject.AddComponent<Image>();
-            bossHpFill.sprite = barFillSprite;
             bossHpFill.type = Image.Type.Filled;
             bossHpFill.fillMethod = Image.FillMethod.Horizontal;
-            bossHpFill.color = new Color(0.92f, 0.16f, 0.22f, 1f);
+            bossHpFill.color = Danger;
+            bossHpFill.raycastTarget = false;
 
             var dodgeBg = MakeRect(bossRect, "DodgeCdBg", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f));
-            dodgeBg.anchoredPosition = new Vector2(0f, 10f);
-            dodgeBg.sizeDelta = new Vector2(692f, 7f);
-            dodgeBg.gameObject.AddComponent<Image>().color = new Color(0.14f, 0.18f, 0.22f, 0.85f);
+            dodgeBg.anchoredPosition = new Vector2(0f, 11f);
+            dodgeBg.sizeDelta = new Vector2(640f, 5f);
+            var dodgeBgImg = dodgeBg.gameObject.AddComponent<Image>();
+            dodgeBgImg.color = new Color(0.22f, 0.27f, 0.31f, 0.9f);
+            dodgeBgImg.raycastTarget = false;
 
             var dodgeFillRt = MakeRect(dodgeBg, "Fill", Vector2.zero, Vector2.one, new Vector2(0f, 0.5f));
             dodgeFillRt.offsetMin = Vector2.zero;
@@ -462,16 +427,16 @@ namespace DeliveryService.Woong.Ch4
             bossDodgeFill = dodgeFillRt.gameObject.AddComponent<Image>();
             bossDodgeFill.type = Image.Type.Filled;
             bossDodgeFill.fillMethod = Image.FillMethod.Horizontal;
-            bossDodgeFill.color = new Color(0.32f, 0.84f, 1f, 0.95f);
+            bossDodgeFill.color = Orange;
+            bossDodgeFill.raycastTarget = false;
 
             bossBarRoot.SetActive(false);
 
-            // 5) 좌측 하단 전술 플레이어 HP 패널 + 슬라이드 쿨타임 카드
-            BuildPlayerVitalityPanel(go.transform, font);
-            BuildSlideCooldownPanel(go.transform, font);
+            // 5) 좌측 하단 체력/슬라이드 카드 (2번째 사진 연료·내구도 UI 스타일)
+            BuildPlayerVitalityCard(go.transform, font);
 
-            // 6) 우측 하단 전술 무기 패널
-            BuildWeaponPanel(go.transform, font);
+            // 6) 우측 하단 무기/탄약·과열 카드 (좌측 하단과 대칭되는 2번째 사진 스타일)
+            BuildWeaponCard(go.transform, font);
 
             // 7) 중앙 조준점 & 히트마커
             var crossRect = MakeRect(go.transform, "Crosshair", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
@@ -487,276 +452,208 @@ namespace DeliveryService.Woong.Ch4
             hitRt.localRotation = Quaternion.Euler(0f, 0f, 45f);
             hitmarkerImage = hitRt.gameObject.AddComponent<Image>();
             hitmarkerImage.color = new Color(1f, 1f, 1f, 0f);
+            hitmarkerImage.raycastTarget = false;
 
             // 8) 상호작용 안내 프롬프트 ([F] 헬기 탑승)
-            var intRect = MakeRect(go.transform, "InteractPrompt", new Vector2(0.5f, 0.24f), new Vector2(0.5f, 0.24f), new Vector2(0.5f, 0.5f));
-            intRect.sizeDelta = new Vector2(420f, 54f);
-            ApplyPanelStyle(intRect.gameObject, new Color(0.05f, 0.07f, 0.11f, 0.90f));
-            interactPromptText = MakeText(intRect, "Text", Vector2.zero, new Vector2(400f, 44f), font, 24, new Color(1f, 0.92f, 0.56f), TextAnchor.MiddleCenter, true);
+            var intRect = MakeRoundedCard(go.transform, "InteractPrompt", new Vector2(0.5f, 0.24f), Vector2.zero, new Vector2(380f, 52f), CardBg);
+            intRect.pivot = new Vector2(0.5f, 0.5f);
+            interactPromptText = MakeText(intRect, "Text", Vector2.zero, new Vector2(360f, 40f), font, 23, Orange, TextAnchor.MiddleCenter, true);
             interactPromptRoot = intRect.gameObject;
             interactPromptRoot.SetActive(false);
 
             // 9) 중앙 알림 배너
-            var banRect = MakeRect(go.transform, "CenterBanner", new Vector2(0.5f, 0.62f), new Vector2(0.5f, 0.62f), new Vector2(0.5f, 0.5f));
-            banRect.sizeDelta = new Vector2(680f, 68f);
-            ApplyPanelStyle(banRect.gameObject, new Color(0.07f, 0.04f, 0.06f, 0.90f));
-            centerBannerText = MakeText(banRect, "Text", Vector2.zero, new Vector2(650f, 56f), font, 27, new Color(1f, 0.85f, 0.35f), TextAnchor.MiddleCenter, true);
+            var banRect = MakeRoundedCard(go.transform, "CenterBanner", new Vector2(0.5f, 0.62f), Vector2.zero, new Vector2(640f, 64f), CardBgDark);
+            banRect.pivot = new Vector2(0.5f, 0.5f);
+            centerBannerText = MakeText(banRect, "Text", Vector2.zero, new Vector2(610f, 50f), font, 25, Cream, TextAnchor.MiddleCenter, true);
             centerBannerRoot = banRect.gameObject;
             centerBannerRoot.SetActive(false);
         }
 
         private void BuildCombatProgressBar(Transform parent, Font font)
         {
-            var rt = MakeRect(parent, "CombatProgressPanel", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
-            rt.anchoredPosition = new Vector2(0f, -26f);
-            rt.sizeDelta = new Vector2(580f, 82f);
-            ApplyPanelStyle(rt.gameObject, new Color(0.05f, 0.07f, 0.11f, 0.88f));
+            var rt = MakeRoundedCard(parent, "CombatProgressPanel", new Vector2(0.5f, 1f), new Vector2(0f, -28f), new Vector2(540f, 74f), CardBg);
             combatProgressRoot = rt.gameObject;
 
-            var accentRt = MakeRect(rt, "TopAccent", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f));
-            accentRt.offsetMin = new Vector2(12f, -4f);
-            accentRt.offsetMax = new Vector2(-12f, -1f);
-            combatProgressAccent = accentRt.gameObject.AddComponent<Image>();
-            combatProgressAccent.color = new Color(1f, 0.42f, 0.22f, 1f);
-
-            combatProgressTitleText = MakeText(rt, "Title", new Vector2(20f, -12f), new Vector2(300f, 26f), font, 20, new Color(0.98f, 0.94f, 0.86f), TextAnchor.MiddleLeft);
-            AddOutline(combatProgressTitleText.gameObject);
-
-            combatProgressCountText = MakeText(rt, "Count", new Vector2(280f, -12f), new Vector2(280f, 26f), font, 20, new Color(1f, 0.90f, 0.72f), TextAnchor.MiddleRight);
-            AddOutline(combatProgressCountText.gameObject);
+            combatProgressTitleText = MakeText(rt, "Title", new Vector2(18f, -12f), new Vector2(260f, 26f), font, 20, Orange, TextAnchor.MiddleLeft);
+            combatProgressCountText = MakeText(rt, "Count", new Vector2(260f, -12f), new Vector2(262f, 26f), font, 19, Cream, TextAnchor.MiddleRight);
 
             var bgRt = MakeRect(rt, "ProgressBg", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f));
             bgRt.anchoredPosition = new Vector2(0f, 16f);
-            bgRt.sizeDelta = new Vector2(540f, 18f);
+            bgRt.sizeDelta = new Vector2(504f, 10f);
             var bgImg = bgRt.gameObject.AddComponent<Image>();
-            bgImg.sprite = pillSprite;
-            bgImg.type = Image.Type.Sliced;
-            bgImg.color = new Color(0.14f, 0.16f, 0.22f, 0.95f);
+            bgImg.color = TrackBg;
+            bgImg.raycastTarget = false;
 
             var fillRt = MakeRect(bgRt, "Fill", Vector2.zero, Vector2.one, new Vector2(0f, 0.5f));
-            fillRt.offsetMin = new Vector2(2f, 2f);
-            fillRt.offsetMax = new Vector2(-2f, -2f);
+            fillRt.offsetMin = Vector2.zero;
+            fillRt.offsetMax = Vector2.zero;
             combatProgressFill = fillRt.gameObject.AddComponent<Image>();
-            combatProgressFill.sprite = barFillSprite;
             combatProgressFill.type = Image.Type.Filled;
             combatProgressFill.fillMethod = Image.FillMethod.Horizontal;
             combatProgressFill.fillAmount = 0f;
-            combatProgressFill.color = new Color(0.96f, 0.34f, 0.20f, 1f);
+            combatProgressFill.color = Orange;
+            combatProgressFill.raycastTarget = false;
 
             combatProgressRoot.SetActive(false);
         }
 
-        private void BuildPlayerVitalityPanel(Transform parent, Font font)
+        private void BuildPlayerVitalityCard(Transform parent, Font font)
         {
-            var pPanel = MakeRect(parent, "PlayerPanel", new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f));
-            pPanel.anchoredPosition = new Vector2(30f, 28f);
-            pPanel.sizeDelta = new Vector2(448f, 122f);
-            ApplyPanelStyle(pPanel.gameObject, new Color(0.05f, 0.07f, 0.11f, 0.88f));
+            // JJinCity 2번째 사진 좌측 하단 '연료 / 내구도' 카드 스타일:
+            // 둥근 다크 슬레이트 배경 + 좌측 오렌지 아이콘 + 상단 크림 라벨 + 슬림 오렌지 가로 바 2줄 구성
+            var card = MakeRoundedCard(parent, "PlayerVitalityCard", Vector2.zero, new Vector2(28f, 28f), new Vector2(348f, 134f), CardBg);
 
-            // 좌측 컬러 포인트 바
-            var accRt = MakeRect(pPanel, "LeftAccent", new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(0f, 0.5f));
-            accRt.offsetMin = new Vector2(8f, 12f);
-            accRt.offsetMax = new Vector2(13f, -12f);
-            playerPanelAccent = accRt.gameObject.AddComponent<Image>();
-            playerPanelAccent.color = new Color(0.24f, 0.88f, 0.50f, 1f);
-
-            // 의료 십자/방패 아이콘
-            var iconRt = MakeRect(pPanel, "HpIcon", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f));
-            iconRt.anchoredPosition = new Vector2(24f, -15f);
-            iconRt.sizeDelta = new Vector2(28f, 28f);
-            playerHpIcon = iconRt.gameObject.AddComponent<Image>();
+            // Row 1: 체력
+            var hpIconRt = MakeRect(card, "HpIcon", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f));
+            hpIconRt.anchoredPosition = new Vector2(14f, -15f);
+            hpIconRt.sizeDelta = new Vector2(28f, 28f);
+            playerHpIcon = hpIconRt.gameObject.AddComponent<Image>();
             playerHpIcon.sprite = hpCrossSprite;
-            playerHpIcon.color = new Color(0.32f, 0.94f, 0.56f, 1f);
+            playerHpIcon.color = Orange;
+            playerHpIcon.raycastTarget = false;
 
-            var hpLabel = MakeText(pPanel, "HpLabel", new Vector2(60f, -17f), new Vector2(50f, 24f), font, 18, new Color(0.68f, 0.78f, 0.88f), TextAnchor.MiddleLeft);
+            var hpLabel = MakeText(card, "HpLabel", new Vector2(52f, -11f), new Vector2(90f, 22f), font, 19, Cream, TextAnchor.MiddleLeft);
             hpLabel.text = "체력";
 
-            playerHpValueText = MakeText(pPanel, "HpValue", new Vector2(106f, -10f), new Vector2(88f, 36f), font, 31, Color.white, TextAnchor.MiddleLeft);
-            AddOutline(playerHpValueText.gameObject);
+            playerHpStatusText = MakeText(card, "HpStatus", new Vector2(132f, -11f), new Vector2(198f, 22f), font, 17, MutedCream, TextAnchor.MiddleRight);
+            playerHpStatusText.text = "120 / 120";
 
-            playerHpMaxText = MakeText(pPanel, "HpMax", new Vector2(174f, -18f), new Vector2(90f, 24f), font, 18, new Color(0.60f, 0.70f, 0.80f), TextAnchor.MiddleLeft);
+            var hpTrackRt = MakeRect(card, "HpTrack", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f));
+            hpTrackRt.anchoredPosition = new Vector2(52f, -38f);
+            hpTrackRt.sizeDelta = new Vector2(278f, 9f);
+            var hpTrackImg = hpTrackRt.gameObject.AddComponent<Image>();
+            hpTrackImg.color = TrackBg;
+            hpTrackImg.raycastTarget = false;
 
-            // 우측 상단 상태 배지 (안정 / 슬라이드 / 피킹 / 위험)
-            var statusRt = MakeRect(pPanel, "StatusPill", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f));
-            statusRt.anchoredPosition = new Vector2(-16f, -14f);
-            statusRt.sizeDelta = new Vector2(126f, 28f);
-            playerStatusPillBg = statusRt.gameObject.AddComponent<Image>();
-            playerStatusPillBg.sprite = pillSprite;
-            playerStatusPillBg.type = Image.Type.Sliced;
-            playerStatusPillBg.color = new Color(0.12f, 0.34f, 0.24f, 0.9f);
-            playerStatusPillText = MakeText(statusRt, "Text", Vector2.zero, new Vector2(120f, 26f), font, 15, new Color(0.55f, 1f, 0.74f), TextAnchor.MiddleCenter, true);
-            playerStatusPillText.text = "전투 안정";
-
-            // 이중 레이어 체력 바 (대미지 트레일 + 분할 그라데이션)
-            var hpBg = MakeRect(pPanel, "HPBg", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f));
-            hpBg.anchoredPosition = new Vector2(24f, -52f);
-            hpBg.sizeDelta = new Vector2(408f, 20f);
-            var hpBgImg = hpBg.gameObject.AddComponent<Image>();
-            hpBgImg.sprite = pillSprite;
-            hpBgImg.type = Image.Type.Sliced;
-            hpBgImg.color = new Color(0.12f, 0.15f, 0.20f, 0.96f);
-
-            var trailRt = MakeRect(hpBg, "Trail", Vector2.zero, Vector2.one, new Vector2(0f, 0.5f));
-            trailRt.offsetMin = new Vector2(2f, 2f);
-            trailRt.offsetMax = new Vector2(-2f, -2f);
-            playerHpTrailFill = trailRt.gameObject.AddComponent<Image>();
+            var hpTrailRt = MakeRect(hpTrackRt, "Trail", Vector2.zero, Vector2.one, new Vector2(0f, 0.5f));
+            hpTrailRt.offsetMin = Vector2.zero;
+            hpTrailRt.offsetMax = Vector2.zero;
+            playerHpTrailFill = hpTrailRt.gameObject.AddComponent<Image>();
             playerHpTrailFill.type = Image.Type.Filled;
             playerHpTrailFill.fillMethod = Image.FillMethod.Horizontal;
-            playerHpTrailFill.color = new Color(1f, 0.64f, 0.26f, 0.85f);
+            playerHpTrailFill.color = WarmTrail;
+            playerHpTrailFill.raycastTarget = false;
 
-            var fillRt = MakeRect(hpBg, "Fill", Vector2.zero, Vector2.one, new Vector2(0f, 0.5f));
-            fillRt.offsetMin = new Vector2(2f, 2f);
-            fillRt.offsetMax = new Vector2(-2f, -2f);
-            playerHpFill = fillRt.gameObject.AddComponent<Image>();
-            playerHpFill.sprite = barFillSprite;
+            var hpFillRt = MakeRect(hpTrackRt, "Fill", Vector2.zero, Vector2.one, new Vector2(0f, 0.5f));
+            hpFillRt.offsetMin = Vector2.zero;
+            hpFillRt.offsetMax = Vector2.zero;
+            playerHpFill = hpFillRt.gameObject.AddComponent<Image>();
             playerHpFill.type = Image.Type.Filled;
             playerHpFill.fillMethod = Image.FillMethod.Horizontal;
-            playerHpFill.color = new Color(0.24f, 0.88f, 0.48f, 1f);
+            playerHpFill.color = Orange;
+            playerHpFill.raycastTarget = false;
 
-            // 하단 전술 키캡 배지 4개 (Z 슬라이드 / Q·E 피킹 / Shift 달리기 / Ctrl 앉기)
-            CreateActionKeyBadge(pPanel, new Vector2(24f, -84f), 108f, "[Z] 슬라이드", font, out keySlideBg, out keySlideText);
-            CreateActionKeyBadge(pPanel, new Vector2(138f, -84f), 100f, "[Q/E] 피킹", font, out keyLeanBg, out keyLeanText);
-            CreateActionKeyBadge(pPanel, new Vector2(244f, -84f), 96f, "[Shift] 달리기", font, out keySprintBg, out keySprintText);
-            CreateActionKeyBadge(pPanel, new Vector2(346f, -84f), 86f, "[Ctrl] 앉기", font, out keyCrouchBg, out keyCrouchText);
-        }
+            // Row 2: 슬라이드 쿨타임 (체력 바로 아래, 연료/내구도 2줄 구조와 동일)
+            var slideIconRt = MakeRect(card, "SlideIcon", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f));
+            slideIconRt.anchoredPosition = new Vector2(14f, -61f);
+            slideIconRt.sizeDelta = new Vector2(28f, 28f);
+            slideIcon = slideIconRt.gameObject.AddComponent<Image>();
+            slideIcon.sprite = slideIconSprite;
+            slideIcon.color = Orange;
+            slideIcon.raycastTarget = false;
 
-        private void BuildSlideCooldownPanel(Transform parent, Font font)
-        {
-            var sPanel = MakeRect(parent, "SlideCooldownPanel", new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f));
-            sPanel.anchoredPosition = new Vector2(30f, 160f);
-            sPanel.sizeDelta = new Vector2(316f, 58f);
-            ApplyPanelStyle(sPanel.gameObject, new Color(0.05f, 0.08f, 0.13f, 0.88f));
-            slidePanelBg = sPanel.GetComponent<Image>();
+            var slideLabel = MakeText(card, "SlideLabel", new Vector2(52f, -57f), new Vector2(100f, 22f), font, 19, Cream, TextAnchor.MiddleLeft);
+            slideLabel.text = "슬라이드";
 
-            // 좌측 컬러 포인트 바
-            var accRt = MakeRect(sPanel, "SlideAccent", new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(0f, 0.5f));
-            accRt.offsetMin = new Vector2(8f, 10f);
-            accRt.offsetMax = new Vector2(13f, -10f);
-            slidePanelAccent = accRt.gameObject.AddComponent<Image>();
-            slidePanelAccent.color = new Color(0.22f, 0.90f, 1f, 1f);
-
-            // [Shift+Z] 키 배지
-            var keyRt = MakeRect(sPanel, "SlideKeyPill", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f));
-            keyRt.anchoredPosition = new Vector2(22f, -9f);
-            keyRt.sizeDelta = new Vector2(82f, 22f);
-            slideKeyPillBg = keyRt.gameObject.AddComponent<Image>();
-            slideKeyPillBg.sprite = pillSprite;
-            slideKeyPillBg.type = Image.Type.Sliced;
-            slideKeyPillBg.color = new Color(0.10f, 0.34f, 0.44f, 0.95f);
-            slideKeyPillText = MakeText(keyRt, "Text", Vector2.zero, new Vector2(78f, 20f), font, 13, new Color(0.74f, 0.98f, 1f), TextAnchor.MiddleCenter, true);
-            slideKeyPillText.text = "Shift + Z";
-
-            var titleText = MakeText(sPanel, "Title", new Vector2(110f, -8f), new Vector2(84f, 24f), font, 18, Color.white, TextAnchor.MiddleLeft);
-            titleText.text = "슬라이드";
-            AddOutline(titleText.gameObject);
-
-            slideStatusText = MakeText(sPanel, "Status", new Vector2(184f, -9f), new Vector2(118f, 22f), font, 15, new Color(0.48f, 0.98f, 1f), TextAnchor.MiddleRight);
+            slideStatusText = MakeText(card, "SlideStatus", new Vector2(150f, -57f), new Vector2(180f, 22f), font, 17, Orange, TextAnchor.MiddleRight);
             slideStatusText.text = "준비 완료";
-            AddOutline(slideStatusText.gameObject);
 
-            // 5초 쿨타임 게이지 바
-            var bgRt = MakeRect(sPanel, "SlideBarBg", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f));
-            bgRt.anchoredPosition = new Vector2(22f, -38f);
-            bgRt.sizeDelta = new Vector2(280f, 12f);
-            var bgImg = bgRt.gameObject.AddComponent<Image>();
-            bgImg.sprite = pillSprite;
-            bgImg.type = Image.Type.Sliced;
-            bgImg.color = new Color(0.12f, 0.15f, 0.21f, 0.96f);
+            var slideTrackRt = MakeRect(card, "SlideTrack", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f));
+            slideTrackRt.anchoredPosition = new Vector2(52f, -84f);
+            slideTrackRt.sizeDelta = new Vector2(278f, 9f);
+            var slideTrackImg = slideTrackRt.gameObject.AddComponent<Image>();
+            slideTrackImg.color = TrackBg;
+            slideTrackImg.raycastTarget = false;
 
-            var fillRt = MakeRect(bgRt, "Fill", Vector2.zero, Vector2.one, new Vector2(0f, 0.5f));
-            fillRt.offsetMin = new Vector2(2f, 2f);
-            fillRt.offsetMax = new Vector2(-2f, -2f);
-            slideCooldownFill = fillRt.gameObject.AddComponent<Image>();
-            slideCooldownFill.sprite = barFillSprite;
+            var slideFillRt = MakeRect(slideTrackRt, "Fill", Vector2.zero, Vector2.one, new Vector2(0f, 0.5f));
+            slideFillRt.offsetMin = Vector2.zero;
+            slideFillRt.offsetMax = Vector2.zero;
+            slideCooldownFill = slideFillRt.gameObject.AddComponent<Image>();
             slideCooldownFill.type = Image.Type.Filled;
             slideCooldownFill.fillMethod = Image.FillMethod.Horizontal;
             slideCooldownFill.fillAmount = 1f;
-            slideCooldownFill.color = new Color(0.22f, 0.90f, 1f, 1f);
+            slideCooldownFill.color = Orange;
+            slideCooldownFill.raycastTarget = false;
+
+            // 하단 간결 조작 안내
+            playerActionHintText = MakeText(card, "ActionHints", new Vector2(16f, -104f), new Vector2(316f, 22f), font, 15, MutedCream, TextAnchor.MiddleLeft);
+            playerActionHintText.supportRichText = true;
+            playerActionHintText.text = "[Shift+Z] 슬라이드  ·  [Q/E] 피킹  ·  [Ctrl] 앉기";
         }
 
-        private void BuildWeaponPanel(Transform parent, Font font)
+        private void BuildWeaponCard(Transform parent, Font font)
         {
-            var wPanel = MakeRect(parent, "WeaponPanel", new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(1f, 0f));
-            wPanel.anchoredPosition = new Vector2(-30f, 28f);
-            wPanel.sizeDelta = new Vector2(448f, 142f);
-            ApplyPanelStyle(wPanel.gameObject, new Color(0.05f, 0.07f, 0.11f, 0.88f));
+            // 좌측 하단 체력 카드와 완전히 대칭되는 JJinCity 스타일 우측 하단 총기 카드
+            var card = MakeRoundedCard(parent, "WeaponCard", new Vector2(1f, 0f), new Vector2(-28f, 28f), new Vector2(348f, 134f), CardBg);
 
-            // 우측 컬러 포인트 바
-            var accRt = MakeRect(wPanel, "RightAccent", new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(1f, 0.5f));
-            accRt.offsetMin = new Vector2(-13f, 12f);
-            accRt.offsetMax = new Vector2(-8f, -12f);
-            weaponPanelAccent = accRt.gameObject.AddComponent<Image>();
-            weaponPanelAccent.color = new Color(1f, 0.68f, 0.22f, 1f);
-
-            // 무기 아이콘 + 이름
-            var iconRt = MakeRect(wPanel, "WeaponIcon", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f));
-            iconRt.anchoredPosition = new Vector2(20f, -15f);
-            iconRt.sizeDelta = new Vector2(44f, 26f);
+            // Row 1: 무기 아이콘 + 이름 + 탄약 수
+            var iconRt = MakeRect(card, "WeaponIcon", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f));
+            iconRt.anchoredPosition = new Vector2(14f, -15f);
+            iconRt.sizeDelta = new Vector2(36f, 24f);
             weaponIconImage = iconRt.gameObject.AddComponent<Image>();
             weaponIconImage.sprite = gatlingIconSprite;
-            weaponIconImage.color = new Color(1f, 0.84f, 0.44f, 1f);
+            weaponIconImage.color = Orange;
+            weaponIconImage.raycastTarget = false;
 
-            weaponNameText = MakeText(wPanel, "WeaponName", new Vector2(72f, -12f), new Vector2(180f, 34f), font, 26, Color.white, TextAnchor.MiddleLeft);
-            AddOutline(weaponNameText.gameObject);
+            weaponNameText = MakeText(card, "WeaponName", new Vector2(58f, -11f), new Vector2(144f, 28f), font, 22, Cream, TextAnchor.MiddleLeft);
+            weaponNameText.text = "게틀링건";
 
-            // 우측 대형 탄약 / 상태 표시
-            weaponAmmoMainText = MakeText(wPanel, "AmmoMain", new Vector2(246f, -10f), new Vector2(118f, 36f), font, 30, new Color(1f, 0.88f, 0.44f), TextAnchor.MiddleRight);
-            AddOutline(weaponAmmoMainText.gameObject);
-            weaponAmmoSubText = MakeText(wPanel, "AmmoSub", new Vector2(368f, -18f), new Vector2(56f, 24f), font, 17, new Color(0.62f, 0.72f, 0.82f), TextAnchor.MiddleLeft);
+            weaponAmmoMainText = MakeText(card, "AmmoMain", new Vector2(198f, -11f), new Vector2(134f, 28f), font, 22, Orange, TextAnchor.MiddleRight);
+            weaponAmmoMainText.text = "∞";
 
-            // 중단 A: 게틀링 과열 게이지 그룹
-            var heatRootRt = MakeRect(wPanel, "HeatGroup", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f));
-            heatRootRt.anchoredPosition = new Vector2(0f, -54f);
-            heatRootRt.sizeDelta = new Vector2(-42f, 44f);
-            heatBarRoot = heatRootRt.gameObject;
+            // Row 2: 게이지 라벨 & 수치 (총열 온도 / 탄창)
+            weaponGaugeLabelText = MakeText(card, "GaugeLabel", new Vector2(16f, -54f), new Vector2(170f, 22f), font, 18, Cream, TextAnchor.MiddleLeft);
+            weaponGaugeLabelText.text = "총열 온도";
 
-            heatStatusText = MakeText(heatRootRt, "HeatLabel", new Vector2(0f, 0f), new Vector2(260f, 20f), font, 16, new Color(1f, 0.78f, 0.42f), TextAnchor.MiddleLeft);
-            heatPercentText = MakeText(heatRootRt, "HeatPct", new Vector2(260f, 0f), new Vector2(146f, 20f), font, 16, new Color(1f, 0.88f, 0.56f), TextAnchor.MiddleRight);
+            weaponGaugeValueText = MakeText(card, "GaugeValue", new Vector2(186f, -54f), new Vector2(146f, 22f), font, 17, MutedCream, TextAnchor.MiddleRight);
+            weaponGaugeValueText.text = "0%";
 
-            var hBg = MakeRect(heatRootRt, "HeatBg", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f));
-            hBg.anchoredPosition = new Vector2(0f, 2f);
-            hBg.sizeDelta = new Vector2(0f, 18f);
+            // 게틀링 과열 바 (슬림 9px 가로 바)
+            var hBg = MakeRect(card, "HeatTrack", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f));
+            hBg.anchoredPosition = new Vector2(16f, -82f);
+            hBg.sizeDelta = new Vector2(316f, 9f);
             var hBgImg = hBg.gameObject.AddComponent<Image>();
-            hBgImg.sprite = pillSprite;
-            hBgImg.type = Image.Type.Sliced;
-            hBgImg.color = new Color(0.14f, 0.14f, 0.18f, 0.96f);
+            hBgImg.color = TrackBg;
+            hBgImg.raycastTarget = false;
+            heatBarRoot = hBg.gameObject;
 
             var hFill = MakeRect(hBg, "Fill", Vector2.zero, Vector2.one, new Vector2(0f, 0.5f));
-            hFill.offsetMin = new Vector2(2f, 2f);
-            hFill.offsetMax = new Vector2(-2f, -2f);
+            hFill.offsetMin = Vector2.zero;
+            hFill.offsetMax = Vector2.zero;
             heatBarFill = hFill.gameObject.AddComponent<Image>();
-            heatBarFill.sprite = barFillSprite;
             heatBarFill.type = Image.Type.Filled;
             heatBarFill.fillMethod = Image.FillMethod.Horizontal;
-            heatBarFill.color = new Color(1f, 0.58f, 0.14f, 1f);
+            heatBarFill.color = Orange;
+            heatBarFill.raycastTarget = false;
 
-            // 중단 B: 권총 15발 시각 탄창 스트립 + 재장전 바
-            var magRootRt = MakeRect(wPanel, "PistolMagGroup", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f));
-            magRootRt.anchoredPosition = new Vector2(0f, -56f);
-            magRootRt.sizeDelta = new Vector2(-42f, 40f);
+            // 권총 탄창 15발 슬림 세그먼트 & 재장전 바
+            var magRootRt = MakeRect(card, "PistolMagGroup", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f));
+            magRootRt.anchoredPosition = new Vector2(16f, -82f);
+            magRootRt.sizeDelta = new Vector2(316f, 9f);
             pistolMagRoot = magRootRt.gameObject;
 
             pistolBulletPips.Clear();
             const int pipCount = 15;
-            float totalWidth = 406f;
-            float gap = 5f;
+            float totalWidth = 316f;
+            float gap = 3f;
             float pipWidth = (totalWidth - gap * (pipCount - 1)) / pipCount;
             for (int i = 0; i < pipCount; i++)
             {
                 var pipRt = MakeRect(magRootRt, "BulletPip_" + i, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f));
-                pipRt.anchoredPosition = new Vector2(i * (pipWidth + gap), 4f);
-                pipRt.sizeDelta = new Vector2(pipWidth, 20f);
+                pipRt.anchoredPosition = new Vector2(i * (pipWidth + gap), 0f);
+                pipRt.sizeDelta = new Vector2(pipWidth, 9f);
                 var pipImg = pipRt.gameObject.AddComponent<Image>();
-                pipImg.sprite = pillSprite;
-                pipImg.type = Image.Type.Sliced;
-                pipImg.color = new Color(1f, 0.84f, 0.34f, 1f);
+                pipImg.color = Orange;
+                pipImg.raycastTarget = false;
                 pistolBulletPips.Add(pipImg);
             }
 
-            var reloadRt = MakeRect(magRootRt, "ReloadBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f));
-            reloadRt.anchoredPosition = new Vector2(0f, 0f);
-            reloadRt.sizeDelta = new Vector2(0f, 10f);
-            reloadRt.gameObject.AddComponent<Image>().color = new Color(0.14f, 0.18f, 0.24f, 0.95f);
+            var reloadRt = MakeRect(magRootRt, "ReloadBar", Vector2.zero, Vector2.one, new Vector2(0f, 0.5f));
+            reloadRt.offsetMin = Vector2.zero;
+            reloadRt.offsetMax = Vector2.zero;
+            var rBgImg = reloadRt.gameObject.AddComponent<Image>();
+            rBgImg.color = TrackBg;
+            rBgImg.raycastTarget = false;
             pistolReloadBarRoot = reloadRt.gameObject;
 
             var rFillRt = MakeRect(reloadRt, "Fill", Vector2.zero, Vector2.one, new Vector2(0f, 0.5f));
@@ -765,56 +662,28 @@ namespace DeliveryService.Woong.Ch4
             pistolReloadFill = rFillRt.gameObject.AddComponent<Image>();
             pistolReloadFill.type = Image.Type.Filled;
             pistolReloadFill.fillMethod = Image.FillMethod.Horizontal;
-            pistolReloadFill.color = new Color(0.36f, 0.88f, 1f, 1f);
+            pistolReloadFill.color = Orange;
+            pistolReloadFill.raycastTarget = false;
 
-            pistolReloadText = MakeText(magRootRt, "ReloadTxt", new Vector2(0f, 0f), new Vector2(406f, 22f), font, 16, new Color(0.45f, 0.92f, 1f), TextAnchor.MiddleCenter);
-            pistolReloadText.text = "재장전 중...";
             pistolReloadBarRoot.SetActive(false);
-            pistolReloadText.gameObject.SetActive(false);
             pistolMagRoot.SetActive(false);
 
-            // 하단 무기 버프 태그 + [X] 토글 키캡
-            var buffPillRt = MakeRect(wPanel, "BuffPill", new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f));
-            buffPillRt.anchoredPosition = new Vector2(20f, 12f);
-            buffPillRt.sizeDelta = new Vector2(270f, 28f);
-            weaponBuffPillBg = buffPillRt.gameObject.AddComponent<Image>();
-            weaponBuffPillBg.sprite = pillSprite;
-            weaponBuffPillBg.type = Image.Type.Sliced;
-            weaponBuffPillBg.color = new Color(0.18f, 0.15f, 0.10f, 0.92f);
-            weaponBuffText = MakeText(buffPillRt, "BuffText", Vector2.zero, new Vector2(262f, 26f), font, 15, new Color(1f, 0.84f, 0.52f), TextAnchor.MiddleCenter, true);
-
-            var holRt = MakeRect(wPanel, "HolsterPill", new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(1f, 0f));
-            holRt.anchoredPosition = new Vector2(-22f, 12f);
-            holRt.sizeDelta = new Vector2(126f, 28f);
-            var holImg = holRt.gameObject.AddComponent<Image>();
-            holImg.sprite = pillSprite;
-            holImg.type = Image.Type.Sliced;
-            holImg.color = new Color(0.13f, 0.16f, 0.22f, 0.95f);
-            weaponHolsterHintText = MakeText(holRt, "Text", Vector2.zero, new Vector2(120f, 26f), font, 15, new Color(0.86f, 0.92f, 0.98f), TextAnchor.MiddleCenter, true);
+            // 하단 간결 무기 특성 & [X] 키 안내
+            weaponBuffText = MakeText(card, "BuffText", new Vector2(16f, -104f), new Vector2(210f, 22f), font, 15, MutedCream, TextAnchor.MiddleLeft);
+            weaponHolsterHintText = MakeText(card, "HolsterHint", new Vector2(220f, -104f), new Vector2(112f, 22f), font, 15, Orange, TextAnchor.MiddleRight);
             weaponHolsterHintText.text = "[X] 무기 넣기";
         }
 
-        private void CreateActionKeyBadge(Transform parent, Vector2 pos, float width, string label, Font font, out Image bg, out Text txt)
+        private static RectTransform MakeRoundedCard(Transform parent, string name, Vector2 anchor, Vector2 pos, Vector2 size, Color bgColor)
         {
-            var rt = MakeRect(parent, "Badge_" + label, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f));
+            var rt = MakeRect(parent, name, anchor, anchor, anchor);
             rt.anchoredPosition = pos;
-            rt.sizeDelta = new Vector2(width, 26f);
-            bg = rt.gameObject.AddComponent<Image>();
-            bg.sprite = pillSprite;
-            bg.type = Image.Type.Sliced;
-            bg.color = new Color(0.12f, 0.15f, 0.21f, 0.92f);
-
-            txt = MakeText(rt, "Label", Vector2.zero, new Vector2(width - 6f, 24f), font, 15, new Color(0.76f, 0.85f, 0.94f), TextAnchor.MiddleCenter, true);
-            txt.text = label;
-        }
-
-        private void ApplyPanelStyle(GameObject go, Color bgColor)
-        {
-            var img = go.AddComponent<Image>();
-            img.sprite = panelSprite;
-            img.type = Image.Type.Sliced;
-            img.color = bgColor;
-            img.raycastTarget = false;
+            rt.sizeDelta = size;
+            var shape = rt.gameObject.AddComponent<HudShape>();
+            shape.Kind = -1;
+            shape.color = bgColor;
+            shape.raycastTarget = false;
+            return rt;
         }
 
         private static void CreateCrossLine(Transform parent, Vector2 pos, Vector2 size)
@@ -822,7 +691,9 @@ namespace DeliveryService.Woong.Ch4
             var rt = MakeRect(parent, "Line", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
             rt.anchoredPosition = pos;
             rt.sizeDelta = size;
-            rt.gameObject.AddComponent<Image>().color = new Color(1f, 1f, 1f, 0.88f);
+            var img = rt.gameObject.AddComponent<Image>();
+            img.color = new Color(0.98f, 0.95f, 0.86f, 0.90f);
+            img.raycastTarget = false;
         }
 
         private static RectTransform MakeRect(Transform parent, string name, Vector2 min, Vector2 max, Vector2 pivot)
@@ -845,6 +716,7 @@ namespace DeliveryService.Woong.Ch4
             rt.sizeDelta = size;
             var txt = rt.gameObject.AddComponent<Text>();
             txt.font = font;
+            txt.fontStyle = FontStyle.Normal;
             txt.fontSize = fontSize;
             txt.color = color;
             txt.alignment = align;
@@ -854,10 +726,10 @@ namespace DeliveryService.Woong.Ch4
             return txt;
         }
 
-        private static void AddOutline(GameObject go)
+        private static void AddSoftShadow(GameObject go)
         {
             var sh = go.AddComponent<Shadow>();
-            sh.effectColor = new Color(0f, 0f, 0f, 0.9f);
+            sh.effectColor = new Color(0f, 0f, 0f, 0.78f);
             sh.effectDistance = new Vector2(1.5f, -1.5f);
         }
 
@@ -899,11 +771,6 @@ namespace DeliveryService.Woong.Ch4
             combatProgressFill.fillAmount = combatProgressVisualRatio;
         }
 
-        /// <summary>
-        /// 플레이어를 발각한 모든 적(HasDetectedPlayer)에 대해:
-        /// 1) 시야 내 머리 위 빨간 역삼각형(▼) 표시
-        /// 2) 화면 테두리에 해당 적 방향을 붉은색으로 표시
-        /// </summary>
         private void UpdateDetectedEnemyIndicators()
         {
             Camera cam = playerMotor != null ? playerMotor.PlayerCamera : Camera.main;
@@ -946,7 +813,6 @@ namespace DeliveryService.Woong.Ch4
             bool inFront = vp.z > 0.1f;
             bool onScreen = inFront && vp.x >= 0.03f && vp.x <= 0.97f && vp.y >= 0.04f && vp.y <= 0.95f;
 
-            // 1) 화면 안에 있는 발각 적 머리 위 빨간 역삼각형
             if (onScreen)
             {
                 EnsureOverheadTriangleSlot(triUsed);
@@ -962,11 +828,10 @@ namespace DeliveryService.Woong.Ch4
                 rt.anchorMax = new Vector2(vp.x, vp.y);
                 rt.anchoredPosition = new Vector2(0f, 6f + bob);
                 rt.sizeDelta = new Vector2(size, size);
-                img.color = new Color(1f, 0.16f, 0.14f, 0.96f);
+                img.color = new Color(1f, 0.18f, 0.14f, 0.96f);
                 triUsed++;
             }
 
-            // 2) 화면 테두리 붉은색 위치 표시 (발각한 모든 적의 방향을 테두리에 표시, 화면 밖/후방일수록 강하게 강조)
             EnsureEdgeThreatSlot(edgeUsed);
             var edgeRt = edgeThreatPool[edgeUsed];
             var edgeImg = edgeThreatImages[edgeUsed];
@@ -976,7 +841,6 @@ namespace DeliveryService.Woong.Ch4
             if (!inFront) dirFromCenter = -dirFromCenter;
             if (dirFromCenter.sqrMagnitude < 0.0004f) dirFromCenter = Vector2.up;
 
-            // 화면 정중앙에서 적 방향 광선이 화면 외곽 테두리(0.015~0.985)에 닿는 정확한 점 계산
             float halfW = 0.486f;
             float halfH = 0.478f;
             float tx = Mathf.Abs(dirFromCenter.x) > 0.0001f ? halfW / Mathf.Abs(dirFromCenter.x) : float.MaxValue;
@@ -991,7 +855,6 @@ namespace DeliveryService.Woong.Ch4
             edgeRt.anchorMax = borderPos;
             edgeRt.anchoredPosition = Vector2.zero;
 
-            // 텍스처 상단(+Y)이 화면 바깥(적 방향)을 향하도록 회전
             float angleDeg = Mathf.Atan2(dirFromCenter.y, dirFromCenter.x) * Mathf.Rad2Deg - 90f;
             edgeRt.localRotation = Quaternion.Euler(0f, 0f, angleDeg);
 
@@ -1000,7 +863,7 @@ namespace DeliveryService.Woong.Ch4
             float width = onScreen ? 132f : 178f;
             float height = onScreen ? 28f : 38f;
             edgeRt.sizeDelta = new Vector2(width, height);
-            edgeImg.color = new Color(1f, 0.12f, 0.10f, alpha);
+            edgeImg.color = new Color(1f, 0.14f, 0.10f, alpha);
             edgeUsed++;
         }
 
@@ -1105,73 +968,11 @@ namespace DeliveryService.Woong.Ch4
             bossHpTrailFill.fillAmount = bossTrailRatio;
 
             bossDodgeFill.fillAmount = trackedBoss.DodgeReadyRatio;
-            bossDodgeFill.color = trackedBoss.DodgeReadyRatio >= 0.99f
-                ? new Color(0.35f, 0.94f, 1f, 1f)
-                : new Color(0.35f, 0.55f, 0.72f, 0.75f);
+            bossDodgeFill.color = trackedBoss.DodgeReadyRatio >= 0.99f ? Orange : TrackBg;
         }
 
         private void UpdatePlayerStatus()
         {
-            if (playerVitality != null)
-            {
-                float ratio = playerVitality.HealthRatio;
-                playerHpFill.fillAmount = ratio;
-                if (playerHpTrailRatio < ratio) playerHpTrailRatio = ratio;
-                else playerHpTrailRatio = Mathf.MoveTowards(playerHpTrailRatio, ratio, Time.unscaledDeltaTime * 0.55f);
-                playerHpTrailFill.fillAmount = playerHpTrailRatio;
-
-                Color hpColor;
-                if (ratio > 0.55f) hpColor = new Color(0.22f, 0.88f, 0.50f, 1f);
-                else if (ratio > 0.30f) hpColor = new Color(0.98f, 0.72f, 0.20f, 1f);
-                else hpColor = new Color(0.98f, 0.22f, 0.20f, 1f);
-
-                playerHpFill.color = hpColor;
-                playerPanelAccent.color = hpColor;
-                playerHpIcon.color = hpColor;
-                playerHpValueText.text = playerVitality.CurrentHealth.ToString();
-                playerHpMaxText.text = $"/ {playerVitality.maxHealth}";
-
-                // 우측 상단 상태 배지 갱신
-                float leanVal = playerMotor != null ? playerMotor.LeanAmount : 0f;
-                bool leaningLeft = leanVal < -0.15f;
-                bool leaningRight = leanVal > 0.15f;
-                bool slidingNow = playerMotor != null && playerMotor.IsSliding;
-                bool sprintingNow = playerMotor != null && playerMotor.IsSprinting;
-
-                if (ratio <= 0.30f)
-                {
-                    float pulse = 0.65f + 0.35f * Mathf.Sin(Time.unscaledTime * 10f);
-                    playerStatusPillBg.color = new Color(0.55f, 0.10f, 0.12f, 0.92f * pulse);
-                    playerStatusPillText.text = "체력 위험!";
-                    playerStatusPillText.color = new Color(1f, 0.72f, 0.70f);
-                }
-                else if (slidingNow)
-                {
-                    playerStatusPillBg.color = new Color(0.10f, 0.42f, 0.56f, 0.96f);
-                    playerStatusPillText.text = "슬라이드!";
-                    playerStatusPillText.color = new Color(0.66f, 0.98f, 1f);
-                }
-                else if (leaningLeft || leaningRight)
-                {
-                    playerStatusPillBg.color = new Color(0.24f, 0.28f, 0.44f, 0.94f);
-                    playerStatusPillText.text = leaningLeft ? "좌측 피킹" : "우측 피킹";
-                    playerStatusPillText.color = new Color(0.76f, 0.92f, 1f);
-                }
-                else if (sprintingNow)
-                {
-                    playerStatusPillBg.color = new Color(0.12f, 0.36f, 0.28f, 0.94f);
-                    playerStatusPillText.text = "전력 질주";
-                    playerStatusPillText.color = new Color(0.64f, 1f, 0.80f);
-                }
-                else
-                {
-                    playerStatusPillBg.color = new Color(0.10f, 0.30f, 0.22f, 0.90f);
-                    playerStatusPillText.text = "전투 안정";
-                    playerStatusPillText.color = new Color(0.54f, 0.98f, 0.72f);
-                }
-            }
-
-            // 하단 동적 키캡 배지 & 슬라이드 쿨타임 카드 갱신
             bool sprinting = playerMotor != null && playerMotor.IsSprinting;
             bool crouching = playerMotor != null && playerMotor.IsCrouching;
             bool sliding = playerMotor != null && playerMotor.IsSliding;
@@ -1180,116 +981,70 @@ namespace DeliveryService.Woong.Ch4
             float slideRemain = playerMotor != null ? playerMotor.SlideCooldownRemaining : 0f;
             float lean = playerMotor != null ? playerMotor.LeanAmount : 0f;
 
-            if (wasSlideCooling && slideReady)
+            if (playerVitality != null)
             {
-                slideReadyFlashTimer = 0.85f;
-            }
-            wasSlideCooling = !slideReady;
-            if (slideReadyFlashTimer > 0f)
-            {
-                slideReadyFlashTimer = Mathf.Max(0f, slideReadyFlashTimer - Time.unscaledDeltaTime);
+                float ratio = playerVitality.HealthRatio;
+                playerHpFill.fillAmount = ratio;
+                if (playerHpTrailRatio < ratio) playerHpTrailRatio = ratio;
+                else playerHpTrailRatio = Mathf.MoveTowards(playerHpTrailRatio, ratio, Time.unscaledDeltaTime * 0.55f);
+                playerHpTrailFill.fillAmount = playerHpTrailRatio;
+
+                bool critical = ratio <= 0.30f;
+                Color hpColor = critical ? Danger : Orange;
+                playerHpFill.color = hpColor;
+                playerHpIcon.color = hpColor;
+
+                string tag = critical ? "위험!" : (sliding ? "슬라이드" : (lean < -0.15f ? "좌피킹" : (lean > 0.15f ? "우피킹" : "")));
+                playerHpStatusText.text = string.IsNullOrEmpty(tag)
+                    ? $"{playerVitality.CurrentHealth} / {playerVitality.maxHealth}"
+                    : $"{playerVitality.CurrentHealth} / {playerVitality.maxHealth} · {tag}";
+                playerHpStatusText.color = critical ? Danger : (string.IsNullOrEmpty(tag) ? Cream : Orange);
             }
 
-            // 1) 슬라이드 쿨타임 전용 UI 카드
+            if (wasSlideCooling && slideReady) slideReadyFlashTimer = 0.75f;
+            wasSlideCooling = !slideReady;
+            if (slideReadyFlashTimer > 0f) slideReadyFlashTimer = Mathf.Max(0f, slideReadyFlashTimer - Time.unscaledDeltaTime);
+
             if (slideCooldownFill != null)
             {
                 slideCooldownFill.fillAmount = slideRatio;
-                float flash = Mathf.Clamp01(slideReadyFlashTimer / 0.85f);
-
                 if (sliding)
                 {
-                    slideCooldownFill.color = new Color(1f, 0.84f, 0.32f, 1f);
-                    slidePanelAccent.color = new Color(1f, 0.84f, 0.32f, 1f);
-                    slidePanelBg.color = new Color(0.08f, 0.14f, 0.22f, 0.92f);
-                    slideKeyPillBg.color = new Color(0.46f, 0.36f, 0.10f, 0.96f);
-                    slideKeyPillText.color = new Color(1f, 0.95f, 0.65f);
+                    slideCooldownFill.color = Cream;
+                    slideIcon.color = Cream;
                     slideStatusText.text = "슬라이드 중!";
-                    slideStatusText.color = new Color(1f, 0.90f, 0.45f);
+                    slideStatusText.color = Orange;
                 }
                 else if (slideReady)
                 {
-                    float readyPulse = sprinting ? (0.72f + 0.28f * Mathf.Sin(Time.unscaledTime * 9f)) : 1f;
-                    Color baseCyan = Color.Lerp(new Color(0.18f, 0.88f, 1f, 1f), Color.white, flash * 0.65f);
-                    slideCooldownFill.color = baseCyan;
-                    slidePanelAccent.color = baseCyan;
-                    slidePanelBg.color = Color.Lerp(
-                        new Color(0.05f, 0.09f, 0.14f, 0.88f),
-                        new Color(0.10f, 0.26f, 0.34f, 0.94f),
-                        Mathf.Max(flash, sprinting ? 0.35f * readyPulse : 0f));
-                    slideKeyPillBg.color = sprinting
-                        ? new Color(0.12f, 0.48f, 0.60f, 0.98f)
-                        : new Color(0.10f, 0.32f, 0.42f, 0.94f);
-                    slideKeyPillText.color = sprinting ? Color.white : new Color(0.74f, 0.98f, 1f);
-                    slideStatusText.text = flash > 0.15f
-                        ? "충전 완료!"
-                        : (sprinting ? "사용 가능! [Z]" : "준비 완료");
-                    slideStatusText.color = sprinting || flash > 0.15f
-                        ? new Color(0.62f, 1f, 1f)
-                        : new Color(0.42f, 0.94f, 0.82f);
+                    Color readyCol = slideReadyFlashTimer > 0.1f ? Color.Lerp(Orange, Cream, slideReadyFlashTimer) : Orange;
+                    slideCooldownFill.color = readyCol;
+                    slideIcon.color = readyCol;
+                    slideStatusText.text = sprinting ? "사용 가능 [Z]" : "준비 완료";
+                    slideStatusText.color = sprinting ? Cream : Orange;
                 }
                 else
                 {
-                    Color coolColor = Color.Lerp(new Color(0.78f, 0.48f, 0.18f, 0.95f), new Color(0.24f, 0.72f, 0.86f, 0.95f), slideRatio);
-                    slideCooldownFill.color = coolColor;
-                    slidePanelAccent.color = coolColor;
-                    slidePanelBg.color = new Color(0.05f, 0.07f, 0.11f, 0.86f);
-                    slideKeyPillBg.color = new Color(0.14f, 0.16f, 0.22f, 0.90f);
-                    slideKeyPillText.color = new Color(0.56f, 0.64f, 0.74f);
+                    slideCooldownFill.color = new Color(0.68f, 0.45f, 0.26f, 0.9f);
+                    slideIcon.color = MutedCream;
                     slideStatusText.text = $"쿨타임 {slideRemain:F1}s";
-                    slideStatusText.color = new Color(0.96f, 0.74f, 0.42f);
+                    slideStatusText.color = MutedCream;
                 }
             }
 
-            // 2) 플레이어 패널 하단 키캡 4개
-            if (sliding)
+            if (playerActionHintText != null)
             {
-                keySlideBg.color = new Color(0.46f, 0.36f, 0.10f, 0.96f);
-                keySlideText.text = "[Z] 슬라이드!";
-                keySlideText.color = new Color(1f, 0.94f, 0.62f);
+                string slidePart = sliding || (slideReady && sprinting)
+                    ? "<color=#F29140>[Shift+Z] 슬라이드</color>"
+                    : "[Shift+Z] 슬라이드";
+                string leanPart = Mathf.Abs(lean) > 0.15f
+                    ? "<color=#F29140>[Q/E] 피킹</color>"
+                    : "[Q/E] 피킹";
+                string crouchPart = crouching
+                    ? "<color=#F29140>[Ctrl] 앉기</color>"
+                    : "[Ctrl] 앉기";
+                playerActionHintText.text = $"{slidePart}  ·  {leanPart}  ·  {crouchPart}";
             }
-            else if (slideReady && sprinting)
-            {
-                keySlideBg.color = new Color(0.10f, 0.46f, 0.56f, 0.98f);
-                keySlideText.text = "[Z] 슬라이드!";
-                keySlideText.color = new Color(0.74f, 1f, 1f);
-            }
-            else if (slideReady)
-            {
-                keySlideBg.color = new Color(0.10f, 0.24f, 0.30f, 0.92f);
-                keySlideText.text = "[Z] 슬라이드";
-                keySlideText.color = new Color(0.62f, 0.92f, 0.98f);
-            }
-            else
-            {
-                keySlideBg.color = new Color(0.12f, 0.14f, 0.20f, 0.88f);
-                keySlideText.text = $"[Z] {slideRemain:F1}s";
-                keySlideText.color = new Color(0.62f, 0.68f, 0.76f);
-            }
-
-            if (lean < -0.15f)
-            {
-                keyLeanBg.color = new Color(0.14f, 0.42f, 0.54f, 0.96f);
-                keyLeanText.text = "[Q] 좌피킹";
-                keyLeanText.color = new Color(0.76f, 1f, 1f);
-            }
-            else if (lean > 0.15f)
-            {
-                keyLeanBg.color = new Color(0.14f, 0.42f, 0.54f, 0.96f);
-                keyLeanText.text = "[E] 우피킹";
-                keyLeanText.color = new Color(0.76f, 1f, 1f);
-            }
-            else
-            {
-                keyLeanBg.color = new Color(0.12f, 0.15f, 0.21f, 0.90f);
-                keyLeanText.text = "[Q/E] 피킹";
-                keyLeanText.color = new Color(0.74f, 0.83f, 0.92f);
-            }
-
-            keySprintBg.color = sprinting ? new Color(0.16f, 0.42f, 0.26f, 0.95f) : new Color(0.12f, 0.15f, 0.21f, 0.90f);
-            keySprintText.color = sprinting ? new Color(0.68f, 1f, 0.80f) : new Color(0.74f, 0.83f, 0.92f);
-
-            keyCrouchBg.color = crouching ? new Color(0.22f, 0.32f, 0.48f, 0.95f) : new Color(0.12f, 0.15f, 0.21f, 0.90f);
-            keyCrouchText.color = crouching ? new Color(0.76f, 0.92f, 1f) : new Color(0.74f, 0.83f, 0.92f);
         }
 
         private void UpdateWeaponStatus()
@@ -1304,18 +1059,17 @@ namespace DeliveryService.Woong.Ch4
             if (!playerWeapon.IsWeaponDrawn)
             {
                 weaponIconImage.sprite = handIconSprite;
-                weaponIconImage.color = new Color(0.72f, 0.80f, 0.90f, 1f);
-                weaponPanelAccent.color = new Color(0.48f, 0.56f, 0.68f, 1f);
+                weaponIconImage.color = MutedCream;
                 weaponNameText.text = "빈손";
                 weaponAmmoMainText.text = "대기";
-                weaponAmmoMainText.color = new Color(0.76f, 0.84f, 0.92f, 1f);
-                weaponAmmoSubText.text = "";
-                weaponBuffPillBg.color = new Color(0.14f, 0.17f, 0.22f, 0.92f);
-                weaponBuffText.text = "기본 이동속도 (버프/디버프 해제)";
-                weaponBuffText.color = new Color(0.78f, 0.86f, 0.94f);
-                weaponHolsterHintText.text = "[X] 무기 꺼내기";
-                heatBarRoot.SetActive(false);
+                weaponAmmoMainText.color = MutedCream;
+                weaponGaugeLabelText.text = "무기 수납됨";
+                weaponGaugeValueText.text = "";
+                heatBarRoot.SetActive(true);
+                heatBarFill.fillAmount = 0f;
                 pistolMagRoot.SetActive(false);
+                weaponBuffText.text = "기본 이동속도";
+                weaponHolsterHintText.text = "[X] 무기 꺼내기";
                 return;
             }
 
@@ -1325,59 +1079,55 @@ namespace DeliveryService.Woong.Ch4
             {
                 weaponIconImage.sprite = gatlingIconSprite;
                 weaponNameText.text = "게틀링건";
-                weaponAmmoSubText.text = "";
                 heatBarRoot.SetActive(true);
                 pistolMagRoot.SetActive(false);
                 heatBarFill.fillAmount = playerWeapon.GatlingHeat;
                 int heatPct = Mathf.RoundToInt(playerWeapon.GatlingHeat * 100f);
-                heatPercentText.text = $"{heatPct}%";
+                weaponGaugeValueText.text = $"{heatPct}%";
 
                 if (playerWeapon.IsOverheated)
                 {
-                    float flash = 0.55f + 0.45f * Mathf.Sin(Time.unscaledTime * 18f);
-                    Color warn = new Color(1f, 0.18f, 0.16f, flash);
-                    weaponPanelAccent.color = warn;
+                    float flash = 0.6f + 0.4f * Mathf.Sin(Time.unscaledTime * 16f);
+                    Color warn = new Color(Danger.r, Danger.g, Danger.b, flash);
                     weaponIconImage.color = warn;
                     weaponAmmoMainText.text = "과열!";
-                    weaponAmmoMainText.color = new Color(1f, 0.34f, 0.30f, 1f);
+                    weaponAmmoMainText.color = Danger;
+                    weaponGaugeLabelText.text = "강제 냉각 중...";
+                    weaponGaugeLabelText.color = Danger;
+                    weaponGaugeValueText.color = Danger;
                     heatBarFill.color = warn;
-                    heatStatusText.text = "강제 냉각 대기 중...";
-                    heatStatusText.color = new Color(1f, 0.42f, 0.38f);
-                    weaponBuffPillBg.color = new Color(0.38f, 0.10f, 0.10f, 0.92f);
-                    weaponBuffText.text = "과열 경고 · 사격 일시 중지";
-                    weaponBuffText.color = new Color(1f, 0.72f, 0.68f);
+                    weaponBuffText.text = "사격 일시 중지";
                 }
                 else
                 {
-                    Color heatCol = Color.Lerp(new Color(0.98f, 0.74f, 0.22f), new Color(1f, 0.24f, 0.14f), playerWeapon.GatlingHeat);
-                    weaponPanelAccent.color = heatCol;
-                    weaponIconImage.color = new Color(1f, 0.84f, 0.42f, 1f);
+                    Color heatCol = playerWeapon.GatlingHeat > 0.72f ? Danger : Orange;
+                    weaponIconImage.color = Orange;
                     weaponAmmoMainText.text = "∞";
-                    weaponAmmoMainText.color = new Color(1f, 0.88f, 0.46f, 1f);
+                    weaponAmmoMainText.color = Orange;
+                    weaponGaugeLabelText.text = "총열 온도";
+                    weaponGaugeLabelText.color = Cream;
+                    weaponGaugeValueText.color = playerWeapon.GatlingHeat > 0.72f ? Danger : Cream;
                     heatBarFill.color = heatCol;
-                    heatStatusText.text = "총열 온도";
-                    heatStatusText.color = new Color(0.98f, 0.84f, 0.52f);
-                    weaponBuffPillBg.color = new Color(0.24f, 0.17f, 0.09f, 0.92f);
-                    weaponBuffText.text = "고화력 연사 · 이동속도 -26%";
-                    weaponBuffText.color = new Color(1f, 0.82f, 0.48f);
+                    weaponBuffText.text = "고화력 연사 · 이속 -26%";
                 }
             }
             else
             {
                 weaponIconImage.sprite = pistolIconSprite;
-                weaponIconImage.color = new Color(0.46f, 0.90f, 1f, 1f);
-                weaponPanelAccent.color = new Color(0.32f, 0.84f, 1f, 1f);
+                weaponIconImage.color = Orange;
                 weaponNameText.text = "권총";
                 heatBarRoot.SetActive(false);
                 pistolMagRoot.SetActive(true);
 
                 if (playerWeapon.IsReloading)
                 {
-                    weaponAmmoMainText.text = "R";
-                    weaponAmmoMainText.color = new Color(0.45f, 0.92f, 1f, 1f);
-                    weaponAmmoSubText.text = "장전";
+                    weaponAmmoMainText.text = "재장전";
+                    weaponAmmoMainText.color = Orange;
+                    weaponGaugeLabelText.text = "재장전 중...";
+                    weaponGaugeLabelText.color = Orange;
+                    weaponGaugeValueText.text = $"{Mathf.RoundToInt(playerWeapon.ReloadProgress * 100f)}%";
+                    weaponGaugeValueText.color = Cream;
                     pistolReloadBarRoot.SetActive(true);
-                    pistolReloadText.gameObject.SetActive(true);
                     pistolReloadFill.fillAmount = playerWeapon.ReloadProgress;
                     for (int i = 0; i < pistolBulletPips.Count; i++)
                     {
@@ -1387,25 +1137,24 @@ namespace DeliveryService.Woong.Ch4
                 else
                 {
                     int ammo = playerWeapon.PistolAmmo;
-                    weaponAmmoMainText.text = ammo.ToString();
-                    weaponAmmoMainText.color = ammo <= 3 ? new Color(1f, 0.36f, 0.28f, 1f) : new Color(1f, 0.90f, 0.46f, 1f);
-                    weaponAmmoSubText.text = "/ ∞";
+                    bool low = ammo <= 3;
+                    weaponAmmoMainText.text = $"{ammo} / ∞";
+                    weaponAmmoMainText.color = low ? Danger : Orange;
+                    weaponGaugeLabelText.text = "탄창";
+                    weaponGaugeLabelText.color = Cream;
+                    weaponGaugeValueText.text = $"{ammo} / {playerWeapon.pistolMagazineSize}";
+                    weaponGaugeValueText.color = low ? Danger : Cream;
                     pistolReloadBarRoot.SetActive(false);
-                    pistolReloadText.gameObject.SetActive(false);
 
                     for (int i = 0; i < pistolBulletPips.Count; i++)
                     {
                         pistolBulletPips[i].gameObject.SetActive(true);
                         bool loaded = i < ammo;
-                        pistolBulletPips[i].color = loaded
-                            ? (ammo <= 3 ? new Color(1f, 0.36f, 0.26f, 1f) : new Color(1f, 0.84f, 0.34f, 1f))
-                            : new Color(0.16f, 0.19f, 0.25f, 0.72f);
+                        pistolBulletPips[i].color = loaded ? (low ? Danger : Orange) : TrackBg;
                     }
                 }
 
-                weaponBuffPillBg.color = new Color(0.09f, 0.24f, 0.32f, 0.92f);
                 weaponBuffText.text = "기동력 +24% · [R] 재장전";
-                weaponBuffText.color = new Color(0.56f, 0.94f, 1f);
             }
         }
 
@@ -1437,17 +1186,15 @@ namespace DeliveryService.Woong.Ch4
         }
 
         // =========================================================================
-        // 절차적 전술 HUD 스프라이트 생성 (외부 에셋 의존 없이 선명한 퀄리티 확보)
+        // 절차적 아이콘 & 경고 스프라이트 생성
         // =========================================================================
 
         private void BuildProceduralSprites()
         {
-            panelSprite = CreateBeveledPanelSprite(64, 64, 8, 12);
-            pillSprite = CreateBeveledPanelSprite(32, 32, 6, 8);
-            barFillSprite = CreateSegmentedBarSprite(128, 16);
             redTriangleSprite = CreateInvertedTriangleSprite(48);
             edgeThreatSprite = CreateEdgeThreatSprite(160, 40);
             hpCrossSprite = CreateHpCrossSprite(32);
+            slideIconSprite = CreateSlideIconSprite(32);
             gatlingIconSprite = CreateGatlingIconSprite(44, 26);
             pistolIconSprite = CreatePistolIconSprite(44, 26);
             handIconSprite = CreateHandIconSprite(44, 26);
@@ -1464,59 +1211,6 @@ namespace DeliveryService.Woong.Ch4
             return sp;
         }
 
-        private Sprite CreateBeveledPanelSprite(int w, int h, int cornerCut, int sliceBorder)
-        {
-            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
-            for (int y = 0; y < h; y++)
-            {
-                float v = y / (float)(h - 1);
-                for (int x = 0; x < w; x++)
-                {
-                    int dx = Mathf.Min(x, w - 1 - x);
-                    int dy = Mathf.Min(y, h - 1 - y);
-                    int cornerDist = dx + dy;
-
-                    if (cornerDist < cornerCut)
-                    {
-                        tex.SetPixel(x, y, Color.clear);
-                        continue;
-                    }
-
-                    bool isBorder = dx == 0 || dy == 0 || cornerDist == cornerCut || cornerDist == cornerCut + 1;
-                    if (isBorder)
-                    {
-                        float rim = Mathf.Lerp(0.45f, 0.95f, v);
-                        tex.SetPixel(x, y, new Color(rim, rim, rim, 0.52f));
-                    }
-                    else
-                    {
-                        float grad = Mathf.Lerp(0.84f, 1.0f, v);
-                        tex.SetPixel(x, y, new Color(grad, grad, grad, 1f));
-                    }
-                }
-            }
-            return RegisterSprite(tex, new Vector4(sliceBorder, sliceBorder, sliceBorder, sliceBorder));
-        }
-
-        private Sprite CreateSegmentedBarSprite(int w, int h)
-        {
-            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
-            for (int y = 0; y < h; y++)
-            {
-                float v = y / (float)(h - 1);
-                // 상단 은은한 광택 하이라이트 + 하단 깊은 음영
-                float sheen = v > 0.68f ? Mathf.Lerp(1.0f, 1.18f, (v - 0.68f) / 0.32f) : Mathf.Lerp(0.76f, 1.0f, v / 0.68f);
-                for (int x = 0; x < w; x++)
-                {
-                    bool tick = (x % 16 == 0) && x > 0;
-                    float seg = tick ? 0.72f : 1f;
-                    float val = Mathf.Clamp01(sheen * seg);
-                    tex.SetPixel(x, y, new Color(val, val, val, 1f));
-                }
-            }
-            return RegisterSprite(tex);
-        }
-
         private Sprite CreateInvertedTriangleSprite(int size)
         {
             var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
@@ -1524,7 +1218,6 @@ namespace DeliveryService.Woong.Ch4
 
             for (int y = 0; y < size; y++)
             {
-                // y=0 하단 꼭짓점, y=size-1 상단 밑변
                 float t = (y - 4f) / (size - 8f);
                 float maxHalfW = t * (half - 4f);
 
@@ -1552,7 +1245,6 @@ namespace DeliveryService.Woong.Ch4
                     }
                     else
                     {
-                        // 선명한 내부 밝기 그라데이션 (Color 곱셈으로 빨간색 적용)
                         float bright = Mathf.Lerp(0.82f, 1f, t);
                         tex.SetPixel(x, y, new Color(bright, bright, bright, 1f));
                     }
@@ -1568,17 +1260,14 @@ namespace DeliveryService.Woong.Ch4
 
             for (int y = 0; y < h; y++)
             {
-                // y = h-1 이 화면 최외곽 테두리쪽, y = 0 이 화면 안쪽
                 float outer = y / (float)(h - 1);
                 for (int x = 0; x < w; x++)
                 {
                     float nx = Mathf.Abs((x + 0.5f - cx) / cx);
-                    // 부드러운 호(아크) 형태의 붉은 테두리 글로우
                     float horizFade = Mathf.Clamp01(1f - nx * nx);
                     float depthFade = Mathf.Pow(outer, 2.2f);
                     float glowAlpha = horizFade * depthFade * 0.92f;
 
-                    // 중앙에 적 방향을 가리키는 날카로운 화살촉 강조
                     float tipDistX = Mathf.Abs(x + 0.5f - cx);
                     float arrowSpan = Mathf.Lerp(16f, 0f, Mathf.Clamp01((outer - 0.52f) / 0.44f));
                     bool inArrow = outer >= 0.52f && outer <= 0.96f && tipDistX <= arrowSpan;
@@ -1600,10 +1289,28 @@ namespace DeliveryService.Woong.Ch4
                 {
                     float dx = Mathf.Abs(x + 0.5f - c);
                     float dy = Mathf.Abs(y + 0.5f - c);
-                    float r = Mathf.Sqrt(dx * dx + dy * dy);
-                    bool cross = (dx <= 3.6f && dy <= 10.5f) || (dy <= 3.6f && dx <= 10.5f);
-                    bool ring = r >= 12.2f && r <= 14.5f;
-                    tex.SetPixel(x, y, (cross || ring) ? Color.white : Color.clear);
+                    bool cross = (dx <= 4.2f && dy <= 11.5f) || (dy <= 4.2f && dx <= 11.5f);
+                    tex.SetPixel(x, y, cross ? Color.white : Color.clear);
+                }
+            }
+            return RegisterSprite(tex);
+        }
+
+        private Sprite CreateSlideIconSprite(int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            ClearTexture(tex);
+            // 우측으로 치고 나가는 이중 대시 화살표 (슬라이드 직관 아이콘)
+            for (int y = 6; y < size - 6; y++)
+            {
+                float dy = Mathf.Abs(y - size * 0.5f);
+                int tip1 = (int)(17f - dy * 0.85f);
+                int tip2 = (int)(27f - dy * 0.85f);
+                for (int x = 4; x < size - 3; x++)
+                {
+                    bool chev1 = x <= tip1 && x >= tip1 - 4;
+                    bool chev2 = x <= tip2 && x >= tip2 - 4;
+                    if (chev1 || chev2) tex.SetPixel(x, y, Color.white);
                 }
             }
             return RegisterSprite(tex);
@@ -1613,13 +1320,13 @@ namespace DeliveryService.Woong.Ch4
         {
             var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
             ClearTexture(tex);
-            FillRect(tex, 4, 8, 16, 18, Color.white);   // 리시버 본체
-            FillRect(tex, 16, 15, 40, 17, Color.white); // 상단 총열
-            FillRect(tex, 16, 12, 41, 14, Color.white); // 중단 총열
-            FillRect(tex, 16, 9, 40, 11, Color.white);  // 하단 총열
-            FillRect(tex, 31, 8, 34, 18, Color.white);  // 총열 클램프
-            FillRect(tex, 6, 18, 15, 21, Color.white);  // 상단 핸들
-            FillRect(tex, 8, 4, 15, 8, Color.white);    // 탄약 드럼
+            FillRect(tex, 4, 8, 16, 18, Color.white);
+            FillRect(tex, 16, 15, 40, 17, Color.white);
+            FillRect(tex, 16, 12, 41, 14, Color.white);
+            FillRect(tex, 16, 9, 40, 11, Color.white);
+            FillRect(tex, 31, 8, 34, 18, Color.white);
+            FillRect(tex, 6, 18, 15, 21, Color.white);
+            FillRect(tex, 8, 4, 15, 8, Color.white);
             return RegisterSprite(tex);
         }
 
@@ -1627,9 +1334,9 @@ namespace DeliveryService.Woong.Ch4
         {
             var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
             ClearTexture(tex);
-            FillRect(tex, 10, 15, 36, 21, Color.white); // 슬라이드/총열
-            FillRect(tex, 11, 5, 17, 15, Color.white);  // 손잡이
-            FillRect(tex, 17, 11, 24, 13, Color.white); // 방아쇠 울
+            FillRect(tex, 10, 15, 36, 21, Color.white);
+            FillRect(tex, 11, 5, 17, 15, Color.white);
+            FillRect(tex, 17, 11, 24, 13, Color.white);
             return RegisterSprite(tex);
         }
 
@@ -1637,11 +1344,11 @@ namespace DeliveryService.Woong.Ch4
         {
             var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
             ClearTexture(tex);
-            FillRect(tex, 15, 5, 29, 14, Color.white);  // 손바닥
-            FillRect(tex, 15, 14, 18, 22, Color.white); // 손가락 1
-            FillRect(tex, 19, 14, 22, 23, Color.white); // 손가락 2
-            FillRect(tex, 23, 14, 26, 22, Color.white); // 손가락 3
-            FillRect(tex, 27, 14, 30, 20, Color.white); // 손가락 4
+            FillRect(tex, 15, 5, 29, 14, Color.white);
+            FillRect(tex, 15, 14, 18, 22, Color.white);
+            FillRect(tex, 19, 14, 22, 23, Color.white);
+            FillRect(tex, 23, 14, 26, 22, Color.white);
+            FillRect(tex, 27, 14, 30, 20, Color.white);
             return RegisterSprite(tex);
         }
 
