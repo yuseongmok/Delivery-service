@@ -41,6 +41,18 @@ namespace DeliveryService.Woong.Ch4
         [Min(1f)] public float recoilRecoverySpeed = 10f;
         [Min(1f)] public float shakeDecaySpeed = 12f;
 
+        [Header("Q / E 좌우 기울이기 피킹")]
+        [Tooltip("Q(좌) / E(우) 기울이기 시 카메라 롤 각도(도)")]
+        [Range(4f, 25f)] public float leanRollDegrees = 14.5f;
+        [Tooltip("일반/앉기 상태에서 좌우로 몸을 기울이는 수평 이동 폭(m)")]
+        [Range(0.15f, 0.85f)] public float leanHorizontalOffset = 0.42f;
+        [Tooltip("은엄폐 상태에서 엄폐물 코너 밖으로 기울여 내미는 수평 이동 폭(m)")]
+        [Range(0.25f, 1.1f)] public float coverLeanHorizontalOffset = 0.68f;
+        [Tooltip("기울이기 시 자연스러운 상체 피벗 하강 높이(m)")]
+        [Range(0f, 0.2f)] public float leanVerticalDrop = 0.06f;
+        [Min(2f)] public float leanSmoothSpeed = 12f;
+        [Range(0.4f, 1f)] public float leanSpeedMultiplier = 0.72f;
+
         public Camera PlayerCamera { get; private set; }
         public CharacterController Controller { get; private set; }
         public bool ControlLocked { get; private set; }
@@ -49,6 +61,11 @@ namespace DeliveryService.Woong.Ch4
         public bool IsCrouching { get; private set; }
         public float AimBlend { get; private set; }
         public float HorizontalSpeed { get; private set; }
+        /// <summary>-1 = Q(좌측 기울이기), 0 = 중립, +1 = E(우측 기울이기)</summary>
+        public float LeanInput { get; private set; }
+        /// <summary>부드럽게 보간된 현재 기울이기 값 (-1 ~ +1)</summary>
+        public float LeanAmount { get; private set; }
+        public bool IsLeaning => Mathf.Abs(LeanAmount) > 0.12f;
 
         private Ch4PlayerWeaponController weaponController;
         private Ch4PlayerCover cover;
@@ -161,6 +178,7 @@ namespace DeliveryService.Woong.Ch4
             if (locked)
             {
                 IsSprinting = false;
+                LeanInput = 0f;
                 if (cover != null) cover.SetEnabledForGameplay(false);
             }
             else
@@ -254,6 +272,8 @@ namespace DeliveryService.Woong.Ch4
             // 컷신 등 잠금 상태에서도 중력은 유지해 공중 정지를 방지한다.
             if (ControlLocked)
             {
+                LeanInput = 0f;
+                LeanAmount = Mathf.Lerp(LeanAmount, 0f, 1f - Mathf.Exp(-leanSmoothSpeed * Time.unscaledDeltaTime));
                 ApplyGravityOnly();
                 RecoverEffects(Time.unscaledDeltaTime);
                 SyncCameraImmediate();
@@ -271,9 +291,25 @@ namespace DeliveryService.Woong.Ch4
             }
 
             UpdateLook();
+            UpdateLean();
             UpdateMovementAndCrouch();
             RecoverEffects(Time.unscaledDeltaTime);
             UpdateCameraTransform();
+        }
+
+        private void UpdateLean()
+        {
+            bool holdQ = Ch4Input.KeyHeld(Key.Q, KeyCode.Q);
+            bool holdE = Ch4Input.KeyHeld(Key.E, KeyCode.E);
+            LeanInput = (holdE ? 1f : 0f) - (holdQ ? 1f : 0f);
+
+            float dt = Time.timeScale < 0.95f ? Time.unscaledDeltaTime : Time.deltaTime;
+            float t = 1f - Mathf.Exp(-leanSmoothSpeed * dt);
+            LeanAmount = Mathf.Lerp(LeanAmount, LeanInput, t);
+            if (Mathf.Abs(LeanAmount) < 0.002f && Mathf.Approximately(LeanInput, 0f))
+            {
+                LeanAmount = 0f;
+            }
         }
 
         private void UpdateLook()
@@ -324,13 +360,14 @@ namespace DeliveryService.Woong.Ch4
 
             bool shiftHeld = Ch4Input.KeyHeld(Key.LeftShift, KeyCode.LeftShift);
             bool movingForwardOrSide = moveDir.sqrMagnitude > 0.04f;
-            IsSprinting = shiftHeld && movingForwardOrSide && !IsCrouching && !wantsAim && Controller.isGrounded;
+            IsSprinting = shiftHeld && movingForwardOrSide && !IsCrouching && !wantsAim && !IsLeaning && Controller.isGrounded;
 
             float weaponSpeedMult = weaponController != null ? weaponController.CurrentMoveSpeedMultiplier : 1f;
             float speed = IsSprinting ? baseSprintSpeed : baseWalkSpeed;
             speed *= weaponSpeedMult;
             if (IsCrouching) speed *= crouchSpeedMultiplier;
             if (wantsAim) speed *= adsSpeedMultiplier;
+            if (IsLeaning) speed *= leanSpeedMultiplier;
 
             if (Controller.isGrounded && verticalVelocity < 0f)
             {
@@ -468,11 +505,31 @@ namespace DeliveryService.Woong.Ch4
 
             float sprintRoll = (IsSprinting ? Mathf.Sin(bobPhase * 0.5f) * sprintBobRollDegrees * bobWeight : 0f);
 
+            // Q / E 좌우 기울이기 피킹 (일반·앉기·은엄폐 모두 지원 + 벽 관통 방지 SphereCast)
+            float leanRoll = 0f;
+            if (Mathf.Abs(LeanAmount) > 0.002f)
+            {
+                bool inCoverNow = cover != null && cover.IsInCover;
+                float maxSide = inCoverNow ? coverLeanHorizontalOffset : leanHorizontalOffset;
+                float desiredSide = Mathf.Abs(LeanAmount) * maxSide;
+                float sign = Mathf.Sign(LeanAmount);
+
+                Vector3 baseCamWorld = transform.TransformPoint(offset);
+                Vector3 leanWorldDir = transform.right * sign;
+                float safeSide = MeasureSafeLeanDistance(baseCamWorld, leanWorldDir, desiredSide);
+                float clearRatio = desiredSide > 0.001f ? Mathf.Clamp01(safeSide / desiredSide) : 0f;
+
+                offset.x += sign * safeSide;
+                offset.y -= leanVerticalDrop * Mathf.Abs(LeanAmount) * (inCoverNow ? 0.35f : 1f) * clearRatio;
+                // Unity 왼손 좌표계에서 +Z 롤이 화면 상단을 왼쪽으로 기울임 (Q: -1 -> +roll, E: +1 -> -roll)
+                leanRoll = -LeanAmount * leanRollDegrees * Mathf.Lerp(0.35f, 1f, clearRatio);
+            }
+
             PlayerCamera.transform.localPosition = offset;
             PlayerCamera.transform.localRotation = Quaternion.Euler(
                 pitch - recoilPitch + vibPitch + hitPitch,
                 recoilYaw + vibYaw,
-                recoilRoll + sprintRoll + vibRoll + hitRoll);
+                recoilRoll + sprintRoll + vibRoll + hitRoll + leanRoll);
 
             // 조준 시 FOV 줌
             float targetFov = Mathf.Lerp(normalFov, adsFov, AimBlend);
@@ -480,9 +537,30 @@ namespace DeliveryService.Woong.Ch4
             PlayerCamera.fieldOfView = Mathf.Lerp(PlayerCamera.fieldOfView, targetFov, 1f - Mathf.Exp(-12f * Time.unscaledDeltaTime));
         }
 
+        private float MeasureSafeLeanDistance(Vector3 originWorld, Vector3 sideDirWorld, float desiredDistance)
+        {
+            const float probeRadius = 0.16f;
+            const float margin = 0.10f;
+            var hits = Physics.SphereCastAll(originWorld, probeRadius, sideDirWorld, desiredDistance + margin, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            if (hits == null || hits.Length == 0) return desiredDistance;
+
+            float nearest = desiredDistance + margin;
+            for (int i = 0; i < hits.Length; i++)
+            {
+                var h = hits[i];
+                if (h.collider == null || h.collider.isTrigger) continue;
+                if (h.transform.IsChildOf(transform)) continue;
+                if (h.distance < nearest) nearest = h.distance;
+            }
+
+            return Mathf.Clamp(nearest - margin, 0f, desiredDistance);
+        }
+
         private void SyncCameraImmediate()
         {
             if (PlayerCamera == null) return;
+            LeanInput = 0f;
+            LeanAmount = 0f;
             PlayerCamera.transform.localPosition = baseCameraLocalPos;
             PlayerCamera.transform.localRotation = Quaternion.Euler(pitch, 0f, 0f);
         }

@@ -24,6 +24,7 @@ namespace DeliveryService.Woong.Ch4
         public Ch4WeaponVisualConfig WeaponConfig { get; set; }
         public Vector3 AimWorldPoint { get; set; }
         public bool IsAiming { get; set; }
+        public bool OneHandedPistolAim { get; set; }
         public bool WeaponVisible { get; set; } = true;
         public float CrouchWeight { get; set; }
         public float PanicWeight { get; set; }
@@ -31,6 +32,7 @@ namespace DeliveryService.Woong.Ch4
         public float BatSwingPhase { get; set; }
         public bool BatOverheadSmash { get; set; }
         public float RecoilKick { get; set; }
+        public float HitFlinchWeight { get; set; }
         public float CurrentMoveSpeed { get; set; }
         public float StaggerWeight { get; set; }
 
@@ -42,6 +44,9 @@ namespace DeliveryService.Woong.Ch4
 
         private Rigidbody[] ragdollBodies;
         private Collider[] ragdollColliders;
+        private Rigidbody ragdollPelvisBody;
+        private Rigidbody ragdollChestBody;
+        private Rigidbody ragdollHeadBody;
         private CapsuleCollider mainCapsule;
         private bool hasNativeRagdoll;
         private Coroutine collapseRoutine;
@@ -283,9 +288,190 @@ namespace DeliveryService.Woong.Ch4
                 }
             }
 
+            if (validRbs.Count < 4 && Animator != null && Animator.isHuman)
+            {
+                BuildDynamicHumanoidRagdoll(validRbs, cols);
+            }
+
+            // 동일 캐릭터 내부 래그돌 파츠끼리 및 히트박스 콜라이더와의 자기 충돌을 모두 무시해 폭발 방지
+            var ownHeadHitboxes = GetComponentsInChildren<HeadHitbox>(true);
+            for (int i = 0; i < cols.Count; i++)
+            {
+                if (cols[i] == null) continue;
+                if (mainCapsule != null) Physics.IgnoreCollision(cols[i], mainCapsule, true);
+                for (int h = 0; h < ownHeadHitboxes.Length; h++)
+                {
+                    var hc = ownHeadHitboxes[h] != null ? ownHeadHitboxes[h].GetComponent<Collider>() : null;
+                    if (hc != null && hc != cols[i]) Physics.IgnoreCollision(cols[i], hc, true);
+                }
+                for (int j = i + 1; j < cols.Count; j++)
+                {
+                    if (cols[j] != null) Physics.IgnoreCollision(cols[i], cols[j], true);
+                }
+            }
+
             ragdollBodies = validRbs.ToArray();
             ragdollColliders = cols.ToArray();
             hasNativeRagdoll = ragdollBodies.Length >= 4;
+        }
+
+        private void BuildDynamicHumanoidRagdoll(List<Rigidbody> validRbs, List<Collider> cols)
+        {
+            Transform pelvis = GetPelvisBone();
+            Transform spine = Animator.GetBoneTransform(HumanBodyBones.Chest) ?? Animator.GetBoneTransform(HumanBodyBones.Spine);
+            Transform head = Animator.GetBoneTransform(HumanBodyBones.Head);
+            Transform lUpLeg = Animator.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
+            Transform lLoLeg = Animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
+            Transform lFoot = Animator.GetBoneTransform(HumanBodyBones.LeftFoot);
+            Transform rUpLeg = Animator.GetBoneTransform(HumanBodyBones.RightUpperLeg);
+            Transform rLoLeg = Animator.GetBoneTransform(HumanBodyBones.RightLowerLeg);
+            Transform rFoot = Animator.GetBoneTransform(HumanBodyBones.RightFoot);
+            Transform lUpArm = Animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+            Transform lLoArm = Animator.GetBoneTransform(HumanBodyBones.LeftLowerArm);
+            Transform lHand = Animator.GetBoneTransform(HumanBodyBones.LeftHand);
+            Transform rUpArm = Animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
+            Transform rLoArm = Animator.GetBoneTransform(HumanBodyBones.RightLowerArm);
+            Transform rHand = Animator.GetBoneTransform(HumanBodyBones.RightHand);
+
+            if (pelvis == null || spine == null) return;
+
+            ragdollPelvisBody = AddRagdollBoxPart(pelvis, null, new Vector3(0.30f, 0.22f, 0.20f), Vector3.zero, 16f, validRbs, cols, 0f, 0f, 0f);
+            ragdollChestBody = AddRagdollBoxPart(spine, ragdollPelvisBody, new Vector3(0.34f, 0.34f, 0.22f), new Vector3(0f, 0.14f, 0f), 18f, validRbs, cols, -25f, 25f, 30f);
+
+            if (head != null)
+            {
+                ragdollHeadBody = AddRagdollSpherePart(head, ragdollChestBody, 0.12f, new Vector3(0f, 0.08f, 0f), 5f, validRbs, cols, -35f, 35f, 35f);
+            }
+
+            if (lUpLeg != null)
+            {
+                var lUpLegRb = AddRagdollLimbCapsule(lUpLeg, lLoLeg, ragdollPelvisBody, 0.085f, 0.38f, 6f, validRbs, cols, -35f, 75f, 30f);
+                if (lLoLeg != null) AddRagdollLimbCapsule(lLoLeg, lFoot, lUpLegRb, 0.068f, 0.38f, 4f, validRbs, cols, -85f, 5f, 12f);
+            }
+            if (rUpLeg != null)
+            {
+                var rUpLegRb = AddRagdollLimbCapsule(rUpLeg, rLoLeg, ragdollPelvisBody, 0.085f, 0.38f, 6f, validRbs, cols, -35f, 75f, 30f);
+                if (rLoLeg != null) AddRagdollLimbCapsule(rLoLeg, rFoot, rUpLegRb, 0.068f, 0.38f, 4f, validRbs, cols, -85f, 5f, 12f);
+            }
+            if (lUpArm != null)
+            {
+                var lUpArmRb = AddRagdollLimbCapsule(lUpArm, lLoArm, ragdollChestBody, 0.062f, 0.28f, 3f, validRbs, cols, -60f, 60f, 65f);
+                if (lLoArm != null) AddRagdollLimbCapsule(lLoArm, lHand, lUpArmRb, 0.052f, 0.26f, 2f, validRbs, cols, -85f, 10f, 20f);
+            }
+            if (rUpArm != null)
+            {
+                var rUpArmRb = AddRagdollLimbCapsule(rUpArm, rLoArm, ragdollChestBody, 0.062f, 0.28f, 3f, validRbs, cols, -60f, 60f, 65f);
+                if (rLoArm != null) AddRagdollLimbCapsule(rLoArm, rHand, rUpArmRb, 0.052f, 0.26f, 2f, validRbs, cols, -85f, 10f, 20f);
+            }
+        }
+
+        private static Vector3 WorldToBoneLocalSize(Transform bone, Vector3 worldSize)
+        {
+            Vector3 s = bone.lossyScale;
+            return new Vector3(
+                worldSize.x / Mathf.Max(0.0005f, Mathf.Abs(s.x)),
+                worldSize.y / Mathf.Max(0.0005f, Mathf.Abs(s.y)),
+                worldSize.z / Mathf.Max(0.0005f, Mathf.Abs(s.z)));
+        }
+
+        private static Rigidbody ConfigureRagdollBody(Transform bone, float mass, List<Rigidbody> validRbs)
+        {
+            var rb = bone.GetComponent<Rigidbody>();
+            if (rb == null) rb = bone.gameObject.AddComponent<Rigidbody>();
+            rb.mass = mass;
+            rb.linearDamping = 0.25f;
+            rb.angularDamping = 0.85f;
+            rb.interpolation = RigidbodyInterpolation.Interpolate;
+            rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+            rb.maxDepenetrationVelocity = 3.0f;
+            rb.isKinematic = true;
+            rb.useGravity = true;
+            if (!validRbs.Contains(rb)) validRbs.Add(rb);
+            return rb;
+        }
+
+        private static void ConfigureRagdollJoint(Transform bone, Rigidbody parentRb, float lowTwist, float highTwist, float swing)
+        {
+            if (parentRb == null) return;
+            var joint = bone.GetComponent<CharacterJoint>();
+            if (joint == null) joint = bone.gameObject.AddComponent<CharacterJoint>();
+            joint.connectedBody = parentRb;
+            joint.lowTwistLimit = new SoftJointLimit { limit = lowTwist };
+            joint.highTwistLimit = new SoftJointLimit { limit = highTwist };
+            joint.swing1Limit = new SoftJointLimit { limit = swing };
+            joint.swing2Limit = new SoftJointLimit { limit = swing * 0.75f };
+            joint.enableProjection = true;
+            joint.projectionDistance = 0.05f;
+            joint.projectionAngle = 15f;
+            joint.enableCollision = false;
+        }
+
+        private static Rigidbody AddRagdollBoxPart(
+            Transform bone, Rigidbody parentRb, Vector3 worldSize, Vector3 worldCenterOffset, float mass,
+            List<Rigidbody> validRbs, List<Collider> cols, float lowTwist, float highTwist, float swing)
+        {
+            var rb = ConfigureRagdollBody(bone, mass, validRbs);
+            var box = bone.GetComponent<BoxCollider>();
+            if (box == null) box = bone.gameObject.AddComponent<BoxCollider>();
+            box.size = WorldToBoneLocalSize(bone, worldSize);
+            box.center = bone.InverseTransformVector(worldCenterOffset);
+            box.enabled = false;
+            if (!cols.Contains(box)) cols.Add(box);
+            ConfigureRagdollJoint(bone, parentRb, lowTwist, highTwist, swing);
+            return rb;
+        }
+
+        private static Rigidbody AddRagdollSpherePart(
+            Transform bone, Rigidbody parentRb, float worldRadius, Vector3 worldCenterOffset, float mass,
+            List<Rigidbody> validRbs, List<Collider> cols, float lowTwist, float highTwist, float swing)
+        {
+            var rb = ConfigureRagdollBody(bone, mass, validRbs);
+            var sphere = bone.GetComponent<SphereCollider>();
+            if (sphere == null) sphere = bone.gameObject.AddComponent<SphereCollider>();
+            float avgScale = (Mathf.Abs(bone.lossyScale.x) + Mathf.Abs(bone.lossyScale.y) + Mathf.Abs(bone.lossyScale.z)) / 3f;
+            sphere.radius = worldRadius / Mathf.Max(0.0005f, avgScale);
+            sphere.center = bone.InverseTransformVector(worldCenterOffset);
+            sphere.enabled = false;
+            if (!cols.Contains(sphere)) cols.Add(sphere);
+            ConfigureRagdollJoint(bone, parentRb, lowTwist, highTwist, swing);
+            return rb;
+        }
+
+        private static Rigidbody AddRagdollLimbCapsule(
+            Transform bone, Transform childBone, Rigidbody parentRb, float worldRadius, float fallbackWorldLength, float mass,
+            List<Rigidbody> validRbs, List<Collider> cols, float lowTwist, float highTwist, float swing)
+        {
+            var rb = ConfigureRagdollBody(bone, mass, validRbs);
+            var cap = bone.GetComponent<CapsuleCollider>();
+            if (cap == null) cap = bone.gameObject.AddComponent<CapsuleCollider>();
+
+            Vector3 s = bone.lossyScale;
+            float avgScale = Mathf.Max(0.0005f, (Mathf.Abs(s.x) + Mathf.Abs(s.y) + Mathf.Abs(s.z)) / 3f);
+
+            if (childBone != null)
+            {
+                Vector3 localToChild = bone.InverseTransformPoint(childBone.position);
+                float ax = Mathf.Abs(localToChild.x);
+                float ay = Mathf.Abs(localToChild.y);
+                float az = Mathf.Abs(localToChild.z);
+                int dir = ay >= ax && ay >= az ? 1 : (ax >= az ? 0 : 2);
+                cap.direction = dir;
+                cap.center = localToChild * 0.5f;
+                cap.radius = worldRadius / avgScale;
+                cap.height = Mathf.Max(localToChild.magnitude, cap.radius * 2.2f);
+            }
+            else
+            {
+                cap.direction = 1;
+                cap.radius = worldRadius / avgScale;
+                cap.height = Mathf.Max(fallbackWorldLength / avgScale, cap.radius * 2.2f);
+                cap.center = new Vector3(0f, cap.height * 0.45f, 0f);
+            }
+
+            cap.enabled = false;
+            if (!cols.Contains(cap)) cols.Add(cap);
+            ConfigureRagdollJoint(bone, parentRb, lowTwist, highTwist, swing);
+            return rb;
         }
 
         private void CacheDefaultBones()
@@ -305,6 +491,11 @@ namespace DeliveryService.Woong.Ch4
             RecoilKick = Mathf.Clamp(RecoilKick + amount, 0f, 1.8f);
         }
 
+        public void TriggerHitFlinch(float amount = 1f)
+        {
+            HitFlinchWeight = Mathf.Clamp01(Mathf.Max(HitFlinchWeight, amount));
+        }
+
         public void ResetAlivePose(Vector3 position, Quaternion rotation)
         {
             if (collapseRoutine != null)
@@ -315,6 +506,7 @@ namespace DeliveryService.Woong.Ch4
 
             IsDead = false;
             RecoilKick = 0f;
+            HitFlinchWeight = 0f;
             BatSwingPhase = 0f;
             PanicWeight = 0f;
             SignalWeight = 0f;
@@ -338,6 +530,11 @@ namespace DeliveryService.Woong.Ch4
 
             transform.SetPositionAndRotation(position, rotation);
             if (mainCapsule != null) mainCapsule.enabled = true;
+            foreach (var hb in GetComponentsInChildren<HeadHitbox>(true))
+            {
+                var hc = hb != null ? hb.GetComponent<Collider>() : null;
+                if (hc != null) hc.enabled = true;
+            }
             if (Animator != null)
             {
                 Animator.enabled = true;
@@ -368,6 +565,11 @@ namespace DeliveryService.Woong.Ch4
             var agent = GetComponent<NavMeshAgent>();
             if (agent != null && agent.enabled) agent.enabled = false;
             if (mainCapsule != null) mainCapsule.enabled = false;
+            foreach (var hb in GetComponentsInChildren<HeadHitbox>(true))
+            {
+                var hc = hb != null ? hb.GetComponent<Collider>() : null;
+                if (hc != null) hc.enabled = false;
+            }
 
             if (SuppliedAudio.Current != null && SuppliedAudio.Current.bodyFall != null)
             {
@@ -388,13 +590,29 @@ namespace DeliveryService.Woong.Ch4
                 foreach (var c in ragdollColliders) if (c != null) c.enabled = true;
                 Physics.SyncTransforms();
 
-                Vector3 vel = hitDirection.normalized * impulse + Vector3.up * 1.6f;
+                Vector3 pushDir = new Vector3(hitDirection.x, 0f, hitDirection.z);
+                if (pushDir.sqrMagnitude < 0.001f) pushDir = -transform.forward;
+                pushDir.Normalize();
+
                 foreach (var rb in ragdollBodies)
                 {
                     if (rb == null) continue;
                     rb.isKinematic = false;
                     rb.useGravity = true;
-                    rb.linearVelocity = vel;
+
+                    float scale = 0.55f;
+                    float upLift = 0.45f;
+                    if (rb == ragdollChestBody || rb == ragdollHeadBody)
+                    {
+                        scale = 1.15f;
+                        upLift = 0.95f;
+                    }
+                    else if (rb == ragdollPelvisBody)
+                    {
+                        scale = 0.72f;
+                        upLift = 0.55f;
+                    }
+                    rb.linearVelocity = pushDir * (impulse * scale) + Vector3.up * upLift;
                 }
             }
             else
@@ -438,6 +656,7 @@ namespace DeliveryService.Woong.Ch4
             if (IsDead || Time.timeScale <= 0f) return;
 
             RecoilKick = Mathf.MoveTowards(RecoilKick, 0f, Time.deltaTime * 8.5f);
+            HitFlinchWeight = Mathf.MoveTowards(HitFlinchWeight, 0f, Time.deltaTime * 6.5f);
             aimPoseBlend = Mathf.MoveTowards(aimPoseBlend, IsAiming ? 1f : 0f, Time.deltaTime * 8f);
 
             if (Animator != null && hasController && Animator.isActiveAndEnabled && Animator.isInitialized)
@@ -501,12 +720,13 @@ namespace DeliveryService.Woong.Ch4
                 ApplyCrouchIK(CrouchWeight);
             }
 
-            if (StaggerWeight > 0.01f)
+            if (StaggerWeight > 0.01f || HitFlinchWeight > 0.01f)
             {
                 var spine = Animator.GetBoneTransform(HumanBodyBones.Spine);
                 if (spine != null)
                 {
-                    spine.rotation = Quaternion.AngleAxis(22f * StaggerWeight, transform.right) * spine.rotation;
+                    float tilt = 22f * StaggerWeight - 12f * HitFlinchWeight;
+                    spine.rotation = Quaternion.AngleAxis(tilt, transform.right) * spine.rotation;
                 }
             }
 
@@ -747,11 +967,17 @@ namespace DeliveryService.Woong.Ch4
                            || ActiveWeaponType == Ch4EnemyWeaponType.Shotgun
                            || ActiveWeaponType == Ch4EnemyWeaponType.Sniper;
 
+            bool oneHandPistol = !longGun && OneHandedPistolAim;
             float aimT = Mathf.SmoothStep(0f, 1f, aimPoseBlend);
 
             if (aimT > 0.01f && longGun)
             {
                 chest.rotation = Quaternion.AngleAxis(-18f * aimT, transform.up) * chest.rotation;
+            }
+            else if (aimT > 0.01f && oneHandPistol)
+            {
+                // 한손 사격 시 오른어깨가 자연스럽게 앞을 향하도록 상체를 살짝 틀어준다.
+                chest.rotation = Quaternion.AngleAxis(-14f * aimT, transform.up) * chest.rotation;
             }
 
             Vector3 shoulderAnchor = rUpper.position;
@@ -759,18 +985,41 @@ namespace DeliveryService.Woong.Ch4
                 ? AimWorldPoint
                 : chest.position + transform.forward * 16f;
 
-            // 조준 시: 권총은 오른팔을 자연스럽게 앞으로 뻗어 어깨 높이로 정확히 정조준, 장총은 오른어깨 앞 견착
-            Vector3 aimOrigin = longGun
-                ? shoulderAnchor + transform.forward * 0.26f - transform.right * 0.02f - Vector3.up * 0.03f
-                : shoulderAnchor + transform.forward * 0.44f - transform.right * 0.03f - Vector3.up * 0.02f;
+            Vector3 aimDirRaw = aimTarget - shoulderAnchor;
+            if (aimDirRaw.sqrMagnitude < 0.04f) aimDirRaw = transform.forward;
+            aimDirRaw.Normalize();
+
+            // 조준 시:
+            //   - 한손 권총(박진웅 등): 오른팔을 어깨 높이로 자연스럽게 곧게 뻗어 정면 조준
+            //   - 일반 권총: 오른팔 전방 조준 / 장총: 오른어깨 앞 견착
+            Vector3 aimOrigin;
+            if (longGun)
+            {
+                aimOrigin = shoulderAnchor + transform.forward * 0.26f - transform.right * 0.02f - Vector3.up * 0.03f;
+            }
+            else if (oneHandPistol)
+            {
+                float upperLen = Vector3.Distance(rUpper.position, rLower.position);
+                float lowerLen = Vector3.Distance(rLower.position, rHand.position);
+                float handForwardComp = rightSingleFinger != null
+                    ? Mathf.Clamp(Vector3.Distance(rHand.position, rightSingleFinger.position) * 1.90f, 0.155f, 0.205f)
+                    : 0.075f;
+                // 손목(rHand)이 팔 전체 길이의 약 96.5%까지 뻗도록 손바닥 오프셋을 포함한 전방 목표점 계산
+                float wristReach = Mathf.Clamp((upperLen + lowerLen) * 0.965f, 0.44f, 0.68f);
+                aimOrigin = shoulderAnchor + aimDirRaw * (wristReach + handForwardComp) - Vector3.up * 0.02f;
+            }
+            else
+            {
+                aimOrigin = shoulderAnchor + transform.forward * 0.44f - transform.right * 0.03f - Vector3.up * 0.02f;
+            }
 
             Vector3 aimDir = aimTarget - aimOrigin;
-            if (aimDir.sqrMagnitude < 0.04f) aimDir = transform.forward;
+            if (aimDir.sqrMagnitude < 0.04f) aimDir = aimDirRaw;
             aimDir.Normalize();
 
-            Vector3 aimPalmPos = aimOrigin - aimDir * (RecoilKick * 0.04f) + Vector3.up * (RecoilKick * 0.016f);
+            Vector3 aimPalmPos = aimOrigin - aimDir * (RecoilKick * 0.04f) + Vector3.up * (RecoilKick * 0.018f);
             Quaternion aimGunRot = Quaternion.LookRotation(aimDir, Vector3.up)
-                                   * Quaternion.Euler(-RecoilKick * (longGun ? 4.2f : 6.5f), 0f, 0f);
+                                   * Quaternion.Euler(-RecoilKick * (longGun ? 4.2f : 7.5f), 0f, 0f);
 
             // 대기(경계) 포즈:
             //   - 모든 캐릭터(Generic_Characters 포함)에서 실제 골반 높이를 사용해 바닥으로 총이 떨어지지 않도록 보정
@@ -795,10 +1044,14 @@ namespace DeliveryService.Woong.Ch4
             Vector3 finalPalmPos = Vector3.Lerp(readyPalmPos, aimPalmPos, aimT);
             Quaternion finalGunRot = Quaternion.Slerp(readyGunRot, aimGunRot, aimT);
 
-            // 팔꿈치 방향: 대기 중 권총은 팔꿈치가 옆으로 벌어지지 않고 몸통 옆·뒤로 자연스럽게 접히게 유도
+            // 팔꿈치 방향: 한손 사격 시 팔꿈치를 자연스럽게 아래로 유지해 얼굴 앞으로 꺾이지 않게 한다.
+            Vector3 aimElbowBend = oneHandPistol
+                ? -Vector3.up * 0.90f + transform.right * 0.25f - transform.forward * 0.22f
+                : transform.right * 0.48f - transform.forward * 0.45f - Vector3.up * 0.78f;
+
             Vector3 rightElbowBend = Vector3.Lerp(
                 -transform.forward * 0.88f + transform.right * 0.18f - Vector3.up * 0.28f,
-                transform.right * 0.48f - transform.forward * 0.45f - Vector3.up * 0.78f,
+                aimElbowBend,
                 longGun ? 1f : aimT);
 
             if (isSyntyHandRig)
@@ -808,6 +1061,28 @@ namespace DeliveryService.Woong.Ch4
                 rHand.rotation = rightHandRot;
                 // 풀린 오른손바닥 중심에 총기 그립을 정확히 밀착해 손과 총 사이에 틈이 생기지 않게 한다.
                 WeaponTransform.SetPositionAndRotation(rHand.position + rightPalmOffset, finalGunRot);
+                SetSafeFingerCurl(true, 1f, true);
+            }
+            else if (rightSingleFinger != null)
+            {
+                // Blender 휴머노이드(Park Jinwoong 등, 실제 바인드 포즈 검증):
+                // Hand.R: +Y = 손가락 끝 방향(wrist->fingers), +X = 손바닥 안쪽(palm inward), +Z = 엄지 방향(thumb up)
+                Vector3 gunFwd = finalGunRot * Vector3.forward;
+                Vector3 gunRight = finalGunRot * Vector3.right;
+                Vector3 gunUp = finalGunRot * Vector3.up;
+
+                Vector3 fingerDir = (gunFwd - gunUp * 0.16f).normalized;
+                Vector3 thumbDir = Vector3.Cross(-gunRight, fingerDir).normalized;
+                if (thumbDir.sqrMagnitude < 0.001f) thumbDir = gunUp;
+
+                float handLen = Vector3.Distance(rHand.position, rightSingleFinger.position);
+                float palmForward = Mathf.Clamp(handLen * 1.90f, 0.155f, 0.205f);
+                Vector3 palmOffset = fingerDir * palmForward - gunRight * 0.052f - gunUp * 0.032f;
+
+                SolveTwoBoneIK(rUpper, rLower, rHand, finalPalmPos - palmOffset, rightElbowBend);
+                // LookRotation(+Z = thumbDir, +Y = fingerDir) => +X = Cross(+Y, +Z) = -gunRight (손바닥이 그립을 안쪽으로 감쌈)
+                rHand.rotation = Quaternion.LookRotation(thumbDir, fingerDir);
+                WeaponTransform.SetPositionAndRotation(rHand.position + palmOffset, finalGunRot);
                 SetSafeFingerCurl(true, 1f, true);
             }
             else
@@ -820,7 +1095,8 @@ namespace DeliveryService.Woong.Ch4
 
             // 왼손 IK:
             //   - 장총: 항상 핸드가드/펌프(LeftHandGripTransform)를 받침
-            //   - 권총: 조준 시 양손 지지, 대기 중에는 Idle 애니메이션(또는 허벅지 옆 자연 하강)을 유지해 절대 T포즈가 되지 않게 함
+            //   - 한손 권총 사격(박진웅): 왼팔은 자연스럽게 왼쪽 허벅지 옆으로 내려둔다.
+            //   - 일반 권총: 조준 시 양손 지지, 대기 중에는 허벅지 옆 자연 하강
             if (lUpper != null && lLower != null && lHand != null)
             {
                 if (longGun)
@@ -842,6 +1118,12 @@ namespace DeliveryService.Woong.Ch4
                         SolveTwoBoneIK(lUpper, lLower, lHand, leftWristPos, -transform.right * 0.45f - Vector3.up * 0.95f);
                         SetSafeFingerCurl(false, 0.90f, false);
                     }
+                }
+                else if (oneHandPistol)
+                {
+                    Vector3 lRelaxed = pelvisPos - transform.right * 0.24f - Vector3.up * 0.10f + transform.forward * 0.03f;
+                    SolveTwoBoneIK(lUpper, lLower, lHand, lRelaxed, -transform.forward * 0.72f - transform.right * 0.22f - Vector3.up * 0.45f);
+                    SetSafeFingerCurl(false, 0.15f, false);
                 }
                 else if (aimT > 0.2f)
                 {
@@ -957,11 +1239,13 @@ namespace DeliveryService.Woong.Ch4
             float s = Mathf.Clamp01(gripStrength);
 
             // 1) Blender/단일 손가락 본 (Park Jinwoong / Transaction contact 등: Finger.R / Finger.L)
+            //    Hand.R은 +Y->+X(-Z 회전)가 손바닥 안쪽 말림, Hand.L은 +Y->-X(+Z 회전)가 손바닥 안쪽 말림
             Transform singleFinger = isRight ? rightSingleFinger : leftSingleFinger;
             if (singleFinger != null)
             {
                 Quaternion rest = savedLocalRotations.TryGetValue(singleFinger, out Quaternion r) ? r : Quaternion.identity;
-                singleFinger.localRotation = rest * Quaternion.Euler(-68f * s, 0f, 0f);
+                float curlZ = isRight ? -92f * s : 92f * s;
+                singleFinger.localRotation = rest * Quaternion.Euler(0f, 0f, curlZ);
                 return;
             }
 

@@ -27,7 +27,7 @@ namespace DeliveryService.Woong.Ch4
         [Range(0.5f, 1.0f)] public float gatlingMoveSpeedMultiplier = 0.74f;
 
         [Header("권총 스탯")]
-        public int pistolDamage = 58;
+        public int pistolDamage = 42;
         public float pistolFireInterval = 0.24f;
         public int pistolMagazineSize = 15;
         public float pistolReloadSeconds = 1.35f;
@@ -35,9 +35,9 @@ namespace DeliveryService.Woong.Ch4
         public float pistolRecoilPitch = 2.1f;
 
         [Header("게틀링건 스탯 / 반동 / 과열 쿨다운")]
-        public int gatlingDamage = 28;
-        [Tooltip("게틀링건 발사 간격(초). 낮을수록 연사 속도가 빠름 (0.045 = 초당 약 22발)")]
-        public float gatlingFireInterval = 0.045f;
+        public int gatlingDamage = 18;
+        [Tooltip("게틀링건 발사 간격(초). 낮을수록 연사 속도가 빠름 (0.062 = 초당 약 16발)")]
+        public float gatlingFireInterval = 0.062f;
         public float gatlingRange = 85f;
         public float gatlingSpread = 0.022f;
         [Tooltip("게틀링건 1발당 상승하는 반동(도)")]
@@ -59,6 +59,7 @@ namespace DeliveryService.Woong.Ch4
 
         public int PistolAmmo { get; private set; }
         public bool IsReloading { get; private set; }
+        public float ReloadProgress { get; private set; }
         public float GatlingHeat { get; private set; }
         public bool IsOverheated { get; private set; }
         public float OverheatRemainingRatio => IsOverheated ? Mathf.Clamp01(overheatTimer / Mathf.Max(0.1f, gatlingOverheatCooldown)) : 0f;
@@ -156,6 +157,7 @@ namespace DeliveryService.Woong.Ch4
         {
             StopAllCoroutines();
             IsReloading = false;
+            ReloadProgress = 0f;
             PistolAmmo = pistolMagazineSize;
             GatlingHeat = 0f;
             IsOverheated = false;
@@ -339,6 +341,7 @@ namespace DeliveryService.Woong.Ch4
             {
                 StopAllCoroutines();
                 IsReloading = false;
+                ReloadProgress = 0f;
             }
             IsWeaponDrawn = !IsWeaponDrawn;
             if (heldModel != null && IsWeaponDrawn)
@@ -476,7 +479,7 @@ namespace DeliveryService.Woong.Ch4
             if (hitFound && hit.collider != null)
             {
                 bool isHeadshot = FirearmBallistics.Headshot(hit);
-                int finalDamage = isHeadshot ? Mathf.RoundToInt(baseDamage * 2f) : baseDamage;
+                int finalDamage = isHeadshot ? Mathf.RoundToInt(baseDamage * 1.5f) : baseDamage;
 
                 var ch4Target = hit.collider.GetComponentInParent<ICh4Damageable>();
                 if (ch4Target != null && ch4Target.IsAlive)
@@ -525,6 +528,7 @@ namespace DeliveryService.Woong.Ch4
         private IEnumerator ReloadPistolRoutine()
         {
             IsReloading = true;
+            ReloadProgress = 0f;
             if (SuppliedAudio.Current != null && SuppliedAudio.Current.reload != null)
             {
                 Ch4SharedAssets.PlayOneShotAt(SuppliedAudio.Current.reload, transform.position, 0.65f, 1f, false);
@@ -533,11 +537,16 @@ namespace DeliveryService.Woong.Ch4
             float elapsed = 0f;
             while (elapsed < pistolReloadSeconds)
             {
-                if (Time.timeScale > 0f) elapsed += Time.deltaTime;
+                if (Time.timeScale > 0f)
+                {
+                    elapsed += Time.deltaTime;
+                    ReloadProgress = Mathf.Clamp01(elapsed / Mathf.Max(0.05f, pistolReloadSeconds));
+                }
                 yield return null;
             }
 
             PistolAmmo = pistolMagazineSize;
+            ReloadProgress = 0f;
             IsReloading = false;
         }
 
@@ -601,6 +610,14 @@ namespace DeliveryService.Woong.Ch4
                     pos += new Vector3(-0.06f, -0.14f, -0.04f);
                     rot *= Quaternion.Euler(24f, 18f, -28f);
                 }
+            }
+
+            // Q/E 기울이기 피킹 시 총기도 자연스럽게 살짝 함께 기울어지도록 보정
+            float lean = motor != null ? motor.LeanAmount : 0f;
+            if (Mathf.Abs(lean) > 0.002f)
+            {
+                pos.x += lean * (SelectedWeapon == WeaponKind.Gatling ? 0.014f : 0.022f);
+                rot *= Quaternion.Euler(0f, 0f, -lean * (SelectedWeapon == WeaponKind.Gatling ? 3.5f : 5.5f));
             }
 
             // 무기 넣기/꺼내기 전환 애니메이션

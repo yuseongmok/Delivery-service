@@ -19,6 +19,7 @@ namespace DeliveryService.Woong.Ch4
             CrouchInCover,
             PeekAndFire,
             StandAndFire,
+            RepositionForSight,
             MeleeChase,
             MeleeSwing,
             SniperAim
@@ -40,9 +41,11 @@ namespace DeliveryService.Woong.Ch4
         public int customMaxHealth = 0;
         [Min(1f)] public float moveSpeed = 4.2f;
         [Min(5f)] public float detectionRange = 45f;
+        [Tooltip("켜면 파트 1·2 적들이 플레이어를 시야로 직접 확인(또는 피격)한 뒤에야 공격·추격을 시작한다.")]
+        public bool requireVisualDetection = true;
 
         [Header("저격수(Sniper) 레이저 포인트 설정")]
-        [Min(0.6f)] public float sniperLockSeconds = 2.1f;
+        [Min(0.6f)] public float sniperLockSeconds = 1.85f;
         [Min(1f)] public float sniperTrackSpeed = 5.5f;
         [Min(0.005f)] public float sniperLaserWidth = 0.022f;
 
@@ -50,6 +53,7 @@ namespace DeliveryService.Woong.Ch4
         public int CurrentHealth { get; private set; }
         public int MaxHealth { get; private set; }
         public bool CombatActive { get; private set; }
+        public bool HasDetectedPlayer { get; private set; }
         public bool IsAmbushVulnerable { get; private set; }
         public Transform AimTarget => headTarget != null ? headTarget : transform;
 
@@ -60,11 +64,26 @@ namespace DeliveryService.Woong.Ch4
                 switch (weaponType)
                 {
                     case Ch4EnemyWeaponType.BaseballBat: return 2.1f;
-                    case Ch4EnemyWeaponType.Pistol: return 18f;
-                    case Ch4EnemyWeaponType.Rifle: return 26f;
-                    case Ch4EnemyWeaponType.Shotgun: return 13f;
-                    case Ch4EnemyWeaponType.Sniper: return 75f;
-                    default: return 20f;
+                    case Ch4EnemyWeaponType.Pistol: return 38f;
+                    case Ch4EnemyWeaponType.Rifle: return 52f;
+                    case Ch4EnemyWeaponType.Shotgun: return 26f;
+                    case Ch4EnemyWeaponType.Sniper: return 85f;
+                    default: return 35f;
+                }
+            }
+        }
+
+        private float MinRangedStandoffDistance
+        {
+            get
+            {
+                switch (weaponType)
+                {
+                    case Ch4EnemyWeaponType.Pistol: return 12f;
+                    case Ch4EnemyWeaponType.Rifle: return 16f;
+                    case Ch4EnemyWeaponType.Shotgun: return 9f;
+                    case Ch4EnemyWeaponType.Sniper: return 20f;
+                    default: return 0f;
                 }
             }
         }
@@ -83,12 +102,21 @@ namespace DeliveryService.Woong.Ch4
         private Vector3 initialPosition;
         private Quaternion initialRotation;
         private float stateTimer;
+        private float lostSightTimer;
         private float nextShotTime;
         private float nextPathUpdateTime;
         private int burstShotsLeft;
         private float peekSide = 1f;
+        private float flankSideSign = 1f;
         private float wallSlideSign = 1f;
         private float nextWallSlideFlipTime;
+        private float suppressBeforeFlankSeconds = 2.4f;
+        private float repositionTimer;
+        private Vector3 repositionTarget;
+        private Vector3 lastKnownPlayerPos;
+        private Vector3 lastKnownAimPoint;
+        private bool hasLastKnownPlayerPos;
+        private NavMeshPath flankQueryPath;
         private Vector3 coverHidePos;
         private Vector3 coverPeekPos;
         private Vector3 sniperAimPoint;
@@ -102,6 +130,9 @@ namespace DeliveryService.Woong.Ch4
             initialPosition = transform.position;
             initialRotation = transform.rotation;
             wallSlideSign = Random.value > 0.5f ? 1f : -1f;
+            flankSideSign = Random.value > 0.5f ? 1f : -1f;
+            suppressBeforeFlankSeconds = Random.Range(1.8f, 3.0f);
+            flankQueryPath = new NavMeshPath();
 
             rig = GetComponent<Ch4EnemyPoseAndRig>();
             if (rig == null) rig = gameObject.AddComponent<Ch4EnemyPoseAndRig>();
@@ -145,12 +176,12 @@ namespace DeliveryService.Woong.Ch4
         {
             switch (type)
             {
-                case Ch4EnemyWeaponType.BaseballBat: return 110;
-                case Ch4EnemyWeaponType.Pistol: return 85;
-                case Ch4EnemyWeaponType.Rifle: return 100;
-                case Ch4EnemyWeaponType.Shotgun: return 120;
-                case Ch4EnemyWeaponType.Sniper: return 75;
-                default: return 90;
+                case Ch4EnemyWeaponType.BaseballBat: return 210;
+                case Ch4EnemyWeaponType.Pistol: return 150;
+                case Ch4EnemyWeaponType.Rifle: return 180;
+                case Ch4EnemyWeaponType.Shotgun: return 230;
+                case Ch4EnemyWeaponType.Sniper: return 120;
+                default: return 150;
             }
         }
 
@@ -224,6 +255,9 @@ namespace DeliveryService.Woong.Ch4
             CombatActive = active;
             if (!active)
             {
+                HasDetectedPlayer = false;
+                hasLastKnownPlayerPos = false;
+                lostSightTimer = 0f;
                 state = CombatState.Idle;
                 StopMoving();
                 rig.IsAiming = false;
@@ -235,7 +269,41 @@ namespace DeliveryService.Woong.Ch4
             else if (IsAlive)
             {
                 rig.PanicWeight = 0f;
+                lostSightTimer = 0f;
                 EnableAgentOnNavMesh();
+
+                bool waitForSight = requireVisualDetection
+                                    && (combatPart == Ch4CombatPart.Part1 || combatPart == Ch4CombatPart.Part2);
+                if (waitForSight)
+                {
+                    HasDetectedPlayer = false;
+                    state = CombatState.Idle;
+                    StopMoving();
+                    rig.IsAiming = false;
+                    if (sniperLaser != null) sniperLaser.enabled = false;
+                }
+                else
+                {
+                    AlertDetectPlayer();
+                }
+            }
+        }
+
+        public void AlertDetectPlayer()
+        {
+            if (!IsAlive || HasDetectedPlayer) return;
+            HasDetectedPlayer = true;
+            lostSightTimer = 0f;
+            suppressBeforeFlankSeconds = Random.Range(1.8f, 3.0f);
+            var coord = Ch4CombatCoordinator.Instance;
+            if (coord != null && coord.PlayerTransform != null)
+            {
+                lastKnownPlayerPos = coord.PlayerTransform.position;
+                lastKnownAimPoint = coord.GetPlayerAimPoint();
+                hasLastKnownPlayerPos = true;
+            }
+            if (CombatActive)
+            {
                 ChooseInitialCombatState();
             }
         }
@@ -289,6 +357,7 @@ namespace DeliveryService.Woong.Ch4
         public void SetAmbushVulnerable(bool vulnerable)
         {
             IsAmbushVulnerable = vulnerable;
+            Ch4HighlightOutline.SetOutline(gameObject, vulnerable && IsAlive, new Color(1f, 0.16f, 0.12f, 1f), 0.022f);
             if (vulnerable)
             {
                 rig.PanicWeight = 1f;
@@ -308,12 +377,16 @@ namespace DeliveryService.Woong.Ch4
             IsAlive = true;
             CurrentHealth = MaxHealth;
             IsAmbushVulnerable = false;
+            HasDetectedPlayer = false;
+            hasLastKnownPlayerPos = false;
+            lostSightTimer = 0f;
             state = CombatState.Idle;
             sniperLockProgress = 0f;
             meleeSwingTimer = 0f;
             burstShotsLeft = 0;
             ReleaseCover();
             Ch4CombatCoordinator.Instance?.ReleaseShotSlot(this);
+            Ch4HighlightOutline.SetOutline(gameObject, false, Color.red);
 
             if (sniperLaser != null) sniperLaser.enabled = false;
             rig.ResetAlivePose(initialPosition, initialRotation);
@@ -436,14 +509,42 @@ namespace DeliveryService.Woong.Ch4
             Vector3 playerAim = coord.GetPlayerAimPoint();
             float distToPlayer = Vector3.Distance(transform.position, playerPos);
 
-            if (distToPlayer > detectionRange * 1.4f && state != CombatState.SniperAim)
+            // 시야 발각 전에는 플레이어가 실제로 보일 때까지 대기하며 공격/추격하지 않는다.
+            if (!HasDetectedPlayer)
+            {
+                StopMoving();
+                rig.IsAiming = false;
+                rig.CrouchWeight = Mathf.MoveTowards(rig.CrouchWeight, 0f, Time.deltaTime * 5f);
+                if (sniperLaser != null) sniperLaser.enabled = false;
+
+                float sightRange = weaponType == Ch4EnemyWeaponType.Sniper
+                    ? Mathf.Max(detectionRange, 80f)
+                    : detectionRange;
+
+                if (distToPlayer <= sightRange && HasLineOfSight(playerAim))
+                {
+                    AlertDetectPlayer();
+                    FacePointSmooth(playerPos, 360f);
+                }
+                return;
+            }
+
+            float maxTrackRange = weaponType == Ch4EnemyWeaponType.Sniper ? 95f : Mathf.Max(detectionRange * 1.5f, EffectiveCombatRange * 1.35f);
+            if (distToPlayer > maxTrackRange && state != CombatState.SniperAim)
             {
                 StopMoving();
                 rig.IsAiming = false;
                 return;
             }
 
-            rig.AimWorldPoint = playerAim;
+            if (HasLineOfSight(playerAim))
+            {
+                lastKnownPlayerPos = playerPos;
+                lastKnownAimPoint = playerAim;
+                hasLastKnownPlayerPos = true;
+            }
+
+            rig.AimWorldPoint = hasLastKnownPlayerPos && !HasLineOfSight(playerAim) ? lastKnownAimPoint : playerAim;
 
             switch (state)
             {
@@ -464,6 +565,9 @@ namespace DeliveryService.Woong.Ch4
                     break;
                 case CombatState.StandAndFire:
                     TickStandAndFire(playerPos, playerAim, distToPlayer);
+                    break;
+                case CombatState.RepositionForSight:
+                    TickRepositionForSight(playerPos, playerAim, distToPlayer);
                     break;
                 case CombatState.SniperAim:
                     TickSniperAim(playerAim);
@@ -557,8 +661,8 @@ namespace DeliveryService.Woong.Ch4
             rig.IsAiming = false;
             stateTimer -= Time.deltaTime;
 
-            // 플레이어가 너무 가까이 붙으면 엄폐를 깨고 대응 사격한다.
-            if (Vector3.Distance(transform.position, playerPos) < 5.5f)
+            // 플레이어가 바로 코앞까지 접근한 경우에만 엄폐를 깨고 대응 사격한다.
+            if (Vector3.Distance(transform.position, playerPos) < 4.0f)
             {
                 ReleaseCover();
                 state = CombatState.StandAndFire;
@@ -597,14 +701,36 @@ namespace DeliveryService.Woong.Ch4
             else
             {
                 StopMoving();
-                FacePointSmooth(playerPos, 320f);
+                bool hasSight = HasLineOfSight(playerAim);
+                Vector3 aimTarget = hasSight || !hasLastKnownPlayerPos ? playerAim : lastKnownAimPoint;
+                FacePointSmooth(aimTarget, 320f);
                 rig.IsAiming = true;
-                TryFireWeaponBurst(playerAim);
+                if (hasSight)
+                {
+                    lostSightTimer = 0f;
+                    TryFireWeaponBurst(playerAim, allowSuppressive: false);
+                }
+                else
+                {
+                    lostSightTimer += Time.deltaTime;
+                    TryFireWeaponBurst(aimTarget, allowSuppressive: true);
+                }
             }
 
             if (stateTimer <= 0f || burstShotsLeft <= 0)
             {
                 Ch4CombatCoordinator.Instance?.ReleaseShotSlot(this);
+                // 현재 엄폐 위치에서 플레이어가 계속 안 보이면 엄폐를 풀고 시야가 트이는 위치로 우회 이동
+                if (!HasLineOfSight(playerAim) && lostSightTimer >= suppressBeforeFlankSeconds)
+                {
+                    ReleaseCover();
+                    if (TryFindVantagePoint(playerPos, playerAim, out Vector3 vantage))
+                    {
+                        EnterRepositionState(vantage);
+                        return;
+                    }
+                }
+
                 if (activeCover != null)
                 {
                     state = CombatState.MoveToCover;
@@ -623,11 +749,66 @@ namespace DeliveryService.Woong.Ch4
             rig.CrouchWeight = Mathf.MoveTowards(rig.CrouchWeight, 0f, Time.deltaTime * 6f);
             bool hasSight = HasLineOfSight(playerAim);
             float idealRange = EffectiveCombatRange;
+            float standoff = MinRangedStandoffDistance;
 
-            if (!hasSight || distToPlayer > idealRange)
+            // 플레이어가 엄폐물·벽 뒤에 숨어 직접 보이지 않을 때:
+            // 코앞까지 돌진하지 않고 안전 거리를 유지한 채 엄폐물 쪽으로 제압 사격을 가하다가,
+            // 계속 안 보이면 플레이어가 보일 만한 측면/우회 자리로 이동해 사격한다.
+            if (!hasSight)
             {
-                rig.IsAiming = hasSight && distToPlayer < idealRange * 1.25f;
-                MoveToward(playerPos, moveSpeed);
+                lostSightTimer += Time.deltaTime;
+                Vector3 coverAim = hasLastKnownPlayerPos ? lastKnownAimPoint : playerAim;
+                Vector3 coverPos = hasLastKnownPlayerPos ? lastKnownPlayerPos : playerPos;
+
+                FacePointSmooth(coverPos, 280f);
+                rig.IsAiming = true;
+                rig.AimWorldPoint = coverAim;
+
+                // 1단계: 일정 시간 거리를 유지하며 엄폐물 쪽으로 제압 사격
+                bool canSuppress = distToPlayer <= idealRange && HasClearMuzzleForSuppression(coverAim, coverPos);
+                if (lostSightTimer < suppressBeforeFlankSeconds)
+                {
+                    StopMoving();
+                    if (canSuppress)
+                    {
+                        if (burstShotsLeft <= 0) burstShotsLeft = GetBurstCountForWeapon(weaponType);
+                        TryFireWeaponBurst(coverAim, allowSuppressive: true);
+                    }
+                    else
+                    {
+                        // 바로 앞에 큰 벽이 막고 있어 제압 사격조차 불가능하면 더 빨리 우회 자리를 찾는다.
+                        lostSightTimer += Time.deltaTime * 1.4f;
+                    }
+                    return;
+                }
+
+                // 2단계: 엄폐물에 숨어 잘 안 보이면 안전 거리를 유지하면서 시야가 확보될 만한 측면 위치로 이동
+                if (TryFindVantagePoint(playerPos, playerAim, out Vector3 vantagePos))
+                {
+                    EnterRepositionState(vantagePos);
+                    return;
+                }
+
+                // 우회 자리를 못 찾더라도 절대 코앞까지 돌진하지 않고 제자리에서 엄폐물 제압 사격 유지
+                StopMoving();
+                flankSideSign = -flankSideSign;
+                lostSightTimer = 0.5f;
+                suppressBeforeFlankSeconds = Random.Range(2.0f, 3.2f);
+                if (canSuppress)
+                {
+                    if (burstShotsLeft <= 0) burstShotsLeft = GetBurstCountForWeapon(weaponType);
+                    TryFireWeaponBurst(coverAim, allowSuppressive: true);
+                }
+                return;
+            }
+
+            lostSightTimer = 0f;
+
+            // 사거리 밖일 때만 사거리 안으로 들어올 정도로만 접근하고, 최소 안전 거리 안쪽으로는 절대 다가가지 않는다.
+            if (distToPlayer > idealRange && distToPlayer > standoff + 1f)
+            {
+                rig.IsAiming = distToPlayer < idealRange * 1.25f;
+                MoveToward(playerPos, moveSpeed * 0.85f);
                 return;
             }
 
@@ -640,7 +821,7 @@ namespace DeliveryService.Woong.Ch4
                 burstShotsLeft = GetBurstCountForWeapon(weaponType);
             }
 
-            TryFireWeaponBurst(playerAim);
+            TryFireWeaponBurst(playerAim, allowSuppressive: false);
 
             // 엄폐 모드 적이라면 일정 주기 후 다시 주변 엄폐물 탐색
             stateTimer -= Time.deltaTime;
@@ -650,6 +831,201 @@ namespace DeliveryService.Woong.Ch4
                 state = CombatState.MoveToCover;
                 stateTimer = 5f;
             }
+        }
+
+        private void EnterRepositionState(Vector3 targetPos)
+        {
+            Ch4CombatCoordinator.Instance?.ReleaseShotSlot(this);
+            repositionTarget = targetPos;
+            repositionTimer = 4.8f;
+            lostSightTimer = 0f;
+            suppressBeforeFlankSeconds = Random.Range(2.0f, 3.2f);
+            state = CombatState.RepositionForSight;
+        }
+
+        private void TickRepositionForSight(Vector3 playerPos, Vector3 playerAim, float distToPlayer)
+        {
+            rig.CrouchWeight = Mathf.MoveTowards(rig.CrouchWeight, 0f, Time.deltaTime * 6f);
+            repositionTimer -= Time.deltaTime;
+
+            // 이동 도중 플레이어 시야가 트이고 사거리 안이라면 즉시 멈춰서 그 자리에서 사격!
+            if (HasLineOfSight(playerAim) && distToPlayer <= EffectiveCombatRange)
+            {
+                StopMoving();
+                state = CombatState.StandAndFire;
+                stateTimer = Random.Range(2.6f, 4.0f);
+                burstShotsLeft = GetBurstCountForWeapon(weaponType);
+                nextShotTime = Mathf.Min(nextShotTime, Time.time + 0.22f);
+                return;
+            }
+
+            Vector3 flatToTarget = repositionTarget - transform.position;
+            flatToTarget.y = 0f;
+            if (flatToTarget.magnitude <= 0.75f || repositionTimer <= 0f)
+            {
+                StopMoving();
+                flankSideSign = -flankSideSign;
+                state = CombatState.StandAndFire;
+                stateTimer = Random.Range(2.5f, 3.8f);
+                burstShotsLeft = GetBurstCountForWeapon(weaponType);
+                return;
+            }
+
+            rig.IsAiming = true;
+            MoveToward(repositionTarget, moveSpeed * 0.92f);
+
+            // 이동 중에도 엄폐물 쪽 사선이 열리면 가끔 제압 사격을 섞어 긴장감 유지
+            if (hasLastKnownPlayerPos && distToPlayer <= EffectiveCombatRange && HasClearMuzzleForSuppression(lastKnownAimPoint, lastKnownPlayerPos))
+            {
+                if (burstShotsLeft <= 0) burstShotsLeft = Mathf.Max(1, GetBurstCountForWeapon(weaponType) - 1);
+                TryFireWeaponBurst(lastKnownAimPoint, allowSuppressive: true);
+            }
+        }
+
+        /// <summary>
+        /// 플레이어와의 안전 거리(MinRangedStandoffDistance 이상)를 유지하면서,
+        /// 엄폐물에 가린 플레이어를 측면/대각선에서 볼 수 있는 가장 좋은 이동 지점을 탐색한다.
+        /// </summary>
+        private bool TryFindVantagePoint(Vector3 playerPos, Vector3 playerAim, out Vector3 bestPos)
+        {
+            bestPos = transform.position;
+
+            Vector3 fromPlayer = transform.position - playerPos;
+            fromPlayer.y = 0f;
+            float currentDist = fromPlayer.magnitude;
+            if (currentDist < 0.1f) fromPlayer = -transform.forward;
+            else fromPlayer /= currentDist;
+
+            float minDist = Mathf.Max(MinRangedStandoffDistance, 7.5f);
+            float maxDist = Mathf.Max(minDist + 4f, EffectiveCombatRange * 0.88f);
+            float baseDist = Mathf.Clamp(currentDist, minDist + 1.5f, maxDist * 0.85f);
+
+            float[] angles =
+            {
+                28f * flankSideSign, -28f * flankSideSign,
+                50f * flankSideSign, -50f * flankSideSign,
+                74f * flankSideSign, -74f * flankSideSign,
+                98f * flankSideSign, -98f * flankSideSign
+            };
+            float[] distRings =
+            {
+                baseDist,
+                Mathf.Clamp(baseDist * 0.85f, minDist + 0.5f, maxDist),
+                Mathf.Clamp(baseDist * 1.18f, minDist + 0.5f, maxDist)
+            };
+
+            bool foundAny = false;
+            float bestScore = float.MaxValue;
+
+            // 1) 플레이어 주변 안전 거리 호(Arc) 상의 측면/대각선 우회 후보 평가
+            for (int r = 0; r < distRings.Length; r++)
+            {
+                float ring = distRings[r];
+                for (int a = 0; a < angles.Length; a++)
+                {
+                    Vector3 rotDir = Quaternion.Euler(0f, angles[a], 0f) * fromPlayer;
+                    Vector3 rawCandidate = playerPos + rotDir * ring;
+                    rawCandidate.y = transform.position.y;
+                    EvaluateVantageCandidate(rawCandidate, playerPos, playerAim, minDist, maxDist, ref foundAny, ref bestScore, ref bestPos);
+                }
+            }
+
+            // 2) 현재 위치에서 좌/우 직선 사이드스텝 후보 평가 (기둥·벽 모서리 바로 옆으로 빠지기)
+            Vector3 rightPerp = Vector3.Cross(Vector3.up, -fromPlayer).normalized;
+            float[] lateralSteps = { 3.5f * flankSideSign, -3.5f * flankSideSign, 6.2f * flankSideSign, -6.2f * flankSideSign, 9.0f * flankSideSign, -9.0f * flankSideSign };
+            for (int i = 0; i < lateralSteps.Length; i++)
+            {
+                Vector3 rawCandidate = transform.position + rightPerp * lateralSteps[i];
+                EvaluateVantageCandidate(rawCandidate, playerPos, playerAim, minDist, maxDist, ref foundAny, ref bestScore, ref bestPos);
+            }
+
+            return foundAny;
+        }
+
+        private void EvaluateVantageCandidate(
+            Vector3 rawCandidate,
+            Vector3 playerPos,
+            Vector3 playerAim,
+            float minDist,
+            float maxDist,
+            ref bool foundAny,
+            ref float bestScore,
+            ref Vector3 bestPos)
+        {
+            Vector3 validPos = rawCandidate;
+            if (agent != null && agent.enabled && agent.isOnNavMesh)
+            {
+                if (!NavMesh.SamplePosition(rawCandidate, out NavMeshHit navHit, 2.2f, NavMesh.AllAreas)) return;
+                validPos = navHit.position;
+                if (flankQueryPath == null) flankQueryPath = new NavMeshPath();
+                if (!NavMesh.CalculatePath(transform.position, validPos, NavMesh.AllAreas, flankQueryPath)
+                    || flankQueryPath.status != NavMeshPathStatus.PathComplete)
+                {
+                    return;
+                }
+            }
+            else
+            {
+                validPos = SnapPositionToGround(rawCandidate);
+                if (HasWallObstacleBetween(transform.position, validPos)) return;
+            }
+
+            float moveDist = Vector3.Distance(transform.position, validPos);
+            if (moveDist < 2.0f || moveDist > 22f) return;
+
+            float distToPlayer = Vector3.Distance(validPos, playerPos);
+            // 코앞 근거리 위치는 절대 선택하지 않는다.
+            if (distToPlayer < minDist || distToPlayer > maxDist) return;
+
+            if (IsTooCloseToOtherEnemy(validPos, 2.2f)) return;
+
+            bool seesPlayer = HasLineOfSightFrom(validPos, playerAim);
+            bool seesCoverArea = seesPlayer || HasLineOfSightFrom(validPos, playerAim + Vector3.up * 0.45f);
+            if (!seesCoverArea) return;
+
+            // 직접 플레이어가 보이는 위치를 최우선으로 하고, 이동 거리가 짧고 적정 거리를 유지할수록 높은 점수(낮은 score)
+            float score = moveDist * 0.65f + (seesPlayer ? -100f : 0f);
+            if (score < bestScore)
+            {
+                bestScore = score;
+                bestPos = validPos;
+                foundAny = true;
+            }
+        }
+
+        private bool IsTooCloseToOtherEnemy(Vector3 candidatePos, float minSpacing)
+        {
+            var coord = Ch4CombatCoordinator.Instance;
+            if (coord == null) return false;
+            var units = coord.AllUnits;
+            float minSq = minSpacing * minSpacing;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var other = units[i];
+                if (other == null || other == this || !other.IsAlive) continue;
+                Vector3 d = other.transform.position - candidatePos;
+                d.y = 0f;
+                if (d.sqrMagnitude < minSq) return true;
+            }
+            return false;
+        }
+
+        private bool HasClearMuzzleForSuppression(Vector3 coverAimPoint, Vector3 coverGroundPos)
+        {
+            Vector3 origin = muzzlePoint != null ? muzzlePoint.position : transform.position + Vector3.up * 1.4f;
+            Vector3 delta = coverAimPoint - origin;
+            float dist = delta.magnitude;
+            if (dist < 2.2f) return false;
+
+            if (TryRaycastIgnoringSelf(origin, delta / dist, dist + 1f, out RaycastHit hit))
+            {
+                // 바로 코앞 벽(2.2m 이내)에 총구가 막혀 있으면 헛사격 대신 이동 우선
+                if (hit.distance < 2.2f) return false;
+                // 맞은 장애물이 플레이어 엄폐물 주변(8m 이내)이어야 의미 있는 제압 사격으로 판단
+                float hitToPlayer = Vector3.Distance(hit.point, coverGroundPos);
+                return hitToPlayer <= 8.5f;
+            }
+            return true;
         }
 
         private void TickSniperAim(Vector3 playerAim)
@@ -718,7 +1094,8 @@ namespace DeliveryService.Woong.Ch4
             if (sniperLockProgress >= 1f && Time.time >= nextShotTime)
             {
                 sniperLockProgress = 0f;
-                nextShotTime = Time.time + 2.4f;
+                // 저격소총: 기본보다 살짝 느린 발사속도 + 매우 강한 대미지
+                nextShotTime = Time.time + 2.35f;
                 FireSniperShot(muzzlePos, sniperAimPoint, hitsPlayer);
             }
         }
@@ -732,17 +1109,35 @@ namespace DeliveryService.Woong.Ch4
                 GunShotFeedback.Fire(weaponInstance.transform, muzzlePoint.localPosition, null);
             }
 
+            Vector3 chestOrigin = transform.position + Vector3.up * 1.42f;
             Vector3 dir = (targetPoint - origin).normalized;
             Vector3 end = origin + dir * EffectiveCombatRange;
             bool hitPlayer = false;
+            var playerTf = Ch4CombatCoordinator.Instance?.PlayerTransform;
 
-            if (Physics.Raycast(origin, dir, out RaycastHit hit, EffectiveCombatRange, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            // 총구가 벽 안에 파묻혀 있거나 양방향 벽 차폐에 걸리면 즉시 벽에서 차단
+            if (IsSegmentBlockedByWall(chestOrigin, origin, playerTf, out RaycastHit muzzleWall))
+            {
+                PrologueTracer.Spawn(chestOrigin, muzzleWall.point, new Color(1f, 0.22f, 0.12f));
+                BulletImpactFeedback.Play(muzzleWall);
+                return;
+            }
+
+            if (TryRaycastIgnoringSelf(origin, dir, EffectiveCombatRange, out RaycastHit hit))
             {
                 end = hit.point;
-                var playerTf = Ch4CombatCoordinator.Instance?.PlayerTransform;
                 if (playerTf != null && hit.transform.IsChildOf(playerTf))
                 {
-                    hitPlayer = true;
+                    // 단면 벽 뒷면 관통 방지용 역방향 재검증
+                    if (!IsSegmentBlockedByWall(hit.point, origin, playerTf, out RaycastHit revWall))
+                    {
+                        hitPlayer = true;
+                    }
+                    else
+                    {
+                        end = revWall.point;
+                        BulletImpactFeedback.Play(revWall);
+                    }
                 }
                 else
                 {
@@ -752,76 +1147,106 @@ namespace DeliveryService.Woong.Ch4
 
             PrologueTracer.Spawn(origin, end, new Color(1f, 0.22f, 0.12f));
 
-            if (hitPlayer || (aimedOnPlayer && HasLineOfSight(GetPlayerTargetPoint()) && Vector3.Distance(targetPoint, GetPlayerTargetPoint()) < 1.0f))
+            Vector3 currentPlayerAim = GetPlayerTargetPoint();
+            bool verifiedClearToPlayer = playerTf != null
+                                         && !IsSegmentBlockedByWall(chestOrigin, currentPlayerAim, playerTf, out _)
+                                         && !IsSegmentBlockedByWall(origin, currentPlayerAim, playerTf, out _);
+
+            if (verifiedClearToPlayer && (hitPlayer || (aimedOnPlayer && Vector3.Distance(targetPoint, currentPlayerAim) < 0.85f)))
             {
-                Ch4CombatCoordinator.Instance?.PlayerVitality?.ReceiveDamage(32, dir, false);
+                Ch4CombatCoordinator.Instance?.PlayerVitality?.ReceiveDamage(48, dir, false);
             }
         }
 
-        private void TryFireWeaponBurst(Vector3 playerAim)
+        private void TryFireWeaponBurst(Vector3 targetAim, bool allowSuppressive = false)
         {
             if (Time.time < nextShotTime || burstShotsLeft <= 0) return;
 
-            Vector3 flat = playerAim - transform.position;
+            Vector3 flat = targetAim - transform.position;
             flat.y = 0f;
-            if (flat.sqrMagnitude > 0.01f && Vector3.Angle(transform.forward, flat) > 22f) return;
-            if (!HasLineOfSight(playerAim)) return;
+            if (flat.sqrMagnitude > 0.01f && Vector3.Angle(transform.forward, flat) > 25f) return;
+            if (!allowSuppressive && !HasLineOfSight(targetAim)) return;
 
             var coord = Ch4CombatCoordinator.Instance;
             if (coord != null && !coord.RequestShotPermission(this)) return;
 
             burstShotsLeft--;
 
+            // 엄폐물 제압 사격 시에는 엄폐물 상단·측면 가장자리를 훑듯 조준해 피탄 효과와 압박감을 높인다.
+            Vector3 fireAim = allowSuppressive
+                ? targetAim + transform.right * Random.Range(-0.55f, 0.55f) + Vector3.up * Random.Range(-0.12f, 0.35f)
+                : targetAim;
+
             switch (weaponType)
             {
                 case Ch4EnemyWeaponType.Pistol:
-                    FireProjectileTracer(playerAim, 10, 0.36f, 0.65f, new Color(1f, 0.72f, 0.25f));
+                    // 권총: 기본 대미지(10), 기본 발사속도
+                    FireProjectileTracer(fireAim, 10, 0.38f, 0.65f, new Color(1f, 0.72f, 0.25f), allowSuppressive);
                     GunshotSound.Play(gameObject, true);
                     rig.AddRecoilKick(0.85f);
-                    nextShotTime = Time.time + (burstShotsLeft > 0 ? 0.28f : Random.Range(1.6f, 2.4f));
+                    nextShotTime = Time.time + (burstShotsLeft > 0 ? 0.38f : Random.Range(1.45f, 2.0f));
                     break;
 
                 case Ch4EnemyWeaponType.Rifle:
-                    FireProjectileTracer(playerAim, 9, 0.30f, 0.78f, new Color(1f, 0.65f, 0.18f));
+                    // 라이플: 빠른 발사속도(0.13초 연사), 권총보다 살짝 높은 대미지(13)
+                    FireProjectileTracer(fireAim, 13, 0.32f, 0.74f, new Color(1f, 0.62f, 0.18f), allowSuppressive);
                     GunshotSound.Play(gameObject, true);
                     rig.AddRecoilKick(0.65f);
-                    nextShotTime = Time.time + (burstShotsLeft > 0 ? 0.12f : Random.Range(1.8f, 2.7f));
+                    nextShotTime = Time.time + (burstShotsLeft > 0 ? 0.13f : Random.Range(1.10f, 1.55f));
                     break;
 
                 case Ch4EnemyWeaponType.Shotgun:
-                    FireShotgunBlast(playerAim);
+                    // 샷건: 기본보다 살짝 느린 발사속도, 강한 대미지(26~30)
+                    FireShotgunBlast(fireAim);
                     Ch4SharedAssets.PlayOneShotAt(Ch4SharedAssets.ShotgunBlastClip, transform.position, 0.8f, Random.Range(0.94f, 1.06f));
                     rig.AddRecoilKick(1.45f);
-                    nextShotTime = Time.time + Random.Range(1.75f, 2.45f);
+                    nextShotTime = Time.time + Random.Range(2.15f, 2.65f);
                     break;
             }
         }
 
         private void FireShotgunBlast(Vector3 playerAim)
         {
-            Vector3 origin = muzzlePoint != null ? muzzlePoint.position : transform.position + Vector3.up * 1.4f;
+            Vector3 chestOrigin = transform.position + Vector3.up * 1.4f;
+            Vector3 origin = muzzlePoint != null ? muzzlePoint.position : chestOrigin;
             if (weaponInstance != null && muzzlePoint != null)
             {
                 GunShotFeedback.Fire(weaponInstance.transform, muzzlePoint.localPosition, null);
             }
 
+            var playerTf = Ch4CombatCoordinator.Instance?.PlayerTransform;
+            if (IsSegmentBlockedByWall(chestOrigin, origin, playerTf, out RaycastHit muzzleWall))
+            {
+                PrologueTracer.Spawn(chestOrigin, muzzleWall.point, new Color(1f, 0.52f, 0.15f));
+                BulletImpactFeedback.Play(muzzleWall);
+                return;
+            }
+
             int pellets = 6;
             bool damagedPlayer = false;
-            var playerTf = Ch4CombatCoordinator.Instance?.PlayerTransform;
             float dist = Vector3.Distance(origin, playerAim);
+            float maxRange = Mathf.Max(32f, EffectiveCombatRange + 6f);
 
             for (int i = 0; i < pellets; i++)
             {
-                Vector3 spreadOffset = Random.insideUnitSphere * Mathf.Lerp(0.35f, 1.4f, Mathf.Clamp01(dist / 14f));
+                Vector3 spreadOffset = Random.insideUnitSphere * Mathf.Lerp(0.28f, 1.15f, Mathf.Clamp01(dist / 24f));
                 Vector3 dir = (playerAim + spreadOffset - origin).normalized;
-                Vector3 end = origin + dir * 24f;
+                Vector3 end = origin + dir * maxRange;
 
-                if (Physics.Raycast(origin, dir, out RaycastHit hit, 24f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                if (TryRaycastIgnoringSelf(origin, dir, maxRange, out RaycastHit hit))
                 {
                     end = hit.point;
                     if (playerTf != null && hit.transform.IsChildOf(playerTf))
                     {
-                        damagedPlayer = true;
+                        if (!IsSegmentBlockedByWall(hit.point, origin, playerTf, out RaycastHit revWall))
+                        {
+                            damagedPlayer = true;
+                        }
+                        else
+                        {
+                            end = revWall.point;
+                            if (i == 0) BulletImpactFeedback.Play(revWall);
+                        }
                     }
                     else if (i == 0)
                     {
@@ -832,54 +1257,93 @@ namespace DeliveryService.Woong.Ch4
                 PrologueTracer.Spawn(origin, end, new Color(1f, 0.52f, 0.15f));
             }
 
-            if (damagedPlayer)
+            if (damagedPlayer && playerTf != null && !IsSegmentBlockedByWall(chestOrigin, GetPlayerTargetPoint(), playerTf, out _))
             {
-                int dmg = dist < 7f ? 22 : 14;
+                int dmg = dist < 9f ? 30 : 26;
                 Ch4CombatCoordinator.Instance?.PlayerVitality?.ReceiveDamage(dmg, (playerAim - origin).normalized, false);
             }
         }
 
-        private void FireProjectileTracer(Vector3 playerAim, int damage, float baseHitChance, float missRadius, Color tracerColor)
+        private void FireProjectileTracer(Vector3 aimPos, int damage, float baseHitChance, float missRadius, Color tracerColor, bool isSuppressive)
         {
-            Vector3 origin = muzzlePoint != null ? muzzlePoint.position : transform.position + Vector3.up * 1.4f;
+            Vector3 chestOrigin = transform.position + Vector3.up * 1.4f;
+            Vector3 origin = muzzlePoint != null ? muzzlePoint.position : chestOrigin;
             if (weaponInstance != null && muzzlePoint != null)
             {
                 GunShotFeedback.Fire(weaponInstance.transform, muzzlePoint.localPosition, null);
             }
 
-            // 플레이어가 엄폐 중이고 피킹 중이 아니면 명중률 대폭 감소
             var playerTf = Ch4CombatCoordinator.Instance?.PlayerTransform;
             var playerCover = playerTf != null ? playerTf.GetComponent<Ch4PlayerCover>() : null;
+
+            // 총구가 벽 내부로 살짝 들어간 경우 벽을 뚫고 쏘지 못하도록 차단
+            if (IsSegmentBlockedByWall(chestOrigin, origin, playerTf, out RaycastHit muzzleWall))
+            {
+                PrologueTracer.Spawn(chestOrigin, muzzleWall.point, tracerColor);
+                BulletImpactFeedback.Play(muzzleWall);
+                return;
+            }
+
+            Vector3 currentPlayerAim = GetPlayerTargetPoint();
+            bool clearToLivePlayer = playerTf != null
+                                     && !IsSegmentBlockedByWall(chestOrigin, currentPlayerAim, playerTf, out _)
+                                     && !IsSegmentBlockedByWall(origin, currentPlayerAim, playerTf, out _);
+
+            // 제압 사격(벽/엄폐물 뒤 숨은 상태)에서는 의도적 유도 명중을 절대 허용하지 않고, 실제 총알 레이가 플레이어를 맞혔을 때만 피격 처리한다.
             float hitChance = (playerCover != null && playerCover.IsInCover && !playerCover.IsPeeking)
                 ? baseHitChance * 0.2f
                 : baseHitChance;
 
-            bool intendedHit = Random.value < hitChance;
+            bool intendedHit = !isSuppressive && clearToLivePlayer && Random.value < hitChance;
             Vector3 targetPoint = intendedHit
-                ? playerAim
-                : playerAim + transform.right * Random.Range(-missRadius, missRadius) + Vector3.up * Random.Range(-0.2f, 0.45f);
+                ? currentPlayerAim
+                : aimPos + transform.right * Random.Range(-missRadius, missRadius) + Vector3.up * Random.Range(-0.2f, 0.45f);
 
             Vector3 dir = (targetPoint - origin).normalized;
             float dist = Vector3.Distance(origin, targetPoint) + 2f;
             Vector3 end = targetPoint;
+            bool actuallyHitPlayer = false;
 
-            if (Physics.Raycast(origin, dir, out RaycastHit hit, dist, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            if (TryRaycastIgnoringSelf(origin, dir, dist, out RaycastHit hit))
             {
-                if (!hit.transform.IsChildOf(transform))
+                // 단면 벽 뒷면(Backface) 관통 여부를 역방향 레이로 한 번 더 검사
+                if (IsSegmentBlockedByWall(hit.point, origin, playerTf, out RaycastHit revWall))
+                {
+                    end = revWall.point;
+                    BulletImpactFeedback.Play(revWall);
+                }
+                else
                 {
                     end = hit.point;
-                    bool hitPlayer = playerTf != null && hit.transform.IsChildOf(playerTf);
-                    if (!hitPlayer)
+                    if (playerTf != null && hit.transform.IsChildOf(playerTf))
                     {
-                        intendedHit = false;
+                        actuallyHitPlayer = true;
+                    }
+                    else
+                    {
                         BulletImpactFeedback.Play(hit);
                     }
+                }
+            }
+            else if (intendedHit && clearToLivePlayer)
+            {
+                // Q/E 피킹 등으로 카메라(머리)만 살짝 내밀어 CharacterController를 살짝 비껴간 직접 조준탄인 경우에도
+                // 사선상 양방향 벽 차폐가 0임을 재확인한 뒤에만 피격 인정 (벽/엄폐물 관통은 100% 차단)
+                if (!IsSegmentBlockedByWall(origin, currentPlayerAim, playerTf, out RaycastHit wallCheck))
+                {
+                    actuallyHitPlayer = true;
+                }
+                else
+                {
+                    end = wallCheck.point;
+                    BulletImpactFeedback.Play(wallCheck);
                 }
             }
 
             PrologueTracer.Spawn(origin, end, tracerColor);
 
-            if (intendedHit)
+            // 오직 벽/엄폐물 차폐가 없는 상태에서 실제로 플레이어에 도달한 탄환만 대미지 적용
+            if (actuallyHitPlayer && clearToLivePlayer)
             {
                 Ch4CombatCoordinator.Instance?.PlayerVitality?.ReceiveDamage(damage, dir, false);
             }
@@ -890,7 +1354,7 @@ namespace DeliveryService.Woong.Ch4
             switch (type)
             {
                 case Ch4EnemyWeaponType.Pistol: return 3;
-                case Ch4EnemyWeaponType.Rifle: return 4;
+                case Ch4EnemyWeaponType.Rifle: return 5;
                 case Ch4EnemyWeaponType.Shotgun: return 1;
                 default: return 2;
             }
@@ -898,16 +1362,77 @@ namespace DeliveryService.Woong.Ch4
 
         private bool HasLineOfSight(Vector3 targetPoint)
         {
-            Vector3 origin = transform.position + Vector3.up * (1.42f - rig.CrouchWeight * 0.42f);
-            Vector3 delta = targetPoint - origin;
-            float dist = delta.magnitude;
-            if (dist < 0.2f) return true;
+            return HasLineOfSightFrom(transform.position, targetPoint, rig.CrouchWeight * 0.42f);
+        }
 
-            var hits = Physics.RaycastAll(origin, delta / dist, dist, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
-            if (hits == null || hits.Length == 0) return true;
+        private bool HasLineOfSightFrom(Vector3 fromFeetPos, Vector3 targetPoint, float crouchDrop = 0f)
+        {
+            Vector3 origin = fromFeetPos + Vector3.up * (1.42f - crouchDrop);
+            var playerTf = Ch4CombatCoordinator.Instance?.PlayerTransform;
+            return !IsSegmentBlockedByWall(origin, targetPoint, playerTf, out _);
+        }
+
+        /// <summary>
+        /// 두 지점 사이에 벽·엄폐물 등 장애물이 있는지 정방향 + 역방향 양방향 레이캐스트로 검사한다.
+        /// (단면 MeshCollider 벽의 뒷면 통과까지 100% 차단한다.)
+        /// </summary>
+        private bool IsSegmentBlockedByWall(Vector3 from, Vector3 to, Transform ignorePlayerTf, out RaycastHit blockingHit)
+        {
+            blockingHit = default;
+            Vector3 delta = to - from;
+            float dist = delta.magnitude;
+            if (dist < 0.05f) return false;
+            Vector3 dir = delta / dist;
+
+            // 1) 정방향 검사 (from -> to)
+            if (TryRaycastIgnoringSelfAndPlayer(from, dir, dist, ignorePlayerTf, out RaycastHit fwdHit))
+            {
+                blockingHit = fwdHit;
+                return true;
+            }
+
+            // 2) 역방향 검사 (to -> from): 단면 메쉬 벽의 뒷면을 통과하는 경우까지 완전 차단
+            if (TryRaycastIgnoringSelfAndPlayer(to, -dir, dist, ignorePlayerTf, out RaycastHit revHit))
+            {
+                blockingHit = revHit;
+                return true;
+            }
+
+            return false;
+        }
+
+        private bool TryRaycastIgnoringSelfAndPlayer(Vector3 origin, Vector3 dir, float maxDistance, Transform playerTf, out RaycastHit nearestHit)
+        {
+            nearestHit = default;
+            var hits = Physics.RaycastAll(origin, dir, maxDistance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            if (hits == null || hits.Length == 0) return false;
 
             float nearestDist = float.MaxValue;
-            Transform nearestTf = null;
+            bool found = false;
+            for (int i = 0; i < hits.Length; i++)
+            {
+                var h = hits[i];
+                if (h.collider == null || h.collider.isTrigger) continue;
+                if (h.transform.IsChildOf(transform)) continue;
+                if (playerTf != null && h.transform.IsChildOf(playerTf)) continue;
+                if (h.distance < nearestDist)
+                {
+                    nearestDist = h.distance;
+                    nearestHit = h;
+                    found = true;
+                }
+            }
+            return found;
+        }
+
+        private bool TryRaycastIgnoringSelf(Vector3 origin, Vector3 dir, float maxDistance, out RaycastHit nearestHit)
+        {
+            nearestHit = default;
+            var hits = Physics.RaycastAll(origin, dir, maxDistance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            if (hits == null || hits.Length == 0) return false;
+
+            float nearestDist = float.MaxValue;
+            bool found = false;
             for (int i = 0; i < hits.Length; i++)
             {
                 var h = hits[i];
@@ -915,13 +1440,11 @@ namespace DeliveryService.Woong.Ch4
                 if (h.distance < nearestDist)
                 {
                     nearestDist = h.distance;
-                    nearestTf = h.transform;
+                    nearestHit = h;
+                    found = true;
                 }
             }
-
-            if (nearestTf == null) return true;
-            var playerTf = Ch4CombatCoordinator.Instance?.PlayerTransform;
-            return playerTf != null && nearestTf.IsChildOf(playerTf);
+            return found;
         }
 
         private void MoveToward(Vector3 destination, float speed)
@@ -1231,8 +1754,15 @@ namespace DeliveryService.Woong.Ch4
             }
             else
             {
-                // 피격 반응: 엄폐 대기 중이었으면 즉시 대응
-                rig.AddRecoilKick(0.7f);
+                // 아직 미발각 상태였더라도 피격되면 즉시 플레이어 위치를 파악하고 반격 태세에 들어간다.
+                if (CombatActive && !HasDetectedPlayer)
+                {
+                    AlertDetectPlayer();
+                    var p = Ch4CombatCoordinator.Instance?.PlayerTransform;
+                    if (p != null) FacePointImmediate(p.position);
+                }
+                rig.AddRecoilKick(0.65f);
+                rig.TriggerHitFlinch(info.IsHeadshot ? 1.0f : 0.65f);
             }
 
             return true;
@@ -1242,8 +1772,10 @@ namespace DeliveryService.Woong.Ch4
         {
             IsAlive = false;
             CombatActive = false;
+            HasDetectedPlayer = false;
             IsAmbushVulnerable = false;
             if (sniperLaser != null) sniperLaser.enabled = false;
+            Ch4HighlightOutline.SetOutline(gameObject, false, Color.red);
             ReleaseCover();
             Ch4CombatCoordinator.Instance?.ReleaseShotSlot(this);
 

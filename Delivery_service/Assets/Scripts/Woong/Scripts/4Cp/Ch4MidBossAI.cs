@@ -57,6 +57,7 @@ namespace DeliveryService.Woong.Ch4
 
         public bool IsAlive => State != BossState.Dead;
         public bool CombatActive { get; private set; }
+        public bool HasDetectedPlayer => CombatActive && IsAlive;
         public BossState State { get; private set; } = BossState.Inactive;
         public int CurrentHealth { get; private set; }
         public float HealthRatio => Mathf.Clamp01(CurrentHealth / (float)Mathf.Max(1, maxHealth));
@@ -555,7 +556,8 @@ namespace DeliveryService.Woong.Ch4
 
         private void FireBossPistol(Vector3 playerAim)
         {
-            Vector3 origin = pistolMuzzle != null ? pistolMuzzle.position : transform.position + Vector3.up * 1.45f;
+            Vector3 chestOrigin = transform.position + Vector3.up * 1.45f;
+            Vector3 origin = pistolMuzzle != null ? pistolMuzzle.position : chestOrigin;
             rig.AddRecoilKick(0.95f);
             GunshotSound.Play(gameObject, true);
             if (pistolInstance != null && pistolMuzzle != null)
@@ -565,32 +567,65 @@ namespace DeliveryService.Woong.Ch4
 
             var playerTf = Ch4CombatCoordinator.Instance?.PlayerTransform;
             var playerCover = playerTf != null ? playerTf.GetComponent<Ch4PlayerCover>() : null;
-            float hitChance = (playerCover != null && playerCover.IsInCover && !playerCover.IsPeeking) ? 0.12f : 0.44f;
 
-            bool hitIntended = UnityEngine.Random.value < hitChance;
+            if (IsSegmentBlockedByWall(chestOrigin, origin, playerTf, out RaycastHit muzzleWall))
+            {
+                PrologueTracer.Spawn(chestOrigin, muzzleWall.point, new Color(1f, 0.52f, 0.18f));
+                BulletImpactFeedback.Play(muzzleWall);
+                return;
+            }
+
+            bool clearToPlayer = playerTf != null
+                                 && !IsSegmentBlockedByWall(chestOrigin, playerAim, playerTf, out _)
+                                 && !IsSegmentBlockedByWall(origin, playerAim, playerTf, out _);
+
+            float hitChance = (playerCover != null && playerCover.IsInCover && !playerCover.IsPeeking) ? 0.12f : 0.44f;
+            bool hitIntended = clearToPlayer && UnityEngine.Random.value < hitChance;
             Vector3 target = hitIntended
                 ? playerAim
                 : playerAim + transform.right * UnityEngine.Random.Range(-0.75f, 0.75f) + Vector3.up * UnityEngine.Random.Range(-0.15f, 0.35f);
 
             Vector3 dir = (target - origin).normalized;
+            float rayDist = Vector3.Distance(origin, target) + 3f;
             Vector3 end = target;
+            bool actuallyHitPlayer = false;
 
-            if (Physics.Raycast(origin, dir, out RaycastHit hit, Vector3.Distance(origin, target) + 3f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            if (TryRaycastIgnoringSelf(origin, dir, rayDist, out RaycastHit hit))
             {
-                if (!hit.transform.IsChildOf(transform))
+                if (IsSegmentBlockedByWall(hit.point, origin, playerTf, out RaycastHit revWall))
+                {
+                    end = revWall.point;
+                    BulletImpactFeedback.Play(revWall);
+                }
+                else
                 {
                     end = hit.point;
-                    if (playerTf != null && !hit.transform.IsChildOf(playerTf))
+                    if (playerTf != null && hit.transform.IsChildOf(playerTf))
                     {
-                        hitIntended = false;
+                        actuallyHitPlayer = true;
+                    }
+                    else
+                    {
                         BulletImpactFeedback.Play(hit);
                     }
+                }
+            }
+            else if (hitIntended && clearToPlayer)
+            {
+                if (!IsSegmentBlockedByWall(origin, playerAim, playerTf, out RaycastHit wallCheck))
+                {
+                    actuallyHitPlayer = true;
+                }
+                else
+                {
+                    end = wallCheck.point;
+                    BulletImpactFeedback.Play(wallCheck);
                 }
             }
 
             PrologueTracer.Spawn(origin, end, new Color(1f, 0.52f, 0.18f));
 
-            if (hitIntended)
+            if (actuallyHitPlayer && clearToPlayer)
             {
                 Ch4CombatCoordinator.Instance?.PlayerVitality?.ReceiveDamage(14, dir, false);
             }
@@ -929,25 +964,70 @@ namespace DeliveryService.Woong.Ch4
             Vector3 target = Ch4CombatCoordinator.Instance != null
                 ? Ch4CombatCoordinator.Instance.GetPlayerAimPoint()
                 : playerTf.position + Vector3.up * 1.2f;
-            Vector3 delta = target - origin;
-            float dist = delta.magnitude;
-            if (dist < 0.2f) return true;
+            return !IsSegmentBlockedByWall(origin, target, playerTf, out _);
+        }
 
-            var hits = Physics.RaycastAll(origin, delta / dist, dist, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        private bool IsSegmentBlockedByWall(Vector3 from, Vector3 to, Transform ignorePlayerTf, out RaycastHit blockingHit)
+        {
+            blockingHit = default;
+            Vector3 delta = to - from;
+            float dist = delta.magnitude;
+            if (dist < 0.05f) return false;
+            Vector3 dir = delta / dist;
+
+            if (TryRaycastIgnoringSelfAndPlayer(from, dir, dist, ignorePlayerTf, out RaycastHit fwdHit))
+            {
+                blockingHit = fwdHit;
+                return true;
+            }
+            if (TryRaycastIgnoringSelfAndPlayer(to, -dir, dist, ignorePlayerTf, out RaycastHit revHit))
+            {
+                blockingHit = revHit;
+                return true;
+            }
+            return false;
+        }
+
+        private bool TryRaycastIgnoringSelf(Vector3 origin, Vector3 dir, float maxDist, out RaycastHit nearestHit)
+        {
+            nearestHit = default;
+            var hits = Physics.RaycastAll(origin, dir, maxDist, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
             float nearestDist = float.MaxValue;
-            Transform nearestTf = null;
+            bool found = false;
             for (int i = 0; i < hits.Length; i++)
             {
                 var h = hits[i];
-                if (h.collider == null || h.transform.IsChildOf(transform)) continue;
+                if (h.collider == null || h.collider.isTrigger || h.transform.IsChildOf(transform)) continue;
                 if (h.distance < nearestDist)
                 {
                     nearestDist = h.distance;
-                    nearestTf = h.transform;
+                    nearestHit = h;
+                    found = true;
                 }
             }
+            return found;
+        }
 
-            return nearestTf == null || nearestTf.IsChildOf(playerTf);
+        private bool TryRaycastIgnoringSelfAndPlayer(Vector3 origin, Vector3 dir, float maxDist, Transform playerTf, out RaycastHit nearestHit)
+        {
+            nearestHit = default;
+            var hits = Physics.RaycastAll(origin, dir, maxDist, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            float nearestDist = float.MaxValue;
+            bool found = false;
+            for (int i = 0; i < hits.Length; i++)
+            {
+                var h = hits[i];
+                if (h.collider == null || h.collider.isTrigger) continue;
+                if (h.transform.IsChildOf(transform)) continue;
+                if (playerTf != null && h.transform.IsChildOf(playerTf)) continue;
+                if (h.distance < nearestDist)
+                {
+                    nearestDist = h.distance;
+                    nearestHit = h;
+                    found = true;
+                }
+            }
+            return found;
         }
 
         private void ResolveHorizontalWallDepenetration()

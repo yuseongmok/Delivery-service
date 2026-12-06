@@ -6,8 +6,10 @@ namespace DeliveryService.Woong.Ch4
     /// <summary>
     /// 플레이어 Z 키 은엄폐 시스템.
     /// - 근처의 Ch4CoverObject 또는 일반 허리/가슴 높이 오브젝트(콜라이더)를 자동 탐색해 붙는다.
-    /// - 엄폐 중에는 자동으로 낮게 웅크려 총알을 피하고, 좌클릭(사격) / 우클릭(조준) 시 자동으로 고개를 내밀어 피킹 사격한다.
-    /// - A/D로 엄폐물 벽면을 따라 슬라이드 이동하고, Z 재입력 / 점프 / 뒤로 빼기(S)로 엄폐를 해제한다.
+    /// - 엄폐 중에는 자동으로 낮게 웅크려 총알을 피하고,
+    ///   A/D로 엄폐물 양옆 끝(코너)까지 부드럽게 이동해 시야를 확보할 수 있다.
+    /// - Q/E로 좌/우 기울이기 측면 피킹(높은 벽·기둥 옆 포함), 좌/우클릭으로 상단/측면 피킹 사격을 지원한다.
+    /// - Z 재입력 / 점프 / 뒤로 빼기(S)로 엄폐를 해제한다.
     /// </summary>
     public sealed class Ch4PlayerCover : MonoBehaviour
     {
@@ -19,16 +21,21 @@ namespace DeliveryService.Woong.Ch4
         [Range(0.35f, 1.0f)] public float wallStandOff = 0.62f;
         [Tooltip("엄폐물로 이동(스냅)하는 속도")]
         [Min(3f)] public float snapMoveSpeed = 10f;
-        [Tooltip("엄폐 상태에서 A/D 슬라이드 이동 속도")]
-        [Min(1f)] public float coverSlideSpeed = 2.6f;
+        [Tooltip("엄폐 상태에서 A/D 좌우 이동 속도")]
+        [Min(1f)] public float coverSlideSpeed = 3.4f;
+        [Tooltip("엄폐물 좌/우 끝(코너)에서 시야 확보를 위해 더 나갈 수 있는 여유 폭")]
+        [Range(0f, 0.45f)] public float cornerEdgeAllowance = 0.26f;
 
         [Header("엄폐 자세 / 피킹 높이")]
         [Range(0.25f, 0.9f)] public float coverCrouchDrop = 0.62f;
         [Range(0f, 0.35f)] public float peekLiftOffset = 0.08f;
-        [Range(0f, 0.35f)] public float peekForwardOffset = 0.16f;
+        [Range(0f, 0.35f)] public float peekForwardOffset = 0.18f;
 
         public bool IsInCover { get; private set; }
         public bool IsPeeking { get; private set; }
+        public bool IsSidePeeking { get; private set; }
+        public bool AtLeftCorner { get; private set; }
+        public bool AtRightCorner { get; private set; }
         public bool HasNearbyCover { get; private set; }
         public float CoverBlend { get; private set; }
         public float PeekBlend { get; private set; }
@@ -105,6 +112,9 @@ namespace DeliveryService.Woong.Ch4
             CoverNormal = normal;
             IsInCover = true;
             IsPeeking = false;
+            IsSidePeeking = false;
+            AtLeftCorner = false;
+            AtRightCorner = false;
             backHoldTimer = 0f;
         }
 
@@ -112,6 +122,9 @@ namespace DeliveryService.Woong.Ch4
         {
             IsInCover = false;
             IsPeeking = false;
+            IsSidePeeking = false;
+            AtLeftCorner = false;
+            AtRightCorner = false;
             activeCoverCollider = null;
             backHoldTimer = 0f;
         }
@@ -147,32 +160,48 @@ namespace DeliveryService.Woong.Ch4
                 backHoldTimer = 0f;
             }
 
-            // 조준(우클릭) 또는 사격(좌클릭) 시 자동으로 엄폐 위로 고개 내밀기(피킹)
+            // 조준(우클릭) · 사격(좌클릭) · Q/E 좌우 기울이기 시 엄폐 피킹 활성화
             bool wantsShootOrAim = Ch4Input.MouseHeld(1) || Ch4Input.MouseHeld(0);
-            IsPeeking = wantsShootOrAim;
+            bool wantsSideLean = motor != null && Mathf.Abs(motor.LeanInput) > 0.1f;
+            IsSidePeeking = wantsSideLean;
+            IsPeeking = wantsShootOrAim || wantsSideLean;
 
-            // 엄폐 표면 법선을 기준으로 좌/우 슬라이드
+            // 엄폐 표면 법선을 기준으로 좌/우 슬라이드 방향 계산 (카메라 시선 기준 A=좌, D=우)
             Vector3 wallRight = Vector3.Cross(Vector3.up, CoverNormal).normalized;
-            // 플레이어 카메라 방향과 맞춰 A/D가 직관적으로 좌/우가 되도록 부호 보정
             Transform cam = motor != null && motor.PlayerCamera != null ? motor.PlayerCamera.transform : transform;
             if (Vector3.Dot(wallRight, cam.right) < 0f) wallRight = -wallRight;
 
             if (Mathf.Abs(axis.x) > 0.05f && controller != null && controller.enabled)
             {
-                Vector3 slideDelta = wallRight * (axis.x * coverSlideSpeed * Time.deltaTime);
-                Vector3 nextPos = coverAnchorPos + slideDelta;
+                float moveSign = Mathf.Sign(axis.x);
+                Vector3 slideDir = wallRight * moveSign;
+                float stepDist = Mathf.Abs(axis.x) * coverSlideSpeed * Time.deltaTime;
+                Vector3 nextPos = coverAnchorPos + slideDir * stepDist;
 
-                // 슬라이드할 위치 앞쪽에도 엄폐물이 유지되는지 체크
-                Vector3 probeOrigin = new Vector3(nextPos.x, transform.position.y + 0.55f, nextPos.z);
-                if (Physics.Raycast(probeOrigin, -CoverNormal, out RaycastHit wallHit, wallStandOff + 0.65f, coverLayerMask, QueryTriggerInteraction.Ignore)
-                    && !IsOwnOrCharacter(wallHit.collider))
+                // 옆 방향에 직교하는 다른 벽/장애물이 가로막지 않는지 체크
+                bool sideBlocked = IsBlockedSideways(transform.position, slideDir, stepDist + 0.36f);
+                if (!sideBlocked)
                 {
-                    Vector3 newNormal = new Vector3(wallHit.normal.x, 0f, wallHit.normal.z);
-                    if (newNormal.sqrMagnitude > 0.01f) CoverNormal = newNormal.normalized;
-                    coverAnchorPos = new Vector3(wallHit.point.x, transform.position.y, wallHit.point.z) + CoverNormal * wallStandOff;
-                    activeCoverCollider = wallHit.collider;
+                    // 1) 진행 지점 정면(허리/가슴 높이)에 엄폐 벽이 계속 이어지는 경우: 벽면을 따라 부드럽게 이동
+                    if (ProbeCoverWallAt(nextPos, -CoverNormal, out RaycastHit wallHit))
+                    {
+                        Vector3 newNormal = new Vector3(wallHit.normal.x, 0f, wallHit.normal.z);
+                        if (newNormal.sqrMagnitude > 0.01f) CoverNormal = newNormal.normalized;
+                        coverAnchorPos = new Vector3(wallHit.point.x, transform.position.y, wallHit.point.z) + CoverNormal * wallStandOff;
+                        activeCoverCollider = wallHit.collider;
+                    }
+                    // 2) 엄폐물 양쪽 끝(코너)에 도달한 경우: cornerEdgeAllowance 만큼 끝자락까지 나가 시야를 확보할 수 있게 허용
+                    else if (cornerEdgeAllowance > 0.01f
+                             && ProbeCoverWallAt(nextPos - slideDir * cornerEdgeAllowance, -CoverNormal, out _))
+                    {
+                        coverAnchorPos = new Vector3(nextPos.x, transform.position.y, nextPos.z);
+                    }
                 }
             }
+
+            // 현재 위치에서 좌/우 끝(코너 시야 확보 가능 지점) 여부 갱신
+            AtLeftCorner = !ProbeCoverWallAt(coverAnchorPos - wallRight * 0.55f, -CoverNormal, out _);
+            AtRightCorner = !ProbeCoverWallAt(coverAnchorPos + wallRight * 0.55f, -CoverNormal, out _);
 
             // 스냅 위치로 부드럽게 이동
             if (controller != null && controller.enabled)
@@ -186,15 +215,50 @@ namespace DeliveryService.Woong.Ch4
             }
         }
 
+        private bool ProbeCoverWallAt(Vector3 anchorPos, Vector3 towardWallDir, out RaycastHit validHit)
+        {
+            float probeDist = wallStandOff + 0.72f;
+            float[] heights = { 0.55f, 0.98f };
+            for (int i = 0; i < heights.Length; i++)
+            {
+                Vector3 origin = new Vector3(anchorPos.x, transform.position.y + heights[i], anchorPos.z);
+                if (Physics.Raycast(origin, towardWallDir, out RaycastHit hit, probeDist, coverLayerMask, QueryTriggerInteraction.Ignore)
+                    && !IsOwnOrCharacter(hit.collider)
+                    && Mathf.Abs(hit.normal.y) <= 0.45f)
+                {
+                    validHit = hit;
+                    return true;
+                }
+            }
+            validHit = default;
+            return false;
+        }
+
+        private bool IsBlockedSideways(Vector3 pos, Vector3 sideDir, float dist)
+        {
+            Vector3 origin = pos + Vector3.up * 0.75f;
+            var hits = Physics.SphereCastAll(origin, 0.24f, sideDir, dist, coverLayerMask, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < hits.Length; i++)
+            {
+                var h = hits[i];
+                if (h.collider == null || h.collider.isTrigger) continue;
+                if (IsOwnOrCharacter(h.collider)) continue;
+                if (Mathf.Abs(h.normal.y) > 0.6f) continue;
+                return true;
+            }
+            return false;
+        }
+
         /// <summary>
         /// 현재 엄폐/피킹에 따른 카메라 로컬 오프셋(수직 하강 + 피킹 시 복귀/전진)을 반환한다.
+        /// (Q/E 좌우 이동 및 각도 기울이기는 Ch4PlayerMotor에서 벽 충돌 검사 후 합산한다.)
         /// </summary>
         public Vector3 GetCameraLocalOffset()
         {
             if (CoverBlend <= 0.001f) return Vector3.zero;
             float crouchY = -coverCrouchDrop * CoverBlend * (1f - PeekBlend);
-            float peekY = peekLiftOffset * PeekBlend;
-            float peekZ = peekForwardOffset * PeekBlend;
+            float peekY = (IsSidePeeking ? peekLiftOffset * 0.55f : peekLiftOffset) * PeekBlend;
+            float peekZ = (IsSidePeeking ? peekForwardOffset * 1.15f : peekForwardOffset) * PeekBlend;
             return new Vector3(0f, crouchY + peekY, peekZ);
         }
 

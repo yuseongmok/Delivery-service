@@ -22,6 +22,7 @@ namespace DeliveryService.Woong.Ch4
         private float lastGlobalShotTime = -10f;
 
         public Ch4MidBossAI MidBoss => midBoss;
+        public IReadOnlyList<Ch4EnemyUnit> AllUnits => allUnits;
         public Transform PlayerTransform { get; private set; }
         public Ch4PlayerVitality PlayerVitality { get; private set; }
         public Ch4PlayerMotor PlayerMotor { get; private set; }
@@ -150,8 +151,11 @@ namespace DeliveryService.Woong.Ch4
             if (unit == null) return false;
             activeShooters.RemoveWhere(u => u == null || !u.IsAlive);
 
+            // 이미 사격 슬롯을 확보한 적의 연속 점사(예: 라이플 빠른 연사)는 글로벌 간격에 막히지 않도록 허용한다.
+            if (activeShooters.Contains(unit)) return true;
+
             if (Time.time - lastGlobalShotTime < minGlobalShotInterval) return false;
-            if (!activeShooters.Contains(unit) && activeShooters.Count >= maxSimultaneousShooters) return false;
+            if (activeShooters.Count >= maxSimultaneousShooters) return false;
 
             activeShooters.Add(unit);
             lastGlobalShotTime = Time.time;
