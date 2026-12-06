@@ -12,6 +12,12 @@ namespace DeliveryService.Mok
         ToppingInventory Inventory=>mission.previous.prison.player.GetComponent<ToppingInventory>();
         void Update(){
             if(mission.State!=PrisonKeysMission.Stage.Cook)return;
+            // 재료를 다 올리기 전에는 피자를 들 수 없다. 들어 올리면 바로 조리대에 되돌린다.
+            var held=Inventory.HeldPizza?Inventory.HeldPizza.GetComponent<Pizza>():null;
+            if(held&&!held.IsBaked){
+                var missing=System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Where(System.Linq.Enumerable.Append(mission.ingredients,medicine),i=>i&&!held.currentToppings.Contains(i.toppingName)));
+                if(missing.Length>0){mission.maker.Interact(Inventory);mission.ShowDiversionLine(string.Format(mission.dialogue.missingIngredients,string.Join(", ",System.Linq.Enumerable.Select(missing,i=>i.toppingName))));}
+            }
             foreach(var pizza in mission.maker.GetComponentsInChildren<Pizza>()){
                 if(!pizza.currentToppings.Contains(medicine.toppingName))continue;
                 var dose=pizza.GetComponent<PrisonPizzaDose>();

@@ -45,6 +45,12 @@ namespace DeliveryService.Mok
         [TextArea] public string medicineLate="민기: 수면제는 굽기 전에 재료와 함께 넣어야 해.";
         [TextArea] public string cook="민기: 재료를 올릴 때 수면제도 넣어. 다 만들면 오븐에서 구워서 가져가자.";
         [TextArea] public string wrongKey="맞지 않는 열쇠다. 다른 열쇠를 골라 보자.";
+        [TextArea] public string noiseWarning="쨍그랑! 주방에 소리가 울렸다… 소음 {0}/3";
+        [TextArea] public string noiseCaught="주방장: 내 신성한 주방에서 당장 꺼져!";
+        [TextArea] public string storeClosed="창고 문을 닫았다. 이제 민기와 합류하자.";
+        [TextArea] public string storeExposed="간수: 누가 털어갔어!";
+        [TextArea] public string storeRetry="문이 열려 있으면 들킨다. 재료를 챙기고 반드시 문을 닫자.";
+        [TextArea] public string missingIngredients="재료를 전부 올려야 피자를 들 수 있다 · 남은 재료: {0}";
         [TextArea] public string baked="민기: 잘 구워졌네. 접시에 담아서 직접 가져가자.";
         [TextArea] public string officeOpen="민기: 허락받았어. 간수장실 안으로 가자.";
         [TextArea] public string[] load={"민기: 접시에 담았어. 간수들에게 한 조각씩 나눠 주자."};

@@ -10,6 +10,7 @@ namespace DeliveryService.Mok.Saving
         public bool challenge;
         public string scene, savedUtc, checkpoint;
         public int chapterStep, substep;
+        public int prisonGrade;
         public bool restorePosition;
         public Vector3 position;
         public Quaternion rotation = Quaternion.identity, viewRotation = Quaternion.identity;

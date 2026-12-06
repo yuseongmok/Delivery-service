@@ -69,7 +69,7 @@ namespace DeliveryService.Mok {
             if(Noise>=.6f&&warning<=0)warning=1.5f;
             if(warning>0){warning-=Time.deltaTime;if(warning<=0&&Noise>=.35f){End(false);mission.TheftCaught();}}
         }
-        void AddNoise(float amount){Noise=Mathf.Clamp01(Noise+amount);if(Noise>=.6f&&Time.time>nextSound){audioFeedback.Jingle(.25f+Noise*.15f);nextSound=Time.time+.3f;}}
+        void AddNoise(float amount){Noise=Mathf.Clamp01(Noise+amount*(mission?mission.GradeGaugeScale:1));if(Noise>=.6f&&Time.time>nextSound){audioFeedback.Jingle(.25f+Noise*.15f);nextSound=Time.time+.3f;}}
         void LateUpdate(){
             if(!Playing||Time.timeScale<=0)return;
             float drop=State==Phase.Catch?Mathf.Clamp01(PhaseTime/catchSeconds)*.12f:0;
