@@ -123,6 +123,8 @@ namespace DeliveryService.Woong.Ch4
         private float sniperLockProgress;
         private float meleeSwingTimer;
         private bool meleeDamageApplied;
+        private bool isSlideKnockedDown;
+        private Coroutine slideRecoverRoutine;
         private Coroutine cleanupRoutine;
 
         private void Awake()
@@ -373,6 +375,12 @@ namespace DeliveryService.Woong.Ch4
                 StopCoroutine(cleanupRoutine);
                 cleanupRoutine = null;
             }
+            if (slideRecoverRoutine != null)
+            {
+                StopCoroutine(slideRecoverRoutine);
+                slideRecoverRoutine = null;
+            }
+            isSlideKnockedDown = false;
 
             IsAlive = true;
             CurrentHealth = MaxHealth;
@@ -487,7 +495,7 @@ namespace DeliveryService.Woong.Ch4
 
         private void Update()
         {
-            if (!IsAlive || Time.timeScale <= 0f) return;
+            if (!IsAlive || isSlideKnockedDown || Time.timeScale <= 0f) return;
 
             if (!CombatActive)
             {
@@ -974,8 +982,9 @@ namespace DeliveryService.Woong.Ch4
             if (moveDist < 2.0f || moveDist > 22f) return;
 
             float distToPlayer = Vector3.Distance(validPos, playerPos);
-            // 코앞 근거리 위치는 절대 선택하지 않는다.
+            // 코앞 근거리 위치 및 물가 위 위치는 절대 선택하지 않는다.
             if (distToPlayer < minDist || distToPlayer > maxDist) return;
+            if (IsPointOverWater(validPos)) return;
 
             if (IsTooCloseToOtherEnemy(validPos, 2.2f)) return;
 
@@ -1035,8 +1044,16 @@ namespace DeliveryService.Woong.Ch4
             rig.CrouchWeight = Mathf.MoveTowards(rig.CrouchWeight, 0.45f, Time.deltaTime * 5f);
             rig.IsAiming = true;
 
-            // 플레이어를 약간의 관성으로 추적해 플레이어가 달리기·은엄폐로 회피할 수 있게 한다.
-            sniperAimPoint = Vector3.Lerp(sniperAimPoint, playerAim, 1f - Mathf.Exp(-sniperTrackSpeed * Time.deltaTime));
+            // 플레이어가 달리기/슬라이드 중일 때는 추적 속도와 락온 속도를 낮춰 기동 회피가 가능하게 한다.
+            var playerMotor = Ch4CombatCoordinator.Instance?.PlayerMotor;
+            float trackMult = (playerMotor != null && playerMotor.IsSliding)
+                ? 0.35f
+                : (playerMotor != null && playerMotor.IsSprinting ? 0.50f : 1f);
+            float lockMult = (playerMotor != null && playerMotor.IsSliding)
+                ? 0.25f
+                : (playerMotor != null && playerMotor.IsSprinting ? 0.45f : 1f);
+
+            sniperAimPoint = Vector3.Lerp(sniperAimPoint, playerAim, 1f - Mathf.Exp(-sniperTrackSpeed * trackMult * Time.deltaTime));
             rig.AimWorldPoint = sniperAimPoint;
 
             Vector3 muzzlePos = muzzlePoint != null ? muzzlePoint.position : transform.position + Vector3.up * 1.45f;
@@ -1060,7 +1077,7 @@ namespace DeliveryService.Woong.Ch4
             bool directSight = HasLineOfSight(playerAim);
             if (directSight && Vector3.Distance(sniperAimPoint, playerAim) < 1.8f)
             {
-                sniperLockProgress += Time.deltaTime / Mathf.Max(0.5f, sniperLockSeconds);
+                sniperLockProgress += (Time.deltaTime * lockMult) / Mathf.Max(0.5f, sniperLockSeconds);
             }
             else
             {
@@ -1180,16 +1197,16 @@ namespace DeliveryService.Woong.Ch4
             switch (weaponType)
             {
                 case Ch4EnemyWeaponType.Pistol:
-                    // 권총: 기본 대미지(10), 기본 발사속도
-                    FireProjectileTracer(fireAim, 10, 0.38f, 0.65f, new Color(1f, 0.72f, 0.25f), allowSuppressive);
+                    // 권총: 기본 대미지(10), 기본 발사속도, 하향된 적 명중률(0.22)
+                    FireProjectileTracer(fireAim, 10, 0.22f, 0.88f, new Color(1f, 0.72f, 0.25f), allowSuppressive);
                     GunshotSound.Play(gameObject, true);
                     rig.AddRecoilKick(0.85f);
                     nextShotTime = Time.time + (burstShotsLeft > 0 ? 0.38f : Random.Range(1.45f, 2.0f));
                     break;
 
                 case Ch4EnemyWeaponType.Rifle:
-                    // 라이플: 빠른 발사속도(0.13초 연사), 권총보다 살짝 높은 대미지(13)
-                    FireProjectileTracer(fireAim, 13, 0.32f, 0.74f, new Color(1f, 0.62f, 0.18f), allowSuppressive);
+                    // 라이플: 빠른 발사속도(0.13초 연사), 권총보다 살짝 높은 대미지(13), 하향된 적 명중률(0.17)
+                    FireProjectileTracer(fireAim, 13, 0.17f, 0.95f, new Color(1f, 0.62f, 0.18f), allowSuppressive);
                     GunshotSound.Play(gameObject, true);
                     rig.AddRecoilKick(0.65f);
                     nextShotTime = Time.time + (burstShotsLeft > 0 ? 0.13f : Random.Range(1.10f, 1.55f));
@@ -1227,9 +1244,15 @@ namespace DeliveryService.Woong.Ch4
             float dist = Vector3.Distance(origin, playerAim);
             float maxRange = Mathf.Max(32f, EffectiveCombatRange + 6f);
 
+            // 플레이어가 뛰거나 슬라이드 중이면 산탄 분산을 크게 넓혀 명중률을 낮춘다.
+            var playerMotor = Ch4CombatCoordinator.Instance?.PlayerMotor;
+            float spreadMult = (playerMotor != null && playerMotor.IsSliding)
+                ? 1.85f
+                : (playerMotor != null && playerMotor.IsSprinting ? 1.45f : 1.0f);
+
             for (int i = 0; i < pellets; i++)
             {
-                Vector3 spreadOffset = Random.insideUnitSphere * Mathf.Lerp(0.28f, 1.15f, Mathf.Clamp01(dist / 24f));
+                Vector3 spreadOffset = Random.insideUnitSphere * (Mathf.Lerp(0.45f, 1.55f, Mathf.Clamp01(dist / 24f)) * spreadMult);
                 Vector3 dir = (playerAim + spreadOffset - origin).normalized;
                 Vector3 end = origin + dir * maxRange;
 
@@ -1274,7 +1297,7 @@ namespace DeliveryService.Woong.Ch4
             }
 
             var playerTf = Ch4CombatCoordinator.Instance?.PlayerTransform;
-            var playerCover = playerTf != null ? playerTf.GetComponent<Ch4PlayerCover>() : null;
+            var playerMotor = Ch4CombatCoordinator.Instance?.PlayerMotor;
 
             // 총구가 벽 내부로 살짝 들어간 경우 벽을 뚫고 쏘지 못하도록 차단
             if (IsSegmentBlockedByWall(chestOrigin, origin, playerTf, out RaycastHit muzzleWall))
@@ -1289,15 +1312,32 @@ namespace DeliveryService.Woong.Ch4
                                      && !IsSegmentBlockedByWall(chestOrigin, currentPlayerAim, playerTf, out _)
                                      && !IsSegmentBlockedByWall(origin, currentPlayerAim, playerTf, out _);
 
-            // 제압 사격(벽/엄폐물 뒤 숨은 상태)에서는 의도적 유도 명중을 절대 허용하지 않고, 실제 총알 레이가 플레이어를 맞혔을 때만 피격 처리한다.
-            float hitChance = (playerCover != null && playerCover.IsInCover && !playerCover.IsPeeking)
-                ? baseHitChance * 0.2f
-                : baseHitChance;
+            // 플레이어가 달리기(Shift) 또는 슬라이드(Z) 중일 때 적 명중률을 추가로 크게 낮춘다.
+            float hitChance = baseHitChance;
+            float effectiveMissRadius = missRadius;
+            if (playerMotor != null)
+            {
+                if (playerMotor.IsSliding)
+                {
+                    hitChance *= 0.25f;
+                    effectiveMissRadius *= 1.45f;
+                }
+                else if (playerMotor.IsSprinting)
+                {
+                    hitChance *= 0.45f;
+                    effectiveMissRadius *= 1.30f;
+                }
+                else if (playerMotor.HorizontalSpeed > 1.2f)
+                {
+                    hitChance *= 0.78f;
+                    effectiveMissRadius *= 1.12f;
+                }
+            }
 
             bool intendedHit = !isSuppressive && clearToLivePlayer && Random.value < hitChance;
             Vector3 targetPoint = intendedHit
                 ? currentPlayerAim
-                : aimPos + transform.right * Random.Range(-missRadius, missRadius) + Vector3.up * Random.Range(-0.2f, 0.45f);
+                : aimPos + transform.right * Random.Range(-effectiveMissRadius, effectiveMissRadius) + Vector3.up * Random.Range(-0.22f, 0.48f);
 
             Vector3 dir = (targetPoint - origin).normalized;
             float dist = Vector3.Distance(origin, targetPoint) + 2f;
@@ -1567,8 +1607,8 @@ namespace DeliveryService.Woong.Ch4
 
             Vector3 nextPos = transform.position + moveDir * allowedDist;
 
-            // 얇은 단일 메쉬 벽 터널링 방지용 중앙 레이캐스트 재검증
-            if (HasWallObstacleBetween(transform.position, nextPos + moveDir * 0.15f))
+            // 얇은 단일 메쉬 벽 터널링 방지 + 물가 진입 방지 재검증
+            if (HasWallObstacleBetween(transform.position, nextPos + moveDir * 0.15f) || IsPointOverWater(nextPos))
             {
                 FacePointSmooth(destination, 320f);
                 rig.CurrentMoveSpeed = 0f;
@@ -1689,6 +1729,7 @@ namespace DeliveryService.Woong.Ch4
                 if (h.collider.GetComponentInParent<Ch4EnemyUnit>() != null || h.collider.GetComponentInParent<Ch4MidBossAI>() != null) continue;
                 if (h.normal.y < 0.55f) continue;
                 if (h.point.y > candidatePos.y + 0.55f) continue;
+                if (IsWaterSurfaceCollider(h.collider)) continue;
 
                 if (h.point.y > bestY)
                 {
@@ -1768,8 +1809,107 @@ namespace DeliveryService.Woong.Ch4
             return true;
         }
 
+        private bool IsPointOverWater(Vector3 worldPos)
+        {
+            Vector3 origin = worldPos + Vector3.up * 1.2f;
+            var hits = Physics.RaycastAll(origin, Vector3.down, 3.2f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Collide);
+            if (hits == null || hits.Length == 0) return false;
+
+            float highestY = float.MinValue;
+            Collider highestCol = null;
+            for (int i = 0; i < hits.Length; i++)
+            {
+                var h = hits[i];
+                if (h.collider == null || h.transform.IsChildOf(transform)) continue;
+                if (h.collider.GetComponentInParent<Ch4EnemyUnit>() != null || h.collider.GetComponentInParent<Ch4MidBossAI>() != null) continue;
+                if (h.point.y > highestY)
+                {
+                    highestY = h.point.y;
+                    highestCol = h.collider;
+                }
+            }
+            return highestCol != null && IsWaterSurfaceCollider(highestCol);
+        }
+
+        private static bool IsWaterSurfaceCollider(Collider col)
+        {
+            if (col == null) return false;
+            Transform cur = col.transform;
+            for (int d = 0; d < 3 && cur != null; d++, cur = cur.parent)
+            {
+                string n = cur.name.ToLowerInvariant();
+                if (n.Contains("water") || n.Contains("pond") || n.Contains("lake") || n.Contains("river") || n.Contains("ocean"))
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 플레이어의 슬라이드(Z) 태클에 맞았을 때 일반 적 NPC를 래그돌 상태로 날려 넘어뜨린다.
+        /// (중간 보스 Ch4MidBossAI에는 적용되지 않음)
+        /// </summary>
+        public bool ApplySlideRagdollKnockdown(Vector3 slideDirection, int impactDamage = 40, float knockdownSeconds = 2.6f)
+        {
+            if (!IsAlive || !CombatActive || isSlideKnockedDown || IsAmbushVulnerable) return false;
+
+            if (!HasDetectedPlayer) AlertDetectPlayer();
+            if (sniperLaser != null) sniperLaser.enabled = false;
+            ReleaseCover();
+            Ch4CombatCoordinator.Instance?.ReleaseShotSlot(this);
+            StopMoving();
+
+            CurrentHealth = Mathf.Max(0, CurrentHealth - Mathf.Max(0, impactDamage));
+            if (CurrentHealth <= 0)
+            {
+                Die(slideDirection);
+                return true;
+            }
+
+            isSlideKnockedDown = true;
+            rig.TriggerTemporaryRagdollKnockdown(slideDirection, 8.2f);
+            if (slideRecoverRoutine != null) StopCoroutine(slideRecoverRoutine);
+            slideRecoverRoutine = StartCoroutine(RecoverFromSlideKnockdownRoutine(knockdownSeconds));
+            return true;
+        }
+
+        private IEnumerator RecoverFromSlideKnockdownRoutine(float seconds)
+        {
+            yield return new WaitForSeconds(seconds);
+            slideRecoverRoutine = null;
+            if (!IsAlive)
+            {
+                isSlideKnockedDown = false;
+                yield break;
+            }
+
+            rig.RecoverFromTemporaryRagdoll();
+            isSlideKnockedDown = false;
+            EnableAgentOnNavMesh();
+
+            // 기상 직후 잠깐 비틀거린 뒤 전투 재개
+            float getup = 0.45f;
+            while (getup > 0f && IsAlive)
+            {
+                getup -= Time.deltaTime;
+                rig.StaggerWeight = Mathf.Clamp01(getup / 0.45f) * 0.7f;
+                yield return null;
+            }
+            rig.StaggerWeight = 0f;
+
+            if (IsAlive && CombatActive)
+            {
+                ChooseInitialCombatState();
+            }
+        }
+
         private void Die(Vector3 hitDirection)
         {
+            if (slideRecoverRoutine != null)
+            {
+                StopCoroutine(slideRecoverRoutine);
+                slideRecoverRoutine = null;
+            }
+            isSlideKnockedDown = false;
             IsAlive = false;
             CombatActive = false;
             HasDetectedPlayer = false;
@@ -1781,6 +1921,35 @@ namespace DeliveryService.Woong.Ch4
 
             rig.TriggerDeathCollapse(hitDirection, 6f);
             cleanupRoutine = StartCoroutine(CleanupCorpseRoutine());
+        }
+
+        /// <summary>
+        /// 테스트/전투 스킵 시 해당 적을 즉시 처치 완료 상태로 정리한다.
+        /// </summary>
+        public void ForceEliminateImmediate()
+        {
+            if (cleanupRoutine != null)
+            {
+                StopCoroutine(cleanupRoutine);
+                cleanupRoutine = null;
+            }
+            if (slideRecoverRoutine != null)
+            {
+                StopCoroutine(slideRecoverRoutine);
+                slideRecoverRoutine = null;
+            }
+            isSlideKnockedDown = false;
+            IsAlive = false;
+            CombatActive = false;
+            HasDetectedPlayer = false;
+            IsAmbushVulnerable = false;
+            CurrentHealth = 0;
+            StopMoving();
+            if (sniperLaser != null) sniperLaser.enabled = false;
+            Ch4HighlightOutline.SetOutline(gameObject, false, Color.red);
+            ReleaseCover();
+            Ch4CombatCoordinator.Instance?.ReleaseShotSlot(this);
+            gameObject.SetActive(false);
         }
 
         private IEnumerator CleanupCorpseRoutine()

@@ -566,7 +566,7 @@ namespace DeliveryService.Woong.Ch4
             }
 
             var playerTf = Ch4CombatCoordinator.Instance?.PlayerTransform;
-            var playerCover = playerTf != null ? playerTf.GetComponent<Ch4PlayerCover>() : null;
+            var playerMotor = Ch4CombatCoordinator.Instance?.PlayerMotor;
 
             if (IsSegmentBlockedByWall(chestOrigin, origin, playerTf, out RaycastHit muzzleWall))
             {
@@ -579,11 +579,19 @@ namespace DeliveryService.Woong.Ch4
                                  && !IsSegmentBlockedByWall(chestOrigin, playerAim, playerTf, out _)
                                  && !IsSegmentBlockedByWall(origin, playerAim, playerTf, out _);
 
-            float hitChance = (playerCover != null && playerCover.IsInCover && !playerCover.IsPeeking) ? 0.12f : 0.44f;
+            float hitChance = 0.28f;
+            float missSpread = 0.92f;
+            if (playerMotor != null)
+            {
+                if (playerMotor.IsSliding) { hitChance *= 0.25f; missSpread *= 1.45f; }
+                else if (playerMotor.IsSprinting) { hitChance *= 0.45f; missSpread *= 1.30f; }
+                else if (playerMotor.HorizontalSpeed > 1.2f) { hitChance *= 0.78f; }
+            }
+
             bool hitIntended = clearToPlayer && UnityEngine.Random.value < hitChance;
             Vector3 target = hitIntended
                 ? playerAim
-                : playerAim + transform.right * UnityEngine.Random.Range(-0.75f, 0.75f) + Vector3.up * UnityEngine.Random.Range(-0.15f, 0.35f);
+                : playerAim + transform.right * UnityEngine.Random.Range(-missSpread, missSpread) + Vector3.up * UnityEngine.Random.Range(-0.18f, 0.40f);
 
             Vector3 dir = (target - origin).normalized;
             float rayDist = Vector3.Distance(origin, target) + 3f;
@@ -804,6 +812,26 @@ namespace DeliveryService.Woong.Ch4
             CombatActive = false;
             rig.StaggerWeight = 0f;
             rig.TriggerDeathCollapse(hitDirection, 7f);
+            OnBossDefeated?.Invoke();
+        }
+
+        /// <summary>
+        /// 테스트/전투 스킵 시 중간 보스를 즉시 처치 완료 상태로 정리한다.
+        /// </summary>
+        public void ForceEliminateImmediate()
+        {
+            if (!IsAlive) return;
+            if (activePatternRoutine != null)
+            {
+                StopCoroutine(activePatternRoutine);
+                activePatternRoutine = null;
+            }
+            State = BossState.Dead;
+            CombatActive = false;
+            CurrentHealth = 0;
+            StopMoving();
+            rig.StaggerWeight = 0f;
+            gameObject.SetActive(false);
             OnBossDefeated?.Invoke();
         }
 

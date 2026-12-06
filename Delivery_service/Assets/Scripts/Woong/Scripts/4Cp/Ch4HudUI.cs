@@ -90,8 +90,8 @@ namespace DeliveryService.Woong.Ch4
         private Text playerHpMaxText;
         private Image playerStatusPillBg;
         private Text playerStatusPillText;
-        private Image keyCoverBg;
-        private Text keyCoverText;
+        private Image keySlideBg;
+        private Text keySlideText;
         private Image keyLeanBg;
         private Text keyLeanText;
         private Image keySprintBg;
@@ -99,6 +99,16 @@ namespace DeliveryService.Woong.Ch4
         private Image keyCrouchBg;
         private Text keyCrouchText;
         private float playerHpTrailRatio = 1f;
+
+        // 좌측 하단 슬라이드 쿨타임 카드 (HP 패널 바로 위)
+        private Image slidePanelBg;
+        private Image slidePanelAccent;
+        private Image slideKeyPillBg;
+        private Text slideKeyPillText;
+        private Text slideStatusText;
+        private Image slideCooldownFill;
+        private bool wasSlideCooling;
+        private float slideReadyFlashTimer;
 
         // 우측 하단 무기 전술 패널
         private Image weaponPanelAccent;
@@ -138,7 +148,6 @@ namespace DeliveryService.Woong.Ch4
         private Ch4PlayerMotor playerMotor;
         private Ch4PlayerVitality playerVitality;
         private Ch4PlayerWeaponController playerWeapon;
-        private Ch4PlayerCover playerCover;
         private Ch4CutscenePlayer cutscenePlayer;
         private Ch4MidBossAI trackedBoss;
         private List<Ch4EnemyUnit> trackedAmbushGuards;
@@ -164,7 +173,6 @@ namespace DeliveryService.Woong.Ch4
             Ch4PlayerMotor motor,
             Ch4PlayerVitality vitality,
             Ch4PlayerWeaponController weapon,
-            Ch4PlayerCover cover,
             Ch4CutscenePlayer cutscene)
         {
             if (playerWeapon != null) playerWeapon.OnHitConfirmed -= HandleHitConfirmed;
@@ -172,9 +180,10 @@ namespace DeliveryService.Woong.Ch4
             playerMotor = motor;
             playerVitality = vitality;
             playerWeapon = weapon;
-            playerCover = cover;
             cutscenePlayer = cutscene;
             playerHpTrailRatio = vitality != null ? vitality.HealthRatio : 1f;
+            wasSlideCooling = false;
+            slideReadyFlashTimer = 0f;
 
             if (playerWeapon != null) playerWeapon.OnHitConfirmed += HandleHitConfirmed;
         }
@@ -457,8 +466,9 @@ namespace DeliveryService.Woong.Ch4
 
             bossBarRoot.SetActive(false);
 
-            // 5) 좌측 하단 전술 플레이어 HP 패널
+            // 5) 좌측 하단 전술 플레이어 HP 패널 + 슬라이드 쿨타임 카드
             BuildPlayerVitalityPanel(go.transform, font);
+            BuildSlideCooldownPanel(go.transform, font);
 
             // 6) 우측 하단 전술 무기 패널
             BuildWeaponPanel(go.transform, font);
@@ -566,7 +576,7 @@ namespace DeliveryService.Woong.Ch4
 
             playerHpMaxText = MakeText(pPanel, "HpMax", new Vector2(174f, -18f), new Vector2(90f, 24f), font, 18, new Color(0.60f, 0.70f, 0.80f), TextAnchor.MiddleLeft);
 
-            // 우측 상단 상태 배지 (안정 / 은엄폐 / 위험)
+            // 우측 상단 상태 배지 (안정 / 슬라이드 / 피킹 / 위험)
             var statusRt = MakeRect(pPanel, "StatusPill", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f));
             statusRt.anchoredPosition = new Vector2(-16f, -14f);
             statusRt.sizeDelta = new Vector2(126f, 28f);
@@ -603,11 +613,65 @@ namespace DeliveryService.Woong.Ch4
             playerHpFill.fillMethod = Image.FillMethod.Horizontal;
             playerHpFill.color = new Color(0.24f, 0.88f, 0.48f, 1f);
 
-            // 하단 전술 키캡 배지 4개 (Z 은엄폐 / Q·E 피킹 / Shift 달리기 / Ctrl 앉기)
-            CreateActionKeyBadge(pPanel, new Vector2(24f, -84f), 104f, "[Z] 은엄폐", font, out keyCoverBg, out keyCoverText);
-            CreateActionKeyBadge(pPanel, new Vector2(134f, -84f), 104f, "[Q/E] 피킹", font, out keyLeanBg, out keyLeanText);
+            // 하단 전술 키캡 배지 4개 (Z 슬라이드 / Q·E 피킹 / Shift 달리기 / Ctrl 앉기)
+            CreateActionKeyBadge(pPanel, new Vector2(24f, -84f), 108f, "[Z] 슬라이드", font, out keySlideBg, out keySlideText);
+            CreateActionKeyBadge(pPanel, new Vector2(138f, -84f), 100f, "[Q/E] 피킹", font, out keyLeanBg, out keyLeanText);
             CreateActionKeyBadge(pPanel, new Vector2(244f, -84f), 96f, "[Shift] 달리기", font, out keySprintBg, out keySprintText);
             CreateActionKeyBadge(pPanel, new Vector2(346f, -84f), 86f, "[Ctrl] 앉기", font, out keyCrouchBg, out keyCrouchText);
+        }
+
+        private void BuildSlideCooldownPanel(Transform parent, Font font)
+        {
+            var sPanel = MakeRect(parent, "SlideCooldownPanel", new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f));
+            sPanel.anchoredPosition = new Vector2(30f, 160f);
+            sPanel.sizeDelta = new Vector2(316f, 58f);
+            ApplyPanelStyle(sPanel.gameObject, new Color(0.05f, 0.08f, 0.13f, 0.88f));
+            slidePanelBg = sPanel.GetComponent<Image>();
+
+            // 좌측 컬러 포인트 바
+            var accRt = MakeRect(sPanel, "SlideAccent", new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(0f, 0.5f));
+            accRt.offsetMin = new Vector2(8f, 10f);
+            accRt.offsetMax = new Vector2(13f, -10f);
+            slidePanelAccent = accRt.gameObject.AddComponent<Image>();
+            slidePanelAccent.color = new Color(0.22f, 0.90f, 1f, 1f);
+
+            // [Shift+Z] 키 배지
+            var keyRt = MakeRect(sPanel, "SlideKeyPill", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f));
+            keyRt.anchoredPosition = new Vector2(22f, -9f);
+            keyRt.sizeDelta = new Vector2(82f, 22f);
+            slideKeyPillBg = keyRt.gameObject.AddComponent<Image>();
+            slideKeyPillBg.sprite = pillSprite;
+            slideKeyPillBg.type = Image.Type.Sliced;
+            slideKeyPillBg.color = new Color(0.10f, 0.34f, 0.44f, 0.95f);
+            slideKeyPillText = MakeText(keyRt, "Text", Vector2.zero, new Vector2(78f, 20f), font, 13, new Color(0.74f, 0.98f, 1f), TextAnchor.MiddleCenter, true);
+            slideKeyPillText.text = "Shift + Z";
+
+            var titleText = MakeText(sPanel, "Title", new Vector2(110f, -8f), new Vector2(84f, 24f), font, 18, Color.white, TextAnchor.MiddleLeft);
+            titleText.text = "슬라이드";
+            AddOutline(titleText.gameObject);
+
+            slideStatusText = MakeText(sPanel, "Status", new Vector2(184f, -9f), new Vector2(118f, 22f), font, 15, new Color(0.48f, 0.98f, 1f), TextAnchor.MiddleRight);
+            slideStatusText.text = "준비 완료";
+            AddOutline(slideStatusText.gameObject);
+
+            // 5초 쿨타임 게이지 바
+            var bgRt = MakeRect(sPanel, "SlideBarBg", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f));
+            bgRt.anchoredPosition = new Vector2(22f, -38f);
+            bgRt.sizeDelta = new Vector2(280f, 12f);
+            var bgImg = bgRt.gameObject.AddComponent<Image>();
+            bgImg.sprite = pillSprite;
+            bgImg.type = Image.Type.Sliced;
+            bgImg.color = new Color(0.12f, 0.15f, 0.21f, 0.96f);
+
+            var fillRt = MakeRect(bgRt, "Fill", Vector2.zero, Vector2.one, new Vector2(0f, 0.5f));
+            fillRt.offsetMin = new Vector2(2f, 2f);
+            fillRt.offsetMax = new Vector2(-2f, -2f);
+            slideCooldownFill = fillRt.gameObject.AddComponent<Image>();
+            slideCooldownFill.sprite = barFillSprite;
+            slideCooldownFill.type = Image.Type.Filled;
+            slideCooldownFill.fillMethod = Image.FillMethod.Horizontal;
+            slideCooldownFill.fillAmount = 1f;
+            slideCooldownFill.color = new Color(0.22f, 0.90f, 1f, 1f);
         }
 
         private void BuildWeaponPanel(Transform parent, Font font)
@@ -1071,6 +1135,8 @@ namespace DeliveryService.Woong.Ch4
                 float leanVal = playerMotor != null ? playerMotor.LeanAmount : 0f;
                 bool leaningLeft = leanVal < -0.15f;
                 bool leaningRight = leanVal > 0.15f;
+                bool slidingNow = playerMotor != null && playerMotor.IsSliding;
+                bool sprintingNow = playerMotor != null && playerMotor.IsSprinting;
 
                 if (ratio <= 0.30f)
                 {
@@ -1079,19 +1145,23 @@ namespace DeliveryService.Woong.Ch4
                     playerStatusPillText.text = "체력 위험!";
                     playerStatusPillText.color = new Color(1f, 0.72f, 0.70f);
                 }
-                else if (playerCover != null && playerCover.IsInCover)
+                else if (slidingNow)
                 {
-                    playerStatusPillBg.color = new Color(0.10f, 0.34f, 0.42f, 0.94f);
-                    if (leaningLeft) playerStatusPillText.text = "엄폐 좌피킹";
-                    else if (leaningRight) playerStatusPillText.text = "엄폐 우피킹";
-                    else playerStatusPillText.text = playerCover.IsPeeking ? "상단 피킹" : "은엄폐 중";
-                    playerStatusPillText.color = new Color(0.52f, 0.96f, 1f);
+                    playerStatusPillBg.color = new Color(0.10f, 0.42f, 0.56f, 0.96f);
+                    playerStatusPillText.text = "슬라이드!";
+                    playerStatusPillText.color = new Color(0.66f, 0.98f, 1f);
                 }
                 else if (leaningLeft || leaningRight)
                 {
                     playerStatusPillBg.color = new Color(0.24f, 0.28f, 0.44f, 0.94f);
                     playerStatusPillText.text = leaningLeft ? "좌측 피킹" : "우측 피킹";
                     playerStatusPillText.color = new Color(0.76f, 0.92f, 1f);
+                }
+                else if (sprintingNow)
+                {
+                    playerStatusPillBg.color = new Color(0.12f, 0.36f, 0.28f, 0.94f);
+                    playerStatusPillText.text = "전력 질주";
+                    playerStatusPillText.color = new Color(0.64f, 1f, 0.80f);
                 }
                 else
                 {
@@ -1101,30 +1171,99 @@ namespace DeliveryService.Woong.Ch4
                 }
             }
 
-            // 하단 동적 키캡 배지 하이라이트
-            bool inCover = playerCover != null && playerCover.IsInCover;
-            bool nearCover = playerCover != null && playerCover.HasNearbyCover;
+            // 하단 동적 키캡 배지 & 슬라이드 쿨타임 카드 갱신
             bool sprinting = playerMotor != null && playerMotor.IsSprinting;
             bool crouching = playerMotor != null && playerMotor.IsCrouching;
+            bool sliding = playerMotor != null && playerMotor.IsSliding;
+            bool slideReady = playerMotor == null || playerMotor.IsSlideReady;
+            float slideRatio = playerMotor != null ? playerMotor.SlideReadyRatio : 1f;
+            float slideRemain = playerMotor != null ? playerMotor.SlideCooldownRemaining : 0f;
             float lean = playerMotor != null ? playerMotor.LeanAmount : 0f;
 
-            if (inCover)
+            if (wasSlideCooling && slideReady)
             {
-                keyCoverBg.color = new Color(0.12f, 0.44f, 0.50f, 0.96f);
-                keyCoverText.text = "[Z] 해제";
-                keyCoverText.color = new Color(0.75f, 1f, 1f);
+                slideReadyFlashTimer = 0.85f;
             }
-            else if (nearCover)
+            wasSlideCooling = !slideReady;
+            if (slideReadyFlashTimer > 0f)
             {
-                keyCoverBg.color = new Color(0.42f, 0.32f, 0.10f, 0.96f);
-                keyCoverText.text = "[Z] 엄폐!";
-                keyCoverText.color = new Color(1f, 0.92f, 0.52f);
+                slideReadyFlashTimer = Mathf.Max(0f, slideReadyFlashTimer - Time.unscaledDeltaTime);
+            }
+
+            // 1) 슬라이드 쿨타임 전용 UI 카드
+            if (slideCooldownFill != null)
+            {
+                slideCooldownFill.fillAmount = slideRatio;
+                float flash = Mathf.Clamp01(slideReadyFlashTimer / 0.85f);
+
+                if (sliding)
+                {
+                    slideCooldownFill.color = new Color(1f, 0.84f, 0.32f, 1f);
+                    slidePanelAccent.color = new Color(1f, 0.84f, 0.32f, 1f);
+                    slidePanelBg.color = new Color(0.08f, 0.14f, 0.22f, 0.92f);
+                    slideKeyPillBg.color = new Color(0.46f, 0.36f, 0.10f, 0.96f);
+                    slideKeyPillText.color = new Color(1f, 0.95f, 0.65f);
+                    slideStatusText.text = "슬라이드 중!";
+                    slideStatusText.color = new Color(1f, 0.90f, 0.45f);
+                }
+                else if (slideReady)
+                {
+                    float readyPulse = sprinting ? (0.72f + 0.28f * Mathf.Sin(Time.unscaledTime * 9f)) : 1f;
+                    Color baseCyan = Color.Lerp(new Color(0.18f, 0.88f, 1f, 1f), Color.white, flash * 0.65f);
+                    slideCooldownFill.color = baseCyan;
+                    slidePanelAccent.color = baseCyan;
+                    slidePanelBg.color = Color.Lerp(
+                        new Color(0.05f, 0.09f, 0.14f, 0.88f),
+                        new Color(0.10f, 0.26f, 0.34f, 0.94f),
+                        Mathf.Max(flash, sprinting ? 0.35f * readyPulse : 0f));
+                    slideKeyPillBg.color = sprinting
+                        ? new Color(0.12f, 0.48f, 0.60f, 0.98f)
+                        : new Color(0.10f, 0.32f, 0.42f, 0.94f);
+                    slideKeyPillText.color = sprinting ? Color.white : new Color(0.74f, 0.98f, 1f);
+                    slideStatusText.text = flash > 0.15f
+                        ? "충전 완료!"
+                        : (sprinting ? "사용 가능! [Z]" : "준비 완료");
+                    slideStatusText.color = sprinting || flash > 0.15f
+                        ? new Color(0.62f, 1f, 1f)
+                        : new Color(0.42f, 0.94f, 0.82f);
+                }
+                else
+                {
+                    Color coolColor = Color.Lerp(new Color(0.78f, 0.48f, 0.18f, 0.95f), new Color(0.24f, 0.72f, 0.86f, 0.95f), slideRatio);
+                    slideCooldownFill.color = coolColor;
+                    slidePanelAccent.color = coolColor;
+                    slidePanelBg.color = new Color(0.05f, 0.07f, 0.11f, 0.86f);
+                    slideKeyPillBg.color = new Color(0.14f, 0.16f, 0.22f, 0.90f);
+                    slideKeyPillText.color = new Color(0.56f, 0.64f, 0.74f);
+                    slideStatusText.text = $"쿨타임 {slideRemain:F1}s";
+                    slideStatusText.color = new Color(0.96f, 0.74f, 0.42f);
+                }
+            }
+
+            // 2) 플레이어 패널 하단 키캡 4개
+            if (sliding)
+            {
+                keySlideBg.color = new Color(0.46f, 0.36f, 0.10f, 0.96f);
+                keySlideText.text = "[Z] 슬라이드!";
+                keySlideText.color = new Color(1f, 0.94f, 0.62f);
+            }
+            else if (slideReady && sprinting)
+            {
+                keySlideBg.color = new Color(0.10f, 0.46f, 0.56f, 0.98f);
+                keySlideText.text = "[Z] 슬라이드!";
+                keySlideText.color = new Color(0.74f, 1f, 1f);
+            }
+            else if (slideReady)
+            {
+                keySlideBg.color = new Color(0.10f, 0.24f, 0.30f, 0.92f);
+                keySlideText.text = "[Z] 슬라이드";
+                keySlideText.color = new Color(0.62f, 0.92f, 0.98f);
             }
             else
             {
-                keyCoverBg.color = new Color(0.12f, 0.15f, 0.21f, 0.90f);
-                keyCoverText.text = "[Z] 은엄폐";
-                keyCoverText.color = new Color(0.74f, 0.83f, 0.92f);
+                keySlideBg.color = new Color(0.12f, 0.14f, 0.20f, 0.88f);
+                keySlideText.text = $"[Z] {slideRemain:F1}s";
+                keySlideText.color = new Color(0.62f, 0.68f, 0.76f);
             }
 
             if (lean < -0.15f)
@@ -1138,12 +1277,6 @@ namespace DeliveryService.Woong.Ch4
                 keyLeanBg.color = new Color(0.14f, 0.42f, 0.54f, 0.96f);
                 keyLeanText.text = "[E] 우피킹";
                 keyLeanText.color = new Color(0.76f, 1f, 1f);
-            }
-            else if (inCover)
-            {
-                keyLeanBg.color = new Color(0.24f, 0.28f, 0.36f, 0.94f);
-                keyLeanText.text = "A/D·Q/E";
-                keyLeanText.color = new Color(1f, 0.92f, 0.62f);
             }
             else
             {

@@ -117,6 +117,12 @@ namespace DeliveryService.Woong.Ch4
         public Ch4DialogueLine[] allyHeliArrivalRadioLines;
         public Ch4DialogueLine[] allyHeliBoardingLines;
 
+        [Header("9. 테스트용 전투/이동 스킵 설정 (기본 F8)")]
+        [Tooltip("켜면 전투/이동 중 F8(또는 아래 지정 키)을 눌러 현재 전투 적을 전원 처치 처리하고 다음 체크포인트·연출로 즉시 넘어간다.")]
+        public bool enableCombatSkipShortcut = true;
+        public Key combatSkipKey = Key.F8;
+        public KeyCode combatSkipFallbackKey = KeyCode.F8;
+
         public Ch4MissionPhase CurrentPhase { get; private set; } = Ch4MissionPhase.ApproachEntrance;
 
         private Ch4CutscenePlayer cutscenePlayer;
@@ -127,7 +133,6 @@ namespace DeliveryService.Woong.Ch4
         private GameObject playerInstance;
         private Ch4PlayerMotor playerMotor;
         private Ch4PlayerWeaponController playerWeapon;
-        private Ch4PlayerCover playerCover;
         private Ch4PlayerVitality playerVitality;
 
         private Ch4EnemyPoseAndRig parkRig;
@@ -141,6 +146,32 @@ namespace DeliveryService.Woong.Ch4
         private GameObject allyHeliInstance;
         private Vector3 initialPlayerSpawnPos;
         private bool handlingPlayerDeath;
+        private bool skipPhaseRequested;
+
+        [ContextMenu("Skip Current Combat Phase (현재 전투/구간 스킵)")]
+        public void RequestSkipCurrentPhase()
+        {
+            skipPhaseRequested = true;
+        }
+
+        private bool ConsumePhaseSkipRequest()
+        {
+            if (skipPhaseRequested)
+            {
+                skipPhaseRequested = false;
+                return true;
+            }
+            return enableCombatSkipShortcut && Ch4Input.KeyPressed(combatSkipKey, combatSkipFallbackKey);
+        }
+
+        private void TeleportPlayerToAnchor(Transform anchor)
+        {
+            if (anchor == null || playerInstance == null || playerMotor == null) return;
+            Vector3 grounded = SnapToFloorBelowWaist(anchor.position, anchor.position.y);
+            var cc = playerInstance.GetComponent<CharacterController>();
+            float footLift = cc != null ? Mathf.Max(0f, cc.height * 0.5f - cc.center.y) + 0.05f : 0.05f;
+            playerMotor.TeleportAndLook(grounded + Vector3.up * footLift, anchor.rotation);
+        }
 
         private void Reset()
         {
@@ -257,13 +288,13 @@ namespace DeliveryService.Woong.Ch4
             coordinator.DiscoverSceneUnits();
             coordinator.BindPlayer(playerInstance.transform);
 
-            // 모든 파트의 배치 적들을 씬에 대기 상태(공격 X, 무적 대기)로 표시하고,
-            // 각 파트의 연출이 끝난 시점에만 공격을 개시하도록 통제한다.
+            // 입구 경비와 1차 전투 적만 먼저 배치 표시하고,
+            // 2차·3차 전투 적은 해당 연출 시점까지 숨겨 두어 1차 전투 인원과 섞이지 않도록 격리한다.
             EnsureEntranceGuardsReady(spawnIfMissing: false);
             coordinator.SetPartStandby(Ch4CombatPart.EntranceGuard, true);
             coordinator.SetPartStandby(Ch4CombatPart.Part1, true);
-            coordinator.SetPartStandby(Ch4CombatPart.Part2, true);
-            coordinator.SetPartStandby(Ch4CombatPart.Part3, true);
+            coordinator.SetPartStandby(Ch4CombatPart.Part2, false);
+            coordinator.SetPartStandby(Ch4CombatPart.Part3, false);
 
             var guards = coordinator.GetUnitsInPart(Ch4CombatPart.EntranceGuard);
             foreach (var g in guards)
@@ -374,12 +405,11 @@ namespace DeliveryService.Woong.Ch4
             }
 
             playerMotor = playerInstance.GetComponent<Ch4PlayerMotor>() ?? playerInstance.AddComponent<Ch4PlayerMotor>();
-            playerCover = playerInstance.GetComponent<Ch4PlayerCover>() ?? playerInstance.AddComponent<Ch4PlayerCover>();
             playerVitality = playerInstance.GetComponent<Ch4PlayerVitality>() ?? playerInstance.AddComponent<Ch4PlayerVitality>();
             playerWeapon = playerInstance.GetComponent<Ch4PlayerWeaponController>() ?? playerInstance.AddComponent<Ch4PlayerWeaponController>();
 
             playerVitality.OnPlayerDied += HandlePlayerDied;
-            hud.BindSystems(playerMotor, playerVitality, playerWeapon, playerCover, cutscenePlayer);
+            hud.BindSystems(playerMotor, playerVitality, playerWeapon, cutscenePlayer);
         }
 
         private static GameObject CreateBasePlayerRoot(Vector3 spawnPos, Quaternion spawnRot, string name)
@@ -415,6 +445,13 @@ namespace DeliveryService.Woong.Ch4
 
             while (entranceDestinationPoint != null)
             {
+                if (ConsumePhaseSkipRequest())
+                {
+                    TeleportPlayerToAnchor(entranceDestinationPoint);
+                    hud.ShowCenterBanner("입구 이동 스킵 → 회담장 연출 시작", 1.5f);
+                    break;
+                }
+
                 if (Time.timeScale > 0f)
                 {
                     Vector3 delta = playerInstance.transform.position - entranceDestinationPoint.position;
@@ -844,6 +881,8 @@ namespace DeliveryService.Woong.Ch4
             foreach (var u in allSceneUnits)
             {
                 if (u == null) continue;
+                // 2차·3차 전투 전용으로 지정된 적은 절대 입구 경비로 자동 편입하지 않는다.
+                if (u.combatPart == Ch4CombatPart.Part2 || u.combatPart == Ch4CombatPart.Part3) continue;
                 float d = Vector3.Distance(new Vector3(u.transform.position.x, 0f, u.transform.position.z), new Vector3(refPos.x, 0f, refPos.z));
                 if (d <= 16f) nearby.Add(u);
             }
@@ -1041,6 +1080,14 @@ namespace DeliveryService.Woong.Ch4
 
                 while (remaining > 0f)
                 {
+                    if (ConsumePhaseSkipRequest())
+                    {
+                        coordinator.ForceEliminatePart(Ch4CombatPart.EntranceGuard, false);
+                        hud.ShowCenterBanner("경비원 3명 제압 스킵", 1.4f);
+                        allEliminated = true;
+                        break;
+                    }
+
                     int alive = coordinator.GetAliveCount(Ch4CombatPart.EntranceGuard, false);
                     hud.SetSlowMoAmbushUI(true, remaining / effectiveSlowMoSeconds, alive, guards.Count, guards);
 
@@ -1103,6 +1150,17 @@ namespace DeliveryService.Woong.Ch4
 
             while (true)
             {
+                if (ConsumePhaseSkipRequest())
+                {
+                    coordinator.ForceEliminatePart(Ch4CombatPart.Part1, false);
+                    Transform cp2 = part2Checkpoint != null
+                        ? part2Checkpoint
+                        : (scene03EntryTriggerPoint != null ? scene03EntryTriggerPoint : scene03PlayerStandPoint);
+                    TeleportPlayerToAnchor(cp2);
+                    hud.ShowCenterBanner("1차 전투 스킵 → 2차 체크포인트 이동 · 다음 연출 시작", 1.8f);
+                    break;
+                }
+
                 int alive = coordinator.GetAliveCount(Ch4CombatPart.Part1, false);
                 int eliminated = Mathf.Clamp(part1Total - alive, 0, part1Total);
                 if (alive > 0)
@@ -1184,6 +1242,13 @@ namespace DeliveryService.Woong.Ch4
 
             while (coordinator.GetAliveCount(Ch4CombatPart.Part2, false) > 0)
             {
+                if (ConsumePhaseSkipRequest())
+                {
+                    coordinator.ForceEliminatePart(Ch4CombatPart.Part2, false);
+                    hud.ShowCenterBanner("2차 전투 스킵 → 다음 구간 진행", 1.8f);
+                    break;
+                }
+
                 int alive = coordinator.GetAliveCount(Ch4CombatPart.Part2, false);
                 int eliminated = Mathf.Clamp(part2Total - alive, 0, part2Total);
                 hud.SetObjective("전투 파트 2 · 본회의장 제압", $"본회의장의 잔류 병력을 모두 제압하세요. (남은 적: {alive}명)");
@@ -1210,6 +1275,14 @@ namespace DeliveryService.Woong.Ch4
 
                 while (true)
                 {
+                    if (ConsumePhaseSkipRequest())
+                    {
+                        Transform cp3 = part3Checkpoint != null ? part3Checkpoint : scene04HelipadTriggerPoint;
+                        TeleportPlayerToAnchor(cp3);
+                        hud.ShowCenterBanner("착륙 구역 이동 스킵 → 3차 연출 시작", 1.6f);
+                        break;
+                    }
+
                     Vector3 delta = playerInstance.transform.position - scene04HelipadTriggerPoint.position;
                     delta.y = 0f;
                     if (delta.magnitude <= scene04TriggerRadius) break;
@@ -1268,6 +1341,9 @@ namespace DeliveryService.Woong.Ch4
 
             yield return StartCoroutine(cutscenePlayer.FadeOut(0.55f));
 
+            // 연출 3 시작과 함께 3차 전투 인원 및 중간 보스를 대기 상태로 표시
+            coordinator.SetPartStandby(Ch4CombatPart.Part3, true);
+
             Vector3 parkHeliStart = parkHeliStartPoint != null
                 ? parkHeliStartPoint.position
                 : (scene04HelipadTriggerPoint != null ? scene04HelipadTriggerPoint.position + Vector3.forward * 22f + Vector3.up * 4f : transform.position + Vector3.forward * 20f);
@@ -1324,6 +1400,13 @@ namespace DeliveryService.Woong.Ch4
 
             while (coordinator.GetAliveCount(Ch4CombatPart.Part3, true) > 0)
             {
+                if (ConsumePhaseSkipRequest())
+                {
+                    coordinator.ForceEliminatePart(Ch4CombatPart.Part3, true);
+                    hud.ShowCenterBanner("3차 전투 스킵 → 아군 헬기 도착 연출 시작", 1.8f);
+                    break;
+                }
+
                 int normalAlive = coordinator.GetAliveCount(Ch4CombatPart.Part3, false);
                 bool bossAlive = coordinator.MidBoss != null && coordinator.MidBoss.IsAlive;
                 string detail = bossAlive
@@ -1386,6 +1469,9 @@ namespace DeliveryService.Woong.Ch4
             playerVitality.Invulnerable = true;
 
             yield return StartCoroutine(cutscenePlayer.FadeOut(0.55f));
+
+            // 연출 3 시작과 함께 3차 전투 인원 및 중간 보스를 대기 상태로 표시
+            coordinator.SetPartStandby(Ch4CombatPart.Part3, true);
 
             if (allyHeliBoardingCameraAnchor != null)
             {
@@ -1477,6 +1563,7 @@ namespace DeliveryService.Woong.Ch4
             }
 
             playerVitality.ResetFullHealth();
+            playerMotor.ResetSlideCooldown();
             playerWeapon.ResetWeaponStateForRetry();
             coordinator.ResetPartForCheckpoint(resetPart);
 

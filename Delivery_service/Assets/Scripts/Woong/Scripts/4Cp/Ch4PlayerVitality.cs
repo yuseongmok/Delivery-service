@@ -18,8 +18,6 @@ namespace DeliveryService.Woong.Ch4
         [Min(0.5f)] public float regenDelay = 4.5f;
         [Tooltip("자동 회복 속도 (초당 HP)")]
         [Min(0f)] public float regenRate = 14f;
-        [Tooltip("은엄폐 중(피킹하지 않을 때) 받는 피해 배율")]
-        [Range(0.1f, 1f)] public float coverDamageMultiplier = 0.45f;
 
         public int CurrentHealth { get; private set; }
         public float HealthRatio => Mathf.Clamp01(CurrentHealth / (float)Mathf.Max(1, maxHealth));
@@ -30,14 +28,12 @@ namespace DeliveryService.Woong.Ch4
         public event Action OnPlayerDied;
 
         private Ch4PlayerMotor motor;
-        private Ch4PlayerCover cover;
         private float lastHitTime = -100f;
         private float regenAccum;
 
         private void Awake()
         {
             motor = GetComponent<Ch4PlayerMotor>();
-            cover = GetComponent<Ch4PlayerCover>();
             ResetFullHealth();
         }
 
@@ -61,9 +57,7 @@ namespace DeliveryService.Woong.Ch4
 
             if (regenRate > 0f && CurrentHealth < maxHealth && Time.time - lastHitTime >= regenDelay)
             {
-                // 엄폐 중에는 회복이 약간 더 빠르다.
-                float mult = (cover != null && cover.IsInCover && !cover.IsPeeking) ? 1.45f : 1f;
-                regenAccum += regenRate * mult * Time.deltaTime;
+                regenAccum += regenRate * Time.deltaTime;
                 if (regenAccum >= 1f)
                 {
                     int add = Mathf.FloorToInt(regenAccum);
@@ -78,13 +72,7 @@ namespace DeliveryService.Woong.Ch4
             if (IsDead || Invulnerable || DeveloperCheats.Invincible || amount <= 0) return false;
             if (Time.time - lastHitTime < hitGraceInterval) return false;
 
-            float mult = 1f;
-            if (!isMelee && cover != null && cover.IsInCover && !cover.IsPeeking)
-            {
-                mult = coverDamageMultiplier;
-            }
-
-            int finalDamage = Mathf.Max(1, Mathf.RoundToInt(amount * mult));
+            int finalDamage = Mathf.Max(1, amount);
             lastHitTime = Time.time;
             regenAccum = 0f;
             CurrentHealth = Mathf.Max(0, CurrentHealth - finalDamage);

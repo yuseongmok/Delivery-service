@@ -146,6 +146,32 @@ namespace DeliveryService.Woong.Ch4
             return count;
         }
 
+        /// <summary>
+        /// 지정한 전투 파트의 생존 적을 모두 처치 처리한다 (전투 스킵용).
+        /// </summary>
+        public int ForceEliminatePart(Ch4CombatPart part, bool includeMidBoss = true)
+        {
+            int eliminated = 0;
+            var units = GetUnitsInPart(part);
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u != null && u.IsAlive)
+                {
+                    u.ForceEliminateImmediate();
+                    eliminated++;
+                }
+            }
+
+            if (includeMidBoss && part == Ch4CombatPart.Part3 && midBoss != null && midBoss.IsAlive)
+            {
+                midBoss.ForceEliminateImmediate();
+                eliminated++;
+            }
+
+            return eliminated;
+        }
+
         public bool RequestShotPermission(Ch4EnemyUnit unit)
         {
             if (unit == null) return false;

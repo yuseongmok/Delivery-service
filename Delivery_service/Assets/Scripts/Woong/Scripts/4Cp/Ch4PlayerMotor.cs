@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using DeliveryService.Mok;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -5,9 +6,9 @@ using UnityEngine.InputSystem;
 namespace DeliveryService.Woong.Ch4
 {
     /// <summary>
-    /// 챕터 4 전용 플레이어 1인칭 이동·시점·달리기 화면 흔들림·반동/진동 통합 컨트롤러.
+    /// 챕터 4 전용 플레이어 1인칭 이동·시점·달리기 화면 흔들림·Z 달리기 슬라이드·Q/E 피킹·반동/진동 통합 컨트롤러.
     /// - 타인 스크립트(PlayerMove, CameraMove, PlayerMovement 등)를 수정하지 않고 런타임에 일시 비활성화한 뒤
-    ///   무기별 이속 버프/디버프, Shift 달리기 흔들림, Z 은엄폐, 슬로우 모션 조준을 충돌 없이 처리한다.
+    ///   무기별 이속 버프/디버프, Shift 달리기 흔들림, Z 달리기 슬라이드(5초 쿨타임), 슬로우 모션 조준을 충돌 없이 처리한다.
     /// </summary>
     [RequireComponent(typeof(CharacterController))]
     public sealed class Ch4PlayerMotor : MonoBehaviour
@@ -46,12 +47,32 @@ namespace DeliveryService.Woong.Ch4
         [Range(4f, 25f)] public float leanRollDegrees = 14.5f;
         [Tooltip("일반/앉기 상태에서 좌우로 몸을 기울이는 수평 이동 폭(m)")]
         [Range(0.15f, 0.85f)] public float leanHorizontalOffset = 0.42f;
-        [Tooltip("은엄폐 상태에서 엄폐물 코너 밖으로 기울여 내미는 수평 이동 폭(m)")]
-        [Range(0.25f, 1.1f)] public float coverLeanHorizontalOffset = 0.68f;
         [Tooltip("기울이기 시 자연스러운 상체 피벗 하강 높이(m)")]
         [Range(0f, 0.2f)] public float leanVerticalDrop = 0.06f;
         [Min(2f)] public float leanSmoothSpeed = 12f;
         [Range(0.4f, 1f)] public float leanSpeedMultiplier = 0.72f;
+
+        [Header("Z 달리기 슬라이드 (5초 쿨타임)")]
+        [Tooltip("슬라이드 재사용 대기시간 (초)")]
+        [Min(0.5f)] public float slideCooldown = 5.0f;
+        [Tooltip("슬라이드 지속 시간 (초)")]
+        [Min(0.2f)] public float slideDuration = 0.62f;
+        [Tooltip("슬라이드 시작 직후 고속 이동 속도 (m/s)")]
+        [Min(6f)] public float slideStartSpeed = 14.5f;
+        [Tooltip("슬라이드 종료 직전 감속 속도 (m/s)")]
+        [Min(2f)] public float slideEndSpeed = 6.0f;
+        [Tooltip("슬라이드 중 카메라 하강 높이 (m)")]
+        [Range(0.3f, 1.0f)] public float slideCameraDrop = 0.72f;
+        [Tooltip("슬라이드 중 속도감을 주는 시야각(FOV) 증가량")]
+        [Range(0f, 18f)] public float slideFovBoost = 11.5f;
+        [Tooltip("슬라이드 중 화면 기울임 각도 (도)")]
+        [Range(0f, 15f)] public float slideCameraTiltDegrees = 6.5f;
+        [Tooltip("슬라이드 중 일반 적 NPC를 들이받아 래그돌 상태로 넘길 판정 반경 (m)")]
+        [Min(0.5f)] public float slideKnockRadius = 1.15f;
+        [Tooltip("슬라이드 충돌 시 일반 적에게 가하는 충격 피해")]
+        [Min(0)] public int slideKnockDamage = 35;
+        [Tooltip("슬라이드에 맞은 일반 적이 래그돌로 쓰러져 있는 시간 (초)")]
+        [Min(0.8f)] public float slideKnockdownSeconds = 2.6f;
 
         public Camera PlayerCamera { get; private set; }
         public CharacterController Controller { get; private set; }
@@ -59,6 +80,12 @@ namespace DeliveryService.Woong.Ch4
         public bool MovementLocked { get; private set; }
         public bool IsSprinting { get; private set; }
         public bool IsCrouching { get; private set; }
+        public bool IsSliding { get; private set; }
+        public float SlideBlend { get; private set; }
+        public float SlideCooldownRemaining => Mathf.Max(0f, nextSlideReadyTime - Time.time);
+        public float SlideReadyRatio => slideCooldown <= 0.01f ? 1f : Mathf.Clamp01(1f - SlideCooldownRemaining / slideCooldown);
+        public bool IsSlideReady => SlideCooldownRemaining <= 0.001f;
+        public bool CanStartSlideNow => !IsSliding && IsSlideReady && IsSprinting && Controller != null && Controller.isGrounded && !ControlLocked && !MovementLocked;
         public float AimBlend { get; private set; }
         public float HorizontalSpeed { get; private set; }
         /// <summary>-1 = Q(좌측 기울이기), 0 = 중립, +1 = E(우측 기울이기)</summary>
@@ -68,7 +95,6 @@ namespace DeliveryService.Woong.Ch4
         public bool IsLeaning => Mathf.Abs(LeanAmount) > 0.12f;
 
         private Ch4PlayerWeaponController weaponController;
-        private Ch4PlayerCover cover;
         private PlayerMove stockPlayerMove;
         private PlayerMovement stockWoongMovement;
         private CameraMove stockCameraMove;
@@ -80,6 +106,14 @@ namespace DeliveryService.Woong.Ch4
         private float baseHeight;
         private Vector3 baseCenter;
         private Vector3 baseCameraLocalPos;
+
+        // 슬라이드 상태
+        private Vector3 slideDir = Vector3.forward;
+        private float slideTimer;
+        private float nextSlideReadyTime = -100f;
+        private float slideTiltSign = -1f;
+        private float crouchBlend;
+        private readonly HashSet<Ch4EnemyUnit> slideHitUnits = new HashSet<Ch4EnemyUnit>();
 
         // 반동 및 화면 진동 상태
         private float recoilPitch;
@@ -96,7 +130,6 @@ namespace DeliveryService.Woong.Ch4
         {
             Controller = GetComponent<CharacterController>();
             weaponController = GetComponent<Ch4PlayerWeaponController>();
-            cover = GetComponent<Ch4PlayerCover>();
 
             baseHeight = Controller.height;
             baseCenter = Controller.center;
@@ -179,11 +212,7 @@ namespace DeliveryService.Woong.Ch4
             {
                 IsSprinting = false;
                 LeanInput = 0f;
-                if (cover != null) cover.SetEnabledForGameplay(false);
-            }
-            else
-            {
-                if (cover != null) cover.SetEnabledForGameplay(true);
+                StopSlideImmediate();
             }
 
             if (stockPlayerMove != null)
@@ -209,12 +238,28 @@ namespace DeliveryService.Woong.Ch4
             if (locked)
             {
                 IsSprinting = false;
-                if (cover != null) cover.ForceExitCover();
+                StopSlideImmediate();
             }
+        }
+
+        public void StopSlideImmediate()
+        {
+            IsSliding = false;
+            slideTimer = 0f;
+            slideHitUnits.Clear();
+        }
+
+        public void ResetSlideCooldown()
+        {
+            StopSlideImmediate();
+            SlideBlend = 0f;
+            nextSlideReadyTime = -100f;
         }
 
         public void TeleportAndLook(Vector3 position, Quaternion rotation, float initialPitch = 0f)
         {
+            StopSlideImmediate();
+            SlideBlend = 0f;
             bool wasEnabled = Controller != null && Controller.enabled;
             if (Controller != null) Controller.enabled = false;
             transform.SetPositionAndRotation(position, Quaternion.Euler(0f, rotation.eulerAngles.y, 0f));
@@ -267,13 +312,13 @@ namespace DeliveryService.Woong.Ch4
             if (Time.timeScale <= 0f) return;
 
             if (weaponController == null) weaponController = GetComponent<Ch4PlayerWeaponController>();
-            if (cover == null) cover = GetComponent<Ch4PlayerCover>();
 
             // 컷신 등 잠금 상태에서도 중력은 유지해 공중 정지를 방지한다.
             if (ControlLocked)
             {
                 LeanInput = 0f;
                 LeanAmount = Mathf.Lerp(LeanAmount, 0f, 1f - Mathf.Exp(-leanSmoothSpeed * Time.unscaledDeltaTime));
+                SlideBlend = Mathf.Lerp(SlideBlend, 0f, 1f - Mathf.Exp(-14f * Time.unscaledDeltaTime));
                 ApplyGravityOnly();
                 RecoverEffects(Time.unscaledDeltaTime);
                 SyncCameraImmediate();
@@ -299,9 +344,16 @@ namespace DeliveryService.Woong.Ch4
 
         private void UpdateLean()
         {
-            bool holdQ = Ch4Input.KeyHeld(Key.Q, KeyCode.Q);
-            bool holdE = Ch4Input.KeyHeld(Key.E, KeyCode.E);
-            LeanInput = (holdE ? 1f : 0f) - (holdQ ? 1f : 0f);
+            if (IsSliding)
+            {
+                LeanInput = 0f;
+            }
+            else
+            {
+                bool holdQ = Ch4Input.KeyHeld(Key.Q, KeyCode.Q);
+                bool holdE = Ch4Input.KeyHeld(Key.E, KeyCode.E);
+                LeanInput = (holdE ? 1f : 0f) - (holdQ ? 1f : 0f);
+            }
 
             float dt = Time.timeScale < 0.95f ? Time.unscaledDeltaTime : Time.deltaTime;
             float t = 1f - Mathf.Exp(-leanSmoothSpeed * dt);
@@ -330,27 +382,29 @@ namespace DeliveryService.Woong.Ch4
 
         private void UpdateMovementAndCrouch()
         {
-            bool inCover = cover != null && cover.IsInCover;
             bool wantsAim = Ch4Input.MouseHeld(1) && weaponController != null && weaponController.IsWeaponDrawn;
             AimBlend = Mathf.Lerp(AimBlend, wantsAim ? 1f : 0f, 1f - Mathf.Exp(-14f * Time.unscaledDeltaTime));
 
-            // 수동 웅크리기 (Ctrl) — 은엄폐 중이 아닐 때
-            bool wantsCrouch = !inCover && (Ch4Input.KeyHeld(Key.LeftCtrl, KeyCode.LeftControl) || Ch4Input.KeyHeld(Key.RightCtrl, KeyCode.RightControl));
+            // 수동 웅크리기 (Ctrl) — 슬라이드 중이 아닐 때
+            bool wantsCrouch = !IsSliding && (Ch4Input.KeyHeld(Key.LeftCtrl, KeyCode.LeftControl) || Ch4Input.KeyHeld(Key.RightCtrl, KeyCode.RightControl));
             IsCrouching = wantsCrouch;
+            crouchBlend = Mathf.Lerp(crouchBlend, IsCrouching ? 1f : 0f, 1f - Mathf.Exp(-14f * Time.deltaTime));
+            SlideBlend = Mathf.Lerp(SlideBlend, IsSliding ? 1f : 0f, 1f - Mathf.Exp(-16f * Time.deltaTime));
 
-            // 콜라이더 높이 조정 (은엄폐 또는 수동 웅크리기)
-            float coverDrop = cover != null ? cover.GetHeightDrop() : 0f;
-            float crouchDrop = IsCrouching ? Mathf.Min(0.65f, baseHeight * 0.35f) : 0f;
-            float totalDrop = Mathf.Max(coverDrop, crouchDrop);
+            // 콜라이더 높이 조정 (슬라이드 또는 수동 웅크리기)
+            float crouchDrop = crouchBlend * Mathf.Min(0.65f, baseHeight * 0.35f);
+            float slideDrop = SlideBlend * Mathf.Min(0.82f, baseHeight * 0.44f);
+            float totalDrop = Mathf.Max(crouchDrop, slideDrop);
             float targetHeight = Mathf.Max(Controller.radius * 2f + 0.1f, baseHeight - totalDrop);
-            Controller.height = Mathf.Lerp(Controller.height, targetHeight, 1f - Mathf.Exp(-14f * Time.deltaTime));
+            Controller.height = Mathf.Lerp(Controller.height, targetHeight, 1f - Mathf.Exp(-16f * Time.deltaTime));
             Controller.center = baseCenter - Vector3.up * ((baseHeight - Controller.height) * 0.5f);
 
-            if (MovementLocked || inCover)
+            if (MovementLocked)
             {
                 HorizontalSpeed = 0f;
                 IsSprinting = false;
-                if (!inCover) ApplyGravityOnly();
+                StopSlideImmediate();
+                ApplyGravityOnly();
                 return;
             }
 
@@ -358,9 +412,24 @@ namespace DeliveryService.Woong.Ch4
             Vector3 moveDir = transform.right * input.x + transform.forward * input.y;
             if (moveDir.sqrMagnitude > 1f) moveDir.Normalize();
 
+            // 이미 슬라이드 중이라면 전용 고속 슬라이드 이동 처리
+            if (IsSliding)
+            {
+                UpdateSlideMovement(moveDir);
+                return;
+            }
+
             bool shiftHeld = Ch4Input.KeyHeld(Key.LeftShift, KeyCode.LeftShift);
             bool movingForwardOrSide = moveDir.sqrMagnitude > 0.04f;
             IsSprinting = shiftHeld && movingForwardOrSide && !IsCrouching && !wantsAim && !IsLeaning && Controller.isGrounded;
+
+            // Z 키 달리기 슬라이드 발동 (오직 달리는 중에만 + 5초 쿨타임 준비 완료 시)
+            if (IsSprinting && IsSlideReady && Ch4Input.KeyPressed(Key.Z, KeyCode.Z))
+            {
+                StartSlide(moveDir, input.x);
+                UpdateSlideMovement(moveDir);
+                return;
+            }
 
             float weaponSpeedMult = weaponController != null ? weaponController.CurrentMoveSpeedMultiplier : 1f;
             float speed = IsSprinting ? baseSprintSpeed : baseWalkSpeed;
@@ -392,9 +461,137 @@ namespace DeliveryService.Woong.Ch4
             UpdateFootstepAndBob(Time.deltaTime);
         }
 
+        private void StartSlide(Vector3 moveDir, float strafeInput)
+        {
+            Vector3 flat = new Vector3(moveDir.x, 0f, moveDir.z);
+            if (flat.sqrMagnitude < 0.01f)
+            {
+                flat = new Vector3(transform.forward.x, 0f, transform.forward.z);
+            }
+            slideDir = flat.normalized;
+            slideTimer = slideDuration;
+            nextSlideReadyTime = Time.time + slideCooldown;
+            slideTiltSign = strafeInput > 0.1f ? -1f : (strafeInput < -0.1f ? 1f : -slideTiltSign);
+            IsSliding = true;
+            IsSprinting = false;
+            IsCrouching = false;
+            LeanInput = 0f;
+            slideHitUnits.Clear();
+
+            if (Ch4SharedAssets.WhooshClip != null)
+            {
+                Ch4SharedAssets.PlayOneShotAt(Ch4SharedAssets.WhooshClip, transform.position, 0.78f, 0.76f, false);
+            }
+        }
+
+        private void UpdateSlideMovement(Vector3 steerDir)
+        {
+            IsSprinting = false;
+            slideTimer -= Time.deltaTime;
+
+            // 점프 입력으로 슬라이드를 즉시 캔슬하고 도약할 수 있다.
+            if (Controller.isGrounded && Ch4Input.KeyPressed(Key.Space, KeyCode.Space))
+            {
+                StopSlideImmediate();
+                verticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravity);
+                Vector3 jumpVel = slideDir * Mathf.Max(baseSprintSpeed, slideEndSpeed * 1.1f);
+                jumpVel.y = verticalVelocity;
+                if (Controller.enabled) Controller.Move(jumpVel * Time.deltaTime);
+                HorizontalSpeed = new Vector3(jumpVel.x, 0f, jumpVel.z).magnitude;
+                UpdateFootstepAndBob(Time.deltaTime);
+                return;
+            }
+
+            // 슬라이드 중 약간의 좌우 방향 보정 허용
+            if (steerDir.sqrMagnitude > 0.04f)
+            {
+                Vector3 desired = Vector3.Slerp(slideDir, steerDir.normalized, 1.85f * Time.deltaTime);
+                desired.y = 0f;
+                if (desired.sqrMagnitude > 0.01f) slideDir = desired.normalized;
+            }
+
+            // CharacterController 이동 전에 전방 일반 적 충돌을 먼저 판정해 캡슐 걸림 없이 시원하게 날려버린다.
+            CheckSlideEnemyCollisions();
+
+            float progress = 1f - Mathf.Clamp01(slideTimer / Mathf.Max(0.05f, slideDuration));
+            float ease = 1f - Mathf.Pow(progress, 1.5f);
+            float speed = Mathf.Lerp(slideEndSpeed, slideStartSpeed, ease);
+
+            if (Controller.isGrounded && verticalVelocity < 0f)
+            {
+                verticalVelocity = -3.2f;
+            }
+            verticalVelocity += gravity * Time.deltaTime;
+
+            Vector3 velocity = slideDir * speed;
+            velocity.y = verticalVelocity;
+
+            if (Controller.enabled)
+            {
+                Controller.Move(velocity * Time.deltaTime);
+            }
+
+            // 이동 직후에도 한 번 더 판정해 고속 슬라이드 시 적을 스쳐 지나가는 누락 방지
+            CheckSlideEnemyCollisions();
+
+            HorizontalSpeed = new Vector3(velocity.x, 0f, velocity.z).magnitude;
+            UpdateFootstepAndBob(Time.deltaTime);
+
+            if (slideTimer <= 0f)
+            {
+                StopSlideImmediate();
+            }
+        }
+
+        private void CheckSlideEnemyCollisions()
+        {
+            Vector3 probeCenter = transform.position + Vector3.up * 0.72f + slideDir * 0.58f;
+            var cols = Physics.OverlapSphere(probeCenter, slideKnockRadius, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            if (cols == null || cols.Length == 0) return;
+
+            for (int i = 0; i < cols.Length; i++)
+            {
+                var col = cols[i];
+                if (col == null || col.transform.IsChildOf(transform)) continue;
+
+                // 중간 보스는 슬라이드 래그돌 면역
+                if (col.GetComponentInParent<Ch4MidBossAI>() != null) continue;
+
+                var unit = col.GetComponentInParent<Ch4EnemyUnit>();
+                if (unit == null || slideHitUnits.Contains(unit)) continue;
+
+                if (unit.ApplySlideRagdollKnockdown(slideDir, slideKnockDamage, slideKnockdownSeconds))
+                {
+                    slideHitUnits.Add(unit);
+                    AddHitPunch(1.45f);
+
+                    // 방금 래그돌로 전환된 본 콜라이더에 플레이어가 걸리지 않도록 충돌만 예외 처리 (총알 레이캐스트는 그대로 유지)
+                    if (Controller != null)
+                    {
+                        var enemyCols = unit.GetComponentsInChildren<Collider>(false);
+                        for (int c = 0; c < enemyCols.Length; c++)
+                        {
+                            if (enemyCols[c] != null && enemyCols[c].enabled)
+                            {
+                                Physics.IgnoreCollision(Controller, enemyCols[c], true);
+                            }
+                        }
+                    }
+
+                    AudioClip hitClip = SuppliedAudio.Current != null && SuppliedAudio.Current.bodyFall != null
+                        ? SuppliedAudio.Current.bodyFall
+                        : Ch4SharedAssets.BatSwingClip;
+                    if (hitClip != null)
+                    {
+                        Ch4SharedAssets.PlayOneShotAt(hitClip, unit.transform.position + Vector3.up * 0.9f, 0.85f, Random.Range(0.95f, 1.12f), false);
+                    }
+                }
+            }
+        }
+
         private void UpdateFootstepAndBob(float dt)
         {
-            bool movingOnGround = Controller.isGrounded && HorizontalSpeed > 0.2f && !MovementLocked;
+            bool movingOnGround = Controller.isGrounded && HorizontalSpeed > 0.2f && !MovementLocked && !IsSliding;
             float targetWeight = movingOnGround ? 1f : 0f;
             bobWeight = Mathf.Lerp(bobWeight, targetWeight, 1f - Mathf.Exp(-10f * dt));
 
@@ -457,16 +654,18 @@ namespace DeliveryService.Woong.Ch4
         {
             if (PlayerCamera == null) return;
 
-            // 1) 위치 오프셋: 기본 눈높이 + 은엄폐/웅크리기 + 달리기/보행 헤드밥 + 게틀링 진동
+            // 1) 위치 오프셋: 기본 눈높이 + 슬라이드/웅크리기 + 달리기/보행 헤드밥 + 게틀링 진동
             Vector3 offset = baseCameraLocalPos;
 
-            if (cover != null && cover.CoverBlend > 0.001f)
+            float camDrop = Mathf.Max(crouchBlend * 0.52f, SlideBlend * slideCameraDrop);
+            offset.y -= camDrop;
+
+            // 슬라이드 중 미세한 지면 마찰 흔들림
+            if (SlideBlend > 0.02f)
             {
-                offset += cover.GetCameraLocalOffset();
-            }
-            else if (IsCrouching)
-            {
-                offset.y -= 0.52f;
+                float st = Time.unscaledTime;
+                offset.x += Mathf.Sin(st * 42f) * 0.011f * SlideBlend;
+                offset.y += Mathf.Cos(st * 55f) * 0.011f * SlideBlend;
             }
 
             // 달리기 시 확실히 체감되는 화면 흔들림 (보행 시에는 은은하게)
@@ -504,14 +703,13 @@ namespace DeliveryService.Woong.Ch4
             }
 
             float sprintRoll = (IsSprinting ? Mathf.Sin(bobPhase * 0.5f) * sprintBobRollDegrees * bobWeight : 0f);
+            float slideRoll = slideTiltSign * slideCameraTiltDegrees * SlideBlend;
 
-            // Q / E 좌우 기울이기 피킹 (일반·앉기·은엄폐 모두 지원 + 벽 관통 방지 SphereCast)
+            // Q / E 좌우 기울이기 피킹 (벽 관통 방지 SphereCast)
             float leanRoll = 0f;
             if (Mathf.Abs(LeanAmount) > 0.002f)
             {
-                bool inCoverNow = cover != null && cover.IsInCover;
-                float maxSide = inCoverNow ? coverLeanHorizontalOffset : leanHorizontalOffset;
-                float desiredSide = Mathf.Abs(LeanAmount) * maxSide;
+                float desiredSide = Mathf.Abs(LeanAmount) * leanHorizontalOffset;
                 float sign = Mathf.Sign(LeanAmount);
 
                 Vector3 baseCamWorld = transform.TransformPoint(offset);
@@ -520,7 +718,7 @@ namespace DeliveryService.Woong.Ch4
                 float clearRatio = desiredSide > 0.001f ? Mathf.Clamp01(safeSide / desiredSide) : 0f;
 
                 offset.x += sign * safeSide;
-                offset.y -= leanVerticalDrop * Mathf.Abs(LeanAmount) * (inCoverNow ? 0.35f : 1f) * clearRatio;
+                offset.y -= leanVerticalDrop * Mathf.Abs(LeanAmount) * clearRatio;
                 // Unity 왼손 좌표계에서 +Z 롤이 화면 상단을 왼쪽으로 기울임 (Q: -1 -> +roll, E: +1 -> -roll)
                 leanRoll = -LeanAmount * leanRollDegrees * Mathf.Lerp(0.35f, 1f, clearRatio);
             }
@@ -529,11 +727,12 @@ namespace DeliveryService.Woong.Ch4
             PlayerCamera.transform.localRotation = Quaternion.Euler(
                 pitch - recoilPitch + vibPitch + hitPitch,
                 recoilYaw + vibYaw,
-                recoilRoll + sprintRoll + vibRoll + hitRoll + leanRoll);
+                recoilRoll + sprintRoll + slideRoll + vibRoll + hitRoll + leanRoll);
 
-            // 조준 시 FOV 줌
+            // 조준/달리기/슬라이드 시 FOV 보정
             float targetFov = Mathf.Lerp(normalFov, adsFov, AimBlend);
             if (IsSprinting) targetFov += 4.5f;
+            if (SlideBlend > 0.001f) targetFov += slideFovBoost * SlideBlend;
             PlayerCamera.fieldOfView = Mathf.Lerp(PlayerCamera.fieldOfView, targetFov, 1f - Mathf.Exp(-12f * Time.unscaledDeltaTime));
         }
 

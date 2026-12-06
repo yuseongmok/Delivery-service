@@ -17,6 +17,7 @@ namespace DeliveryService.Woong.Ch4
     {
         public Animator Animator { get; private set; }
         public bool IsDead { get; private set; }
+        public bool IsRagdollKnockedDown { get; private set; }
 
         public Ch4EnemyWeaponType ActiveWeaponType { get; set; } = Ch4EnemyWeaponType.Pistol;
         public Transform WeaponTransform { get; set; }
@@ -505,6 +506,7 @@ namespace DeliveryService.Woong.Ch4
             }
 
             IsDead = false;
+            IsRagdollKnockedDown = false;
             RecoilKick = 0f;
             HitFlinchWeight = 0f;
             BatSwingPhase = 0f;
@@ -555,10 +557,117 @@ namespace DeliveryService.Woong.Ch4
             }
         }
 
+        public void TriggerTemporaryRagdollKnockdown(Vector3 hitDirection, float impulse = 7.8f)
+        {
+            if (IsDead) return;
+            IsRagdollKnockedDown = true;
+            IsAiming = false;
+            CurrentMoveSpeed = 0f;
+
+            var agent = GetComponent<NavMeshAgent>();
+            if (agent != null && agent.enabled) agent.enabled = false;
+            if (mainCapsule != null) mainCapsule.enabled = false;
+
+            if (SuppliedAudio.Current != null && SuppliedAudio.Current.bodyFall != null)
+            {
+                Ch4SharedAssets.PlayOneShotAt(SuppliedAudio.Current.bodyFall, transform.position, 0.58f, Random.Range(0.92f, 1.12f));
+            }
+
+            if (hasNativeRagdoll && Animator != null)
+            {
+                Animator.enabled = false;
+                foreach (var j in Animator.GetComponentsInChildren<CharacterJoint>(true))
+                {
+                    if (j.connectedBody != null)
+                    {
+                        j.autoConfigureConnectedAnchor = false;
+                        j.connectedAnchor = j.connectedBody.transform.InverseTransformPoint(j.transform.TransformPoint(j.anchor));
+                    }
+                }
+                foreach (var c in ragdollColliders) if (c != null) c.enabled = true;
+                Physics.SyncTransforms();
+
+                Vector3 pushDir = new Vector3(hitDirection.x, 0f, hitDirection.z);
+                if (pushDir.sqrMagnitude < 0.001f) pushDir = -transform.forward;
+                pushDir.Normalize();
+
+                foreach (var rb in ragdollBodies)
+                {
+                    if (rb == null) continue;
+                    rb.isKinematic = false;
+                    rb.useGravity = true;
+
+                    float scale = 0.75f;
+                    float upLift = 2.1f;
+                    if (rb == ragdollPelvisBody)
+                    {
+                        scale = 1.0f;
+                        upLift = 2.6f;
+                    }
+                    else if (rb == ragdollChestBody || rb == ragdollHeadBody)
+                    {
+                        scale = 1.15f;
+                        upLift = 2.9f;
+                    }
+                    rb.linearVelocity = pushDir * (impulse * scale) + Vector3.up * upLift;
+                }
+            }
+        }
+
+        public Vector3 RecoverFromTemporaryRagdoll()
+        {
+            Vector3 landedPos = transform.position;
+            if (ragdollPelvisBody != null)
+            {
+                landedPos = new Vector3(ragdollPelvisBody.position.x, transform.position.y, ragdollPelvisBody.position.z);
+                Vector3 rayOrigin = new Vector3(ragdollPelvisBody.position.x, ragdollPelvisBody.position.y + 0.9f, ragdollPelvisBody.position.z);
+                if (Physics.Raycast(rayOrigin, Vector3.down, out RaycastHit hit, 3.5f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                {
+                    if (!hit.transform.IsChildOf(transform))
+                    {
+                        landedPos = hit.point;
+                    }
+                }
+            }
+
+            IsRagdollKnockedDown = false;
+            if (hasNativeRagdoll)
+            {
+                foreach (var rb in ragdollBodies)
+                {
+                    if (rb == null) continue;
+                    rb.linearVelocity = Vector3.zero;
+                    rb.angularVelocity = Vector3.zero;
+                    rb.isKinematic = true;
+                }
+                foreach (var c in ragdollColliders) if (c != null) c.enabled = false;
+            }
+
+            RestoreSavedBones();
+            transform.position = landedPos;
+
+            if (mainCapsule != null) mainCapsule.enabled = true;
+            foreach (var hb in GetComponentsInChildren<HeadHitbox>(true))
+            {
+                var hc = hb != null ? hb.GetComponent<Collider>() : null;
+                if (hc != null) hc.enabled = true;
+            }
+            if (Animator != null)
+            {
+                Animator.enabled = true;
+                if (hasController && Animator.isInitialized) Animator.Rebind();
+                Animator.Update(0f);
+            }
+
+            return landedPos;
+        }
+
         public void TriggerDeathCollapse(Vector3 hitDirection, float impulse = 5.5f)
         {
             if (IsDead) return;
+            bool alreadyRagdolled = IsRagdollKnockedDown;
             IsDead = true;
+            IsRagdollKnockedDown = false;
             IsAiming = false;
             CurrentMoveSpeed = 0f;
 
@@ -578,17 +687,20 @@ namespace DeliveryService.Woong.Ch4
 
             if (hasNativeRagdoll && Animator != null)
             {
-                Animator.enabled = false;
-                foreach (var j in Animator.GetComponentsInChildren<CharacterJoint>(true))
+                if (!alreadyRagdolled)
                 {
-                    if (j.connectedBody != null)
+                    Animator.enabled = false;
+                    foreach (var j in Animator.GetComponentsInChildren<CharacterJoint>(true))
                     {
-                        j.autoConfigureConnectedAnchor = false;
-                        j.connectedAnchor = j.connectedBody.transform.InverseTransformPoint(j.transform.TransformPoint(j.anchor));
+                        if (j.connectedBody != null)
+                        {
+                            j.autoConfigureConnectedAnchor = false;
+                            j.connectedAnchor = j.connectedBody.transform.InverseTransformPoint(j.transform.TransformPoint(j.anchor));
+                        }
                     }
+                    foreach (var c in ragdollColliders) if (c != null) c.enabled = true;
+                    Physics.SyncTransforms();
                 }
-                foreach (var c in ragdollColliders) if (c != null) c.enabled = true;
-                Physics.SyncTransforms();
 
                 Vector3 pushDir = new Vector3(hitDirection.x, 0f, hitDirection.z);
                 if (pushDir.sqrMagnitude < 0.001f) pushDir = -transform.forward;
@@ -653,7 +765,7 @@ namespace DeliveryService.Woong.Ch4
 
         private void Update()
         {
-            if (IsDead || Time.timeScale <= 0f) return;
+            if (IsDead || IsRagdollKnockedDown || Time.timeScale <= 0f) return;
 
             RecoilKick = Mathf.MoveTowards(RecoilKick, 0f, Time.deltaTime * 8.5f);
             HitFlinchWeight = Mathf.MoveTowards(HitFlinchWeight, 0f, Time.deltaTime * 6.5f);
@@ -694,7 +806,7 @@ namespace DeliveryService.Woong.Ch4
                 WeaponTransform.gameObject.SetActive(WeaponVisible);
             }
 
-            if (IsDead)
+            if (IsDead || IsRagdollKnockedDown)
             {
                 if (WeaponTransform != null && WeaponVisible)
                 {

@@ -116,6 +116,18 @@ namespace DeliveryService.Woong.Ch4.Editor
         [MenuItem("Tools/Chapter 4/2. Selected Enemy -> 저격소총 (Sniper)")]
         public static void SetSelectedSniper() => AssignEnemyWeapon(Ch4EnemyWeaponType.Sniper);
 
+        [MenuItem("Tools/Chapter 4/2-B. Selected Enemy -> 소속: 입구 경비 (EntranceGuard)")]
+        public static void SetSelectedPartEntrance() => AssignEnemyPart(Ch4CombatPart.EntranceGuard);
+
+        [MenuItem("Tools/Chapter 4/2-B. Selected Enemy -> 소속: 1차 전투 (Part1)")]
+        public static void SetSelectedPart1() => AssignEnemyPart(Ch4CombatPart.Part1);
+
+        [MenuItem("Tools/Chapter 4/2-B. Selected Enemy -> 소속: 2차 전투 (Part2 · 회담장)")]
+        public static void SetSelectedPart2() => AssignEnemyPart(Ch4CombatPart.Part2);
+
+        [MenuItem("Tools/Chapter 4/2-B. Selected Enemy -> 소속: 3차 전투 (Part3 · 착륙 구역)")]
+        public static void SetSelectedPart3() => AssignEnemyPart(Ch4CombatPart.Part3);
+
         [MenuItem("Tools/Chapter 4/3. Selected -> 중간 보스 (박진웅의 오른팔)")]
         public static void SetupSelectedMidBoss()
         {
@@ -138,12 +150,12 @@ namespace DeliveryService.Woong.Ch4.Editor
             Debug.Log("[Ch4Setup] 선택한 오브젝트에 Ch4MidBossAI(박진웅의 오른팔) 설정 완료.");
         }
 
-        [MenuItem("Tools/Chapter 4/4. Selected -> 은엄폐 오브젝트 (Ch4CoverObject)")]
+        [MenuItem("Tools/Chapter 4/4. Selected -> 적 엄폐 오브젝트 (Ch4CoverObject)")]
         public static void MarkSelectedAsCover()
         {
             if (Selection.gameObjects == null || Selection.gameObjects.Length == 0)
             {
-                EditorUtility.DisplayDialog("Chapter 4 Setup", "은엄폐물로 지정할 오브젝트를 선택해 주세요.", "확인");
+                EditorUtility.DisplayDialog("Chapter 4 Setup", "적 AI가 사용할 엄폐 오브젝트를 선택해 주세요.", "확인");
                 return;
             }
 
@@ -353,6 +365,154 @@ namespace DeliveryService.Woong.Ch4.Editor
                 $"{configured}개 오브젝트에 NavMeshObstacle (Carve 활성화) 설정을 완료했습니다.\n" +
                 "주의: 문/출입구처럼 플레이어와 적이 통과해야 하는 통로 전체가 막히지 않았는지 Scene 뷰에서 확인 후 Ctrl+S로 저장해 주세요.",
                 "확인");
+        }
+
+        [MenuItem("Tools/Chapter 4/8. Selected Water -> Not Walkable (물가 진입 금지 설정)")]
+        public static void MarkSelectedWaterNotWalkable()
+        {
+            Type modifierType = FindTypeByFullName("Unity.AI.Navigation.NavMeshModifier");
+            if (modifierType == null)
+            {
+                EditorUtility.DisplayDialog(
+                    "AI Navigation 패키지 필요",
+                    "NavMeshModifier를 찾지 못했습니다. Package Manager에서 'AI Navigation' 패키지가 설치되어 있는지 확인해 주세요.",
+                    "확인");
+                return;
+            }
+
+            if (Selection.gameObjects == null || Selection.gameObjects.Length == 0)
+            {
+                EditorUtility.DisplayDialog(
+                    "Chapter 4 Water Setup",
+                    "먼저 Hierarchy 또는 Scene 뷰에서 연못/물 표면 오브젝트(예: Pond_1 Variant, 물 Plane 등)를 선택한 뒤 다시 실행해 주세요.\n\n" +
+                    "(참고: 별도의 물 메쉬가 없고 지형 일부가 물에 잠긴 구조라면 [9. Create Water No-Walk Volume] 메뉴를 사용하세요.)",
+                    "확인");
+                return;
+            }
+
+            bool hasApplyToChildren = modifierType.GetProperty("applyToChildren", BindingFlags.Public | BindingFlags.Instance) != null;
+            int configuredObjects = 0;
+            int addedColliders = 0;
+
+            foreach (var root in Selection.gameObjects)
+            {
+                if (root == null) continue;
+
+                // NavMeshSurface(PhysicsColliders)가 곡선 형태의 물가 영역을 정확히 인식하고
+                // 물 바로 아래 얕은 바닥의 NavMesh까지 차단하도록 메쉬에 콜라이더가 없으면 추가한다.
+                var meshFilters = root.GetComponentsInChildren<MeshFilter>(false);
+                foreach (var mf in meshFilters)
+                {
+                    if (mf == null || mf.sharedMesh == null || mf.sharedMesh.vertexCount == 0) continue;
+                    if (mf.GetComponent<Collider>() == null)
+                    {
+                        var mc = Undo.AddComponent<MeshCollider>(mf.gameObject);
+                        mc.sharedMesh = mf.sharedMesh;
+                        mc.convex = false;
+                        EditorUtility.SetDirty(mf.gameObject);
+                        addedColliders++;
+                    }
+                }
+
+                ApplyNotWalkableModifier(root, modifierType, hasApplyToChildren);
+                if (!hasApplyToChildren)
+                {
+                    foreach (var col in root.GetComponentsInChildren<Collider>(false))
+                    {
+                        if (col != null && col.gameObject != root)
+                        {
+                            ApplyNotWalkableModifier(col.gameObject, modifierType, false);
+                        }
+                    }
+                }
+
+                configuredObjects++;
+            }
+
+            EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+            Debug.Log($"[Ch4Setup] {configuredObjects}개 물가 오브젝트에 NavMeshModifier(Not Walkable) 적용 완료 (추가 콜라이더 {addedColliders}개).");
+
+            bool rebakeNow = EditorUtility.DisplayDialog(
+                "물가 진입 금지 설정 완료",
+                $"{configuredObjects}개 물가 오브젝트에 NavMeshModifier (Area = Not Walkable)를 적용했습니다.\n" +
+                $"(새로 추가된 콜라이더: {addedColliders}개)\n\n" +
+                "지금 바로 [6. Bake Ch4 NavMesh]를 실행해 물 위의 파란 NavMesh를 제거할까요?\n" +
+                "(다리와 중앙 섬 위 NavMesh는 그대로 유지됩니다.)",
+                "지금 NavMesh 다시 베이크",
+                "나중에 베이크");
+
+            if (rebakeNow)
+            {
+                BakeCh4NavMesh();
+            }
+        }
+
+        [MenuItem("Tools/Chapter 4/9. Create Water No-Walk Volume (물가 금지 영역 볼륨 생성)")]
+        public static void CreateWaterNoWalkVolume()
+        {
+            Type volumeType = FindTypeByFullName("Unity.AI.Navigation.NavMeshModifierVolume");
+            if (volumeType == null)
+            {
+                EditorUtility.DisplayDialog(
+                    "AI Navigation 패키지 필요",
+                    "NavMeshModifierVolume을 찾지 못했습니다. Package Manager에서 'AI Navigation' 패키지가 설치되어 있는지 확인해 주세요.",
+                    "확인");
+                return;
+            }
+
+            Vector3 spawnPos = Vector3.zero;
+            if (Selection.activeTransform != null)
+            {
+                spawnPos = Selection.activeTransform.position;
+            }
+            else if (SceneView.lastActiveSceneView != null)
+            {
+                spawnPos = SceneView.lastActiveSceneView.pivot;
+            }
+
+            var go = new GameObject("Ch4_WaterNoWalkVolume");
+            Undo.RegisterCreatedObjectUndo(go, "Create Water No-Walk Volume");
+            go.transform.position = spawnPos;
+
+            Component vol = Undo.AddComponent(go, volumeType);
+            SetPropertyValue(vol, "size", new Vector3(12f, 2.2f, 12f));
+            SetPropertyValue(vol, "center", Vector3.zero);
+            SetPropertyValue(vol, "area", 1); // 1 = Not Walkable
+
+            EditorUtility.SetDirty(go);
+            EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+            Selection.activeGameObject = go;
+
+            Debug.Log("[Ch4Setup] Ch4_WaterNoWalkVolume (Not Walkable) 생성 완료.");
+            EditorUtility.DisplayDialog(
+                "물가 금지 볼륨 생성 완료",
+                "Ch4_WaterNoWalkVolume 오브젝트를 생성했습니다.\n\n" +
+                "1. 인스펙터의 NavMeshModifierVolume > Size로 물 구역 크기에 맞게 조절하세요.\n" +
+                "2. 다리(Bridge/FootBridge)와 중앙 섬은 볼륨 상단보다 위에 나오도록 높이를 맞추면 다리 위 이동은 그대로 유지됩니다.\n" +
+                "3. 배치 후 [Tools > Chapter 4 > 6. Bake Ch4 NavMesh]를 실행하고 Ctrl+S로 저장하세요.",
+                "확인");
+        }
+
+        private static void ApplyNotWalkableModifier(GameObject go, Type modifierType, bool setApplyToChildren)
+        {
+            Component mod = go.GetComponent(modifierType);
+            if (mod == null)
+            {
+                mod = Undo.AddComponent(go, modifierType);
+            }
+            else
+            {
+                Undo.RecordObject(mod, "Configure Water NavMeshModifier");
+            }
+
+            SetPropertyValue(mod, "ignoreFromBuild", false);
+            SetPropertyValue(mod, "overrideArea", true);
+            SetPropertyValue(mod, "area", 1); // Built-in Area 1 = Not Walkable
+            if (setApplyToChildren)
+            {
+                SetPropertyValue(mod, "applyToChildren", true);
+            }
+            EditorUtility.SetDirty(go);
         }
 
         private static int EnsureWallCollidersInternal(bool useSelectionOnly, out int alreadyHad)
@@ -570,6 +730,26 @@ namespace DeliveryService.Woong.Ch4.Editor
                 EditorUtility.SetDirty(unit);
             }
             Debug.Log($"[Ch4Setup] {Selection.gameObjects.Length}명의 적에게 무기 [{weaponType}] 설정 완료.");
+        }
+
+        private static void AssignEnemyPart(Ch4CombatPart part)
+        {
+            if (Selection.gameObjects == null || Selection.gameObjects.Length == 0)
+            {
+                EditorUtility.DisplayDialog("Chapter 4 Setup", "소속을 변경할 적 오브젝트를 먼저 씬에서 선택해 주세요.", "확인");
+                return;
+            }
+
+            foreach (var go in Selection.gameObjects)
+            {
+                var unit = go.GetComponent<Ch4EnemyUnit>();
+                if (unit == null) unit = Undo.AddComponent<Ch4EnemyUnit>(go);
+                Undo.RecordObject(unit, "Set Ch4 Enemy CombatPart");
+                unit.combatPart = part;
+                EditorUtility.SetDirty(unit);
+            }
+            EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+            Debug.Log($"[Ch4Setup] {Selection.gameObjects.Length}명의 적 소속을 [{part}]로 설정 완료.");
         }
 
         private static Transform MakeAnchor(Transform parent, string name, Vector3 localPos)
