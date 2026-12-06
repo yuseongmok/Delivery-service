@@ -43,7 +43,7 @@ namespace DeliveryService.Woong.Ch4
         }
 
         [Header("중간 보스 기본 설정")]
-        public string bossDisplayName = "박진웅의 오른팔";
+        public string bossDisplayName = "김평오";
         [Min(200)] public int maxHealth = 2800;
         [Range(0.25f, 0.75f)] public float phase2HealthRatio = 0.55f;
         [Min(3f)] public float rushSpeed = 7.2f;
@@ -161,7 +161,8 @@ namespace DeliveryService.Woong.Ch4
 
         private void Awake()
         {
-            // 기존 씬에 구버전 기본값이 직렬화되어 있으면 밸런스 조정된 권장 수치로 자동 보정
+            // 기존 씬에 구버전 기본값이 직렬화되어 있으면 밸런스 조정된 권장 수치와 이름으로 자동 보정
+            if (string.IsNullOrWhiteSpace(bossDisplayName) || bossDisplayName.Contains("오른팔")) bossDisplayName = "김평오";
             if (maxHealth <= 700) maxHealth = 2800;
             if (poiseBreakThreshold <= 160) poiseBreakThreshold = 440;
             if (Mathf.Approximately(dodgeCooldown, 5.0f)) dodgeCooldown = 4.2f;
@@ -486,7 +487,7 @@ namespace DeliveryService.Woong.Ch4
             var hud = FindFirstObjectByType<Ch4HudUI>();
             if (hud != null)
             {
-                hud.ShowCenterBanner("박진웅의 오른팔 · 2페이즈 각성!", 2.2f);
+                hud.ShowCenterBanner($"{bossDisplayName} · 2페이즈 각성!", 2.2f);
             }
 
             float elapsed = 0f;

@@ -58,23 +58,27 @@ public sealed class DeveloperCheats : MonoBehaviour {
   Close();Time.timeScale=1;SetInvincible(false);return PrisonFinaleJump.Begin();
  }
  public bool StartChapterThreeDefense(){
-  if(startingChapterThree||startingChapterFour||PrisonFinaleJump.Running||PrisonPreviewTransition.IsLoading||FindFirstObjectByType<DeliveryService.Mok.NewCity.HarborTunnelFade>()){message="현재 씬 이동 중입니다. 이동이 끝난 뒤 사용하세요.";return false;}
+  if(startingChapterThree||startingChapterFour||PrisonFinaleJump.Running||PrisonPreviewTransition.IsLoading||DeliveryService.Woong.Ch4.Ch4AsyncSceneLoader.IsLoading||DeliveryService.Woong.Ch4.Ch4AsyncSceneLoader.HasPendingPreload||FindFirstObjectByType<DeliveryService.Mok.NewCity.HarborTunnelFade>()){message="현재 씬 이동 중입니다. 이동이 끝난 뒤 사용하세요.";return false;}
   if(!Application.CanStreamedLevelBeLoaded("YamajakiChapter")){message="빌드 씬 목록에 YamajakiChapter가 필요합니다.";return false;}
   Close();Time.timeScale=1;SetInvincible(false);GameModeSession.Select(false);
   startingChapterThree=true;StartCoroutine(LoadChapterThree());return true;
  }
  public bool StartChapterFour(){
-  if(startingChapterFour||startingChapterThree||PrisonFinaleJump.Running||PrisonPreviewTransition.IsLoading||FindFirstObjectByType<DeliveryService.Mok.NewCity.HarborTunnelFade>()){message="현재 씬 이동 중입니다. 이동이 끝난 뒤 사용하세요.";return false;}
+  if(startingChapterFour||startingChapterThree||PrisonFinaleJump.Running||PrisonPreviewTransition.IsLoading||DeliveryService.Woong.Ch4.Ch4AsyncSceneLoader.IsLoading||DeliveryService.Woong.Ch4.Ch4AsyncSceneLoader.HasPendingPreload||FindFirstObjectByType<DeliveryService.Mok.NewCity.HarborTunnelFade>()){message="현재 씬 이동 중입니다. 이동이 끝난 뒤 사용하세요.";return false;}
   if(!Application.CanStreamedLevelBeLoaded("Ch_4")){message="빌드 씬 목록에 Ch_4가 필요합니다.";return false;}
   Close();Time.timeScale=1;SetInvincible(false);GameModeSession.Select(false);
-  startingChapterFour=true;StartCoroutine(LoadChapterFour());return true;
- }
- System.Collections.IEnumerator LoadChapterFour(){
-  try{
-   yield return SceneManager.LoadSceneAsync("Ch_4",LoadSceneMode.Single);
-   yield return null;
-   Time.timeScale=1;Cursor.lockState=CursorLockMode.Locked;Cursor.visible=false;message="챕터 4 바로 시작";
-  }finally{startingChapterFour=false;}
+  startingChapterFour=true;
+  bool started=DeliveryService.Woong.Ch4.Ch4AsyncSceneLoader.LoadSceneAsync(
+   "Ch_4",
+   "CHAPTER 4 · 야마자키 회담장",
+   "챕터 4 씬을 불러오는 중입니다",
+   startBlack:false,
+   onCompleted:ok=>{
+    startingChapterFour=false;
+    if(ok){Time.timeScale=1;Cursor.lockState=CursorLockMode.Locked;Cursor.visible=false;message="챕터 4 바로 시작";}
+   });
+  if(!started){startingChapterFour=false;message="현재 씬 이동 중입니다. 이동이 끝난 뒤 사용하세요.";return false;}
+  return true;
  }
  System.Collections.IEnumerator LoadChapterThree(){
   try{
@@ -88,7 +92,7 @@ public sealed class DeveloperCheats : MonoBehaviour {
   }finally{startingChapterThree=false;}
  }
  void Update(){
-  if(PrisonFinaleJump.Running||startingChapterThree||startingChapterFour)return;
+  if(PrisonFinaleJump.Running||startingChapterThree||startingChapterFour||DeliveryService.Woong.Ch4.Ch4AsyncSceneLoader.IsLoading)return;
   bool modifier=(PrologueKeyboard.Held(Key.LeftCtrl)||PrologueKeyboard.Held(Key.RightCtrl))&&(PrologueKeyboard.Held(Key.LeftShift)||PrologueKeyboard.Held(Key.RightShift));
   if(modifier&&PrologueKeyboard.Pressed(Key.F12)){if(IsOpen)Close();else Open();return;}
   if(!IsOpen)return;

@@ -447,8 +447,8 @@ namespace DeliveryService.Mok
                             Vector3 podPos = GetMissilePodPosition(useLeft);
                             Vector3 toPlayer = (playerHeli.transform.position - podPos).normalized;
                             Vector3 sideArc = (toPlayer + (useLeft ? -transform.right : transform.right) * 0.35f).normalized;
-                            SpawnMissile(podPos, sideArc, 30f, 66f, sideArc, 0.35f);
-                            yield return new WaitForSeconds(0.32f);
+                            SpawnMissile(podPos, sideArc, 30f, 54f, sideArc, 0.35f);
+                            yield return new WaitForSeconds(0.36f);
                         }
                         break;
                     }
@@ -457,16 +457,16 @@ namespace DeliveryService.Mok
                         int count = isPhase2 ? 5 : 3;
                         Vector3 basePos = weaponMuzzle != null ? weaponMuzzle.position : (transform.position + transform.forward * 3.5f - Vector3.up);
                         Vector3 toPlayer = (playerHeli.transform.position - basePos).normalized;
-                        float spreadStep = 14f;
+                        float spreadStep = 15f;
                         float startAngle = -(count - 1) * 0.5f * spreadStep;
 
                         for (int i = 0; i < count; i++)
                         {
                             float yawOffset = startAngle + i * spreadStep;
                             Vector3 spreadDir = Quaternion.AngleAxis(yawOffset, Vector3.up) * toPlayer;
-                            SpawnMissile(basePos, spreadDir, 28f, 62f, spreadDir, 0.45f);
+                            SpawnMissile(basePos, spreadDir, 28f, 52f, spreadDir, 0.45f);
                         }
-                        yield return new WaitForSeconds(0.4f);
+                        yield return new WaitForSeconds(0.45f);
                         break;
                     }
                 case 2: // 상공 곡사
@@ -478,8 +478,8 @@ namespace DeliveryService.Mok
                             Vector3 podPos = GetMissilePodPosition(i % 2 == 0);
                             Vector3 toPlayer = (playerHeli.transform.position - podPos).normalized;
                             Vector3 upArcDir = (toPlayer * 0.45f + Vector3.up * 0.9f).normalized;
-                            SpawnMissile(podPos, upArcDir, 34f, 68f, upArcDir, 0.85f);
-                            yield return new WaitForSeconds(0.38f);
+                            SpawnMissile(podPos, upArcDir, 34f, 56f, upArcDir, 0.85f);
+                            yield return new WaitForSeconds(0.42f);
                         }
                         break;
                     }
@@ -492,16 +492,16 @@ namespace DeliveryService.Mok
                         Vector3 leftWide = (toPlayer * 0.4f - transform.right * 0.85f + Vector3.up * 0.25f).normalized;
                         Vector3 rightWide = (toPlayer * 0.4f + transform.right * 0.85f + Vector3.up * 0.25f).normalized;
 
-                        SpawnMissile(leftPos, leftWide, 30f, 70f, leftWide, 0.75f);
-                        SpawnMissile(rightPos, rightWide, 30f, 70f, rightWide, 0.75f);
-                        yield return new WaitForSeconds(0.45f);
+                        SpawnMissile(leftPos, leftWide, 30f, 56f, leftWide, 0.75f);
+                        SpawnMissile(rightPos, rightWide, 30f, 56f, rightWide, 0.75f);
+                        yield return new WaitForSeconds(0.48f);
 
                         if (!IsDead && playerHeli != null)
                         {
                             Vector3 leftLow = (toPlayer * 0.5f - transform.right * 0.7f - Vector3.up * 0.25f).normalized;
                             Vector3 rightLow = (toPlayer * 0.5f + transform.right * 0.7f - Vector3.up * 0.25f).normalized;
-                            SpawnMissile(leftPos, leftLow, 30f, 70f, leftLow, 0.75f);
-                            SpawnMissile(rightPos, rightLow, 30f, 70f, rightLow, 0.75f);
+                            SpawnMissile(leftPos, leftLow, 30f, 56f, leftLow, 0.75f);
+                            SpawnMissile(rightPos, rightLow, 30f, 56f, rightLow, 0.75f);
                         }
                         break;
                     }

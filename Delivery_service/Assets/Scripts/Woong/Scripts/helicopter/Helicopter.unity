@@ -68127,7 +68127,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &119817004
 RectTransform:
   m_ObjectHideFlags: 0
@@ -260371,7 +260371,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &450268729
 RectTransform:
   m_ObjectHideFlags: 0
@@ -509379,7 +509379,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &879775442
 RectTransform:
   m_ObjectHideFlags: 0
@@ -530351,7 +530351,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &915418855
 RectTransform:
   m_ObjectHideFlags: 0
@@ -806871,6 +806871,10 @@ PrefabInstance:
       propertyPath: m_CullingMask.m_Bits
       value: 131071
       objectReference: {fileID: 0}
+    - target: {fileID: 6020889235146200920, guid: f6935f66a386ceb4ba2a2e035ee831c0, type: 3}
+      propertyPath: m_Enabled
+      value: 0
+      objectReference: {fileID: 0}
     - target: {fileID: 7098779771313740328, guid: f6935f66a386ceb4ba2a2e035ee831c0, type: 3}
       propertyPath: m_Enabled
       value: 1
@@ -868670,7 +868674,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &1516432855
 RectTransform:
   m_ObjectHideFlags: 0
@@ -1117163,7 +1117167,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &1944324869
 RectTransform:
   m_ObjectHideFlags: 0

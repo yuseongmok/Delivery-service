@@ -28,6 +28,7 @@ namespace DeliveryService.Woong.Ch4
 
         // 절차적 UI 스프라이트 & 텍스처 (OnDestroy에서 정리, 공용 폰트 에셋은 절대 파괴하지 않음)
         private readonly List<Object> ownedUiAssets = new List<Object>();
+        private Sprite flatBarSprite;
         private Sprite redTriangleSprite;
         private Sprite edgeThreatSprite;
         private Sprite hpCrossSprite;
@@ -357,6 +358,7 @@ namespace DeliveryService.Woong.Ch4
             smBarFill.offsetMin = Vector2.zero;
             smBarFill.offsetMax = Vector2.zero;
             slowMoTimerFill = smBarFill.gameObject.AddComponent<Image>();
+            slowMoTimerFill.sprite = flatBarSprite;
             slowMoTimerFill.type = Image.Type.Filled;
             slowMoTimerFill.fillMethod = Image.FillMethod.Horizontal;
             slowMoTimerFill.color = Orange;
@@ -382,16 +384,16 @@ namespace DeliveryService.Woong.Ch4
                 ambushGuardMarkerTexts.Add(gText);
             }
 
-            // 4) 상단 중앙 중간보스(박진웅의 오른팔) 체력바
+            // 4) 상단 중앙 중간보스(김평오) 체력바
             var bossRect = MakeRoundedCard(go.transform, "MidBossBar", new Vector2(0.5f, 1f), new Vector2(0f, -28f), new Vector2(680f, 88f), CardBgDark);
             bossBarRoot = bossRect.gameObject;
 
-            bossNameText = MakeText(bossRect, "BossName", new Vector2(20f, -12f), new Vector2(360f, 28f), font, 23, Orange, TextAnchor.MiddleLeft);
-            bossPatternText = MakeText(bossRect, "BossPattern", new Vector2(360f, -13f), new Vector2(300f, 26f), font, 19, Cream, TextAnchor.MiddleRight);
+            bossNameText = MakeText(bossRect, "BossName", new Vector2(20f, -12f), new Vector2(300f, 28f), font, 23, Orange, TextAnchor.MiddleLeft);
+            bossPatternText = MakeText(bossRect, "BossPattern", new Vector2(300f, -13f), new Vector2(360f, 26f), font, 19, Cream, TextAnchor.MiddleRight);
 
             var hpBg = MakeRect(bossRect, "BossHpBg", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f));
             hpBg.anchoredPosition = new Vector2(0f, 24f);
-            hpBg.sizeDelta = new Vector2(640f, 12f);
+            hpBg.sizeDelta = new Vector2(640f, 14f);
             var hpBgImg = hpBg.gameObject.AddComponent<Image>();
             hpBgImg.color = TrackBg;
             hpBgImg.raycastTarget = false;
@@ -400,6 +402,7 @@ namespace DeliveryService.Woong.Ch4
             trailRt.offsetMin = Vector2.zero;
             trailRt.offsetMax = Vector2.zero;
             bossHpTrailFill = trailRt.gameObject.AddComponent<Image>();
+            bossHpTrailFill.sprite = flatBarSprite;
             bossHpTrailFill.type = Image.Type.Filled;
             bossHpTrailFill.fillMethod = Image.FillMethod.Horizontal;
             bossHpTrailFill.color = WarmTrail;
@@ -409,6 +412,7 @@ namespace DeliveryService.Woong.Ch4
             fillRt.offsetMin = Vector2.zero;
             fillRt.offsetMax = Vector2.zero;
             bossHpFill = fillRt.gameObject.AddComponent<Image>();
+            bossHpFill.sprite = flatBarSprite;
             bossHpFill.type = Image.Type.Filled;
             bossHpFill.fillMethod = Image.FillMethod.Horizontal;
             bossHpFill.color = Danger;
@@ -425,6 +429,7 @@ namespace DeliveryService.Woong.Ch4
             dodgeFillRt.offsetMin = Vector2.zero;
             dodgeFillRt.offsetMax = Vector2.zero;
             bossDodgeFill = dodgeFillRt.gameObject.AddComponent<Image>();
+            bossDodgeFill.sprite = flatBarSprite;
             bossDodgeFill.type = Image.Type.Filled;
             bossDodgeFill.fillMethod = Image.FillMethod.Horizontal;
             bossDodgeFill.color = Orange;
@@ -488,6 +493,7 @@ namespace DeliveryService.Woong.Ch4
             fillRt.offsetMin = Vector2.zero;
             fillRt.offsetMax = Vector2.zero;
             combatProgressFill = fillRt.gameObject.AddComponent<Image>();
+            combatProgressFill.sprite = flatBarSprite;
             combatProgressFill.type = Image.Type.Filled;
             combatProgressFill.fillMethod = Image.FillMethod.Horizontal;
             combatProgressFill.fillAmount = 0f;
@@ -529,6 +535,7 @@ namespace DeliveryService.Woong.Ch4
             hpTrailRt.offsetMin = Vector2.zero;
             hpTrailRt.offsetMax = Vector2.zero;
             playerHpTrailFill = hpTrailRt.gameObject.AddComponent<Image>();
+            playerHpTrailFill.sprite = flatBarSprite;
             playerHpTrailFill.type = Image.Type.Filled;
             playerHpTrailFill.fillMethod = Image.FillMethod.Horizontal;
             playerHpTrailFill.color = WarmTrail;
@@ -538,6 +545,7 @@ namespace DeliveryService.Woong.Ch4
             hpFillRt.offsetMin = Vector2.zero;
             hpFillRt.offsetMax = Vector2.zero;
             playerHpFill = hpFillRt.gameObject.AddComponent<Image>();
+            playerHpFill.sprite = flatBarSprite;
             playerHpFill.type = Image.Type.Filled;
             playerHpFill.fillMethod = Image.FillMethod.Horizontal;
             playerHpFill.color = Orange;
@@ -569,6 +577,7 @@ namespace DeliveryService.Woong.Ch4
             slideFillRt.offsetMin = Vector2.zero;
             slideFillRt.offsetMax = Vector2.zero;
             slideCooldownFill = slideFillRt.gameObject.AddComponent<Image>();
+            slideCooldownFill.sprite = flatBarSprite;
             slideCooldownFill.type = Image.Type.Filled;
             slideCooldownFill.fillMethod = Image.FillMethod.Horizontal;
             slideCooldownFill.fillAmount = 1f;
@@ -621,6 +630,7 @@ namespace DeliveryService.Woong.Ch4
             hFill.offsetMin = Vector2.zero;
             hFill.offsetMax = Vector2.zero;
             heatBarFill = hFill.gameObject.AddComponent<Image>();
+            heatBarFill.sprite = flatBarSprite;
             heatBarFill.type = Image.Type.Filled;
             heatBarFill.fillMethod = Image.FillMethod.Horizontal;
             heatBarFill.color = Orange;
@@ -660,6 +670,7 @@ namespace DeliveryService.Woong.Ch4
             rFillRt.offsetMin = Vector2.zero;
             rFillRt.offsetMax = Vector2.zero;
             pistolReloadFill = rFillRt.gameObject.AddComponent<Image>();
+            pistolReloadFill.sprite = flatBarSprite;
             pistolReloadFill.type = Image.Type.Filled;
             pistolReloadFill.fillMethod = Image.FillMethod.Horizontal;
             pistolReloadFill.color = Orange;
@@ -960,11 +971,14 @@ namespace DeliveryService.Woong.Ch4
             if (!show) return;
 
             bossNameText.text = trackedBoss.bossDisplayName + (trackedBoss.IsPhase2 ? "  [2페이즈]" : "");
-            bossPatternText.text = trackedBoss.CurrentPatternLabel + (trackedBoss.DodgeReadyRatio >= 0.99f ? " · 회피 준비" : "");
+            string hpNum = $"{trackedBoss.CurrentHealth:N0} / {trackedBoss.maxHealth:N0}";
+            string pattern = string.IsNullOrWhiteSpace(trackedBoss.CurrentPatternLabel) ? "" : $"  ·  {trackedBoss.CurrentPatternLabel}";
+            bossPatternText.text = hpNum + pattern;
 
             float hp = trackedBoss.HealthRatio;
             bossHpFill.fillAmount = hp;
-            bossTrailRatio = Mathf.MoveTowards(bossTrailRatio, hp, Time.deltaTime * 0.45f);
+            if (bossTrailRatio < hp) bossTrailRatio = hp;
+            else bossTrailRatio = Mathf.MoveTowards(bossTrailRatio, hp, Time.unscaledDeltaTime * 0.45f);
             bossHpTrailFill.fillAmount = bossTrailRatio;
 
             bossDodgeFill.fillAmount = trackedBoss.DodgeReadyRatio;
@@ -1191,6 +1205,7 @@ namespace DeliveryService.Woong.Ch4
 
         private void BuildProceduralSprites()
         {
+            flatBarSprite = CreateFlatWhiteSprite();
             redTriangleSprite = CreateInvertedTriangleSprite(48);
             edgeThreatSprite = CreateEdgeThreatSprite(160, 40);
             hpCrossSprite = CreateHpCrossSprite(32);
@@ -1198,6 +1213,15 @@ namespace DeliveryService.Woong.Ch4
             gatlingIconSprite = CreateGatlingIconSprite(44, 26);
             pistolIconSprite = CreatePistolIconSprite(44, 26);
             handIconSprite = CreateHandIconSprite(44, 26);
+        }
+
+        private Sprite CreateFlatWhiteSprite()
+        {
+            var tex = new Texture2D(4, 4, TextureFormat.RGBA32, false);
+            var pixels = new Color32[16];
+            for (int i = 0; i < pixels.Length; i++) pixels[i] = new Color32(255, 255, 255, 255);
+            tex.SetPixels32(pixels);
+            return RegisterSprite(tex);
         }
 
         private Sprite RegisterSprite(Texture2D tex, Vector4 border = default)

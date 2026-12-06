@@ -488,7 +488,7 @@ MonoBehaviour:
   convergenceDistance: 85
   aimAssistAngle: 11
   aimAssistRange: 260
-  maxHealth: 250
+  maxHealth: 500
   enemyHelicopter: {fileID: 0}
 --- !u!1 &3102753614616085084
 GameObject:

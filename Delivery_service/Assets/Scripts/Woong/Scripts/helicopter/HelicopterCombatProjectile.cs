@@ -1,22 +1,37 @@
+using System.Collections.Generic;
+using DeliveryService.Woong.Ch4;
 using UnityEngine;
 
 namespace DeliveryService.Mok
 {
     public sealed class HelicopterCombatProjectile : MonoBehaviour
     {
+        public static readonly List<HelicopterCombatProjectile> ActiveEnemyMissiles = new List<HelicopterCombatProjectile>();
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticRegistry()
+        {
+            ActiveEnemyMissiles.Clear();
+        }
+
         public bool isMissile;
         public bool fromPlayer;
         public float speed = 150f;
         public float damage = 14f;
         public float lifeTime = 5.5f;
-        public float missileTurnRate = 52f;
+        public float missileTurnRate = 25f;
         public float hitRadius = 3.2f;
+        public float missileInterceptRadius = 3.6f;
+
+        public bool IsDiverted { get; private set; }
 
         private Transform target;
         private float spawnTime;
         private float bulletHomingRate;
         private Vector3 initialArcDir;
         private float arcDuration;
+        private Vector3 divertDir;
+        private float divertEndTime;
 
         public void Launch(
             Vector3 direction,
@@ -38,34 +53,90 @@ namespace DeliveryService.Mok
             initialArcDir = arcDir.sqrMagnitude > 0.001f ? arcDir.normalized : Vector3.zero;
             arcDuration = arcTime;
             spawnTime = Time.time;
+            IsDiverted = false;
 
             if (direction.sqrMagnitude > 0.001f)
             {
                 transform.rotation = Quaternion.LookRotation(direction.normalized);
             }
+
+            if (!fromPlayer && isMissile && !ActiveEnemyMissiles.Contains(this))
+            {
+                ActiveEnemyMissiles.Add(this);
+            }
+        }
+
+        private void OnDisable()
+        {
+            ActiveEnemyMissiles.Remove(this);
+        }
+
+        private void OnDestroy()
+        {
+            ActiveEnemyMissiles.Remove(this);
+        }
+
+        /// <summary>
+        /// 플레이어 플레어 전개 시 유도 락을 즉시 해제하고 플레어 방향으로 빗나가게 만든다.
+        /// </summary>
+        public void DivertByFlare(Vector3 decoyWorldPos)
+        {
+            if (IsDiverted || fromPlayer || !isMissile) return;
+            IsDiverted = true;
+            target = null;
+
+            Vector3 toDecoy = decoyWorldPos - transform.position;
+            if (toDecoy.sqrMagnitude < 1f) toDecoy = -transform.right + Vector3.down * 0.5f;
+            divertDir = (toDecoy.normalized + Random.insideUnitSphere * 0.25f).normalized;
+            divertEndTime = Time.time + 1.1f;
+        }
+
+        /// <summary>
+        /// 플레이어 기총 사격에 명중해 공중에서 미사일이 요격·파괴된다.
+        /// </summary>
+        public void InterceptAndDestroy()
+        {
+            ActiveEnemyMissiles.Remove(this);
+            SpawnInterceptBurst(transform.position);
+            Ch4SharedAssets.PlayOneShotAt(Ch4SharedAssets.ShotgunBlastClip, transform.position, 0.42f, 1.38f, false);
+            PlayerHelicopterController.Current?.NotifyMissileIntercepted();
+            Destroy(gameObject);
         }
 
         private void Update()
         {
             float elapsed = Time.time - spawnTime;
-            if (elapsed >= lifeTime)
+            if (elapsed >= lifeTime || (IsDiverted && Time.time >= divertEndTime))
             {
+                if (IsDiverted) SpawnInterceptBurst(transform.position);
                 Destroy(gameObject);
                 return;
             }
 
             if (isMissile)
             {
-                if (elapsed < arcDuration && initialArcDir.sqrMagnitude > 0.001f)
+                if (IsDiverted)
+                {
+                    if (divertDir.sqrMagnitude > 0.001f)
+                    {
+                        Quaternion dRot = Quaternion.LookRotation(divertDir);
+                        transform.rotation = Quaternion.RotateTowards(transform.rotation, dRot, 185f * Time.deltaTime);
+                    }
+                }
+                else if (elapsed < arcDuration && initialArcDir.sqrMagnitude > 0.001f)
                 {
                     Quaternion arcRot = Quaternion.LookRotation(initialArcDir);
                     transform.rotation = Quaternion.RotateTowards(transform.rotation, arcRot, 140f * Time.deltaTime);
                 }
-                else if (target != null && elapsed < arcDuration + 2.6f)
+                else if (target != null && elapsed < arcDuration + 1.55f)
                 {
-                    Vector3 toTarget = (target.position - transform.position).normalized;
-                    Quaternion desiredRot = Quaternion.LookRotation(toTarget);
-                    transform.rotation = Quaternion.RotateTowards(transform.rotation, desiredRot, missileTurnRate * Time.deltaTime);
+                    Vector3 toTarget = target.position - transform.position;
+                    // 22m 이내 종말 구간에서는 유도를 풀어 급선회·고도 변경으로 확실히 회피할 수 있게 한다.
+                    if (toTarget.magnitude > 22f)
+                    {
+                        Quaternion desiredRot = Quaternion.LookRotation(toTarget.normalized);
+                        transform.rotation = Quaternion.RotateTowards(transform.rotation, desiredRot, missileTurnRate * Time.deltaTime);
+                    }
                 }
             }
             else if (fromPlayer && bulletHomingRate > 0f && target != null && elapsed < 1.6f)
@@ -76,9 +147,27 @@ namespace DeliveryService.Mok
             }
 
             float step = speed * Time.deltaTime;
-            Vector3 nextPos = transform.position + transform.forward * step;
+            Vector3 startPos = transform.position;
+            Vector3 nextPos = startPos + transform.forward * step;
 
-            if (Physics.SphereCast(transform.position, isMissile ? 1.3f : 0.65f, transform.forward, out RaycastHit hit, step + 0.6f, ~0, QueryTriggerInteraction.Ignore))
+            // 플레이어 기총 탄환이 날아오는 적 미사일을 공중에서 요격·파괴할 수 있도록 선분 거리 판정
+            if (fromPlayer && !isMissile && ActiveEnemyMissiles.Count > 0)
+            {
+                for (int i = ActiveEnemyMissiles.Count - 1; i >= 0; i--)
+                {
+                    var missile = ActiveEnemyMissiles[i];
+                    if (missile == null || missile.IsDiverted) continue;
+                    float segDist = DistancePointToSegment(missile.transform.position, startPos, nextPos);
+                    if (segDist <= missile.missileInterceptRadius)
+                    {
+                        missile.InterceptAndDestroy();
+                        Destroy(gameObject);
+                        return;
+                    }
+                }
+            }
+
+            if (Physics.SphereCast(startPos, isMissile ? 1.0f : 0.65f, transform.forward, out RaycastHit hit, step + 0.6f, ~0, QueryTriggerInteraction.Ignore))
             {
                 if (TryApplyHit(hit.collider))
                 {
@@ -97,12 +186,13 @@ namespace DeliveryService.Mok
                     return;
                 }
             }
-            else if (!fromPlayer && PlayerHelicopterController.Current != null && PlayerHelicopterController.Current.IsPiloting)
+            else if (!fromPlayer && !IsDiverted && PlayerHelicopterController.Current != null && PlayerHelicopterController.Current.IsPiloting)
             {
-                float pRadius = isMissile ? 4.2f : 3.2f;
+                float pRadius = isMissile ? 2.9f : 3.0f;
                 if (Vector3.Distance(nextPos, PlayerHelicopterController.Current.transform.position) <= pRadius)
                 {
                     PlayerHelicopterController.Current.TakeDamage(damage, isMissile);
+                    if (isMissile) SpawnInterceptBurst(nextPos);
                     Destroy(gameObject);
                     return;
                 }
@@ -126,16 +216,61 @@ namespace DeliveryService.Mok
             }
             else
             {
+                if (IsDiverted) return !col.isTrigger;
                 var playerHeli = col.GetComponentInParent<PlayerHelicopterController>();
                 if (playerHeli != null)
                 {
                     playerHeli.TakeDamage(damage, isMissile);
+                    if (isMissile) SpawnInterceptBurst(transform.position);
                     return true;
                 }
                 if (col.GetComponentInParent<EnemyHelicopterAI>() != null) return false;
             }
 
             return !col.isTrigger;
+        }
+
+        private static float DistancePointToSegment(Vector3 p, Vector3 a, Vector3 b)
+        {
+            Vector3 ab = b - a;
+            float lenSq = ab.sqrMagnitude;
+            if (lenSq < 0.0001f) return Vector3.Distance(p, a);
+            float t = Mathf.Clamp01(Vector3.Dot(p - a, ab) / lenSq);
+            return Vector3.Distance(p, a + ab * t);
+        }
+
+        private static void SpawnInterceptBurst(Vector3 pos)
+        {
+            var burst = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            burst.name = "Heli_MissileInterceptBurst";
+            Destroy(burst.GetComponent<Collider>());
+            burst.transform.position = pos;
+            burst.transform.localScale = Vector3.one * 1.4f;
+
+            var mr = burst.GetComponent<MeshRenderer>();
+            if (mr != null)
+            {
+                Shader sh = Shader.Find("Unlit/Color") ?? Shader.Find("Standard");
+                var mat = new Material(sh);
+                mat.color = new Color(1f, 0.62f, 0.16f);
+                mr.sharedMaterial = mat;
+            }
+
+            burst.AddComponent<MissileBurstFader>();
+        }
+
+        private sealed class MissileBurstFader : MonoBehaviour
+        {
+            private float age;
+            private const float Duration = 0.28f;
+
+            private void Update()
+            {
+                age += Time.deltaTime;
+                float t = Mathf.Clamp01(age / Duration);
+                transform.localScale = Vector3.one * Mathf.Lerp(1.4f, 5.2f, t);
+                if (age >= Duration) Destroy(gameObject);
+            }
         }
 
         public static HelicopterCombatProjectile SpawnFallback(
@@ -155,27 +290,27 @@ namespace DeliveryService.Mok
             Destroy(go.GetComponent<Collider>());
 
             go.transform.position = pos;
-            go.transform.localScale = missile ? new Vector3(0.55f, 0.55f, 2.2f) : new Vector3(0.16f, 0.16f, 3.0f);
+            go.transform.localScale = missile ? new Vector3(0.72f, 0.72f, 2.7f) : new Vector3(0.16f, 0.16f, 3.0f);
 
             var mr = go.GetComponent<MeshRenderer>();
             if (mr != null)
             {
                 Shader sh = Shader.Find("Unlit/Color") ?? Shader.Find("Standard");
                 Material mat = new Material(sh);
-                mat.color = missile ? new Color(1f, 0.22f, 0.12f) : (byPlayer ? new Color(1f, 0.92f, 0.25f) : new Color(1f, 0.48f, 0.1f));
+                mat.color = missile ? new Color(1f, 0.26f, 0.12f) : (byPlayer ? new Color(1f, 0.92f, 0.25f) : new Color(1f, 0.48f, 0.1f));
                 mr.sharedMaterial = mat;
             }
 
             if (missile)
             {
                 var trail = go.AddComponent<TrailRenderer>();
-                trail.time = 0.75f;
-                trail.startWidth = 0.55f;
-                trail.endWidth = 0.05f;
+                trail.time = 0.85f;
+                trail.startWidth = 0.65f;
+                trail.endWidth = 0.06f;
                 Shader sh = Shader.Find("Sprites/Default") ?? Shader.Find("Unlit/Color");
                 trail.material = new Material(sh);
-                trail.startColor = new Color(1f, 0.45f, 0.15f, 0.9f);
-                trail.endColor = new Color(0.9f, 0.9f, 0.9f, 0f);
+                trail.startColor = new Color(1f, 0.50f, 0.16f, 0.95f);
+                trail.endColor = new Color(0.95f, 0.95f, 0.95f, 0f);
             }
 
             var proj = go.AddComponent<HelicopterCombatProjectile>();

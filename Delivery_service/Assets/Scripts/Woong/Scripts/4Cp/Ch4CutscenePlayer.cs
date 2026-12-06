@@ -554,7 +554,7 @@ namespace DeliveryService.Woong.Ch4
             {
                 speakerText.color = new Color(0.45f, 0.88f, 1f);
             }
-            else if (speaker.Contains("박진웅"))
+            else if (speaker.Contains("박진웅") || speaker.Contains("김평오"))
             {
                 speakerText.color = new Color(1f, 0.36f, 0.32f);
             }
@@ -593,7 +593,7 @@ namespace DeliveryService.Woong.Ch4
         private static float ResolveSpeakerVoicePitch(string speaker)
         {
             if (string.IsNullOrWhiteSpace(speaker)) return 0.84f;
-            if (speaker.Contains("오른팔")) return 0.66f;
+            if (speaker.Contains("김평오") || speaker.Contains("오른팔")) return 0.66f;
             if (speaker.Contains("야마자키") || speaker.Contains("두목")) return 0.70f;
             if (speaker.Contains("박진웅")) return 0.76f;
             if (speaker.Contains("경비")) return 0.82f;

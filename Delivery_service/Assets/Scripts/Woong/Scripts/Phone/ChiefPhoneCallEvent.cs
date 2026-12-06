@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.InputSystem;
+using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using DeliveryService.Mok;
 using DeliveryService.Mok.Navigation;
@@ -244,14 +245,35 @@ public class ChiefPhoneCallEvent : MonoBehaviour
         AnySequenceActive = false;
     }
 
+    private static bool IsDisabledInCurrentScene()
+    {
+        return string.Equals(SceneManager.GetActiveScene().name, "Helicopter", StringComparison.OrdinalIgnoreCase);
+    }
+
     private void Awake()
     {
+        if (IsDisabledInCurrentScene())
+        {
+            isEventTriggered = false;
+            hasTriggeredOnce = true;
+            state = EventState.Idle;
+            enabled = false;
+            gameObject.SetActive(false);
+            return;
+        }
         SetupAudioSources();
         GenerateFallbackAudioClips();
     }
 
     private void Start()
     {
+        if (IsDisabledInCurrentScene())
+        {
+            isEventTriggered = false;
+            enabled = false;
+            gameObject.SetActive(false);
+            return;
+        }
         ResolveSceneReferences();
         BuildOverlayUI();
         BuildPhoneScreenOverlay();
@@ -262,6 +284,7 @@ public class ChiefPhoneCallEvent : MonoBehaviour
     /// </summary>
     public void TriggerEvent()
     {
+        if (IsDisabledInCurrentScene()) return;
         if (triggerOnlyOnce && hasTriggeredOnce) return;
         isEventTriggered = true;
     }
@@ -296,6 +319,15 @@ public class ChiefPhoneCallEvent : MonoBehaviour
 
     private void Update()
     {
+        if (IsDisabledInCurrentScene())
+        {
+            isEventTriggered = false;
+            CleanupActiveSequence();
+            enabled = false;
+            gameObject.SetActive(false);
+            return;
+        }
+
         if (Time.timeScale <= 0f)
         {
             if (sfxAudioSource != null && sfxAudioSource.isPlaying) sfxAudioSource.Pause();
@@ -360,6 +392,8 @@ public class ChiefPhoneCallEvent : MonoBehaviour
 
     private void LateUpdate()
     {
+        if (IsDisabledInCurrentScene()) return;
+
         // 수신 중/통화 중에는 핸드폰이 M키로 닫히지 않고 화면 오버레이가 최상단에 유지되도록 보장
         if (state == EventState.Ringing || state == EventState.InCall)
         {

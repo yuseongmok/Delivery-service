@@ -77,11 +77,13 @@ namespace DeliveryService.Mok
         public float activeCoolMin = 0.32f;
         public float activeCoolMax = 0.54f;
 
-        [Header("추격 / 체력")]
-        public float maxHealth = 250f;
+        [Header("추격 / 체력 / 미사일 방어 플레어")]
+        public float maxHealth = 500f;
         public EnemyHelicopterAI enemyHelicopter;
         public float maxChaseDistance = 220f;
         public float escapeFailTime = 10f;
+        public float flareCooldown = 5.0f;
+        public float flareDivertRadius = 180f;
         public UnityEvent onChaseFailed;
 
         [Header("미션 연동 (외부 디렉터 제어용)")]
@@ -90,6 +92,7 @@ namespace DeliveryService.Mok
 
         public bool IsPiloting { get; private set; }
         public bool ControlsLocked { get; set; }
+        public bool IsDestroyed { get; private set; }
         public float CurrentRpm { get; private set; }
         public float CurrentHealth { get; private set; }
         public bool IsAirborne => CurrentRpm >= liftoffRpmThreshold;
@@ -110,8 +113,14 @@ namespace DeliveryService.Mok
         public bool HasPredictedLead => hasPredictedLead;
         public Vector3 PredictedLeadWorldPos => predictedLeadWorldPos;
         public float CurrentAltitude => transform.position.y;
+        public float FlareCooldownRemaining => Mathf.Max(0f, nextFlareReadyTime - Time.time);
+        public bool IsFlareReady => FlareCooldownRemaining <= 0.01f;
+        public float FlareReadyRatio => flareCooldown <= 0.01f ? 1f : Mathf.Clamp01(1f - FlareCooldownRemaining / flareCooldown);
 
         public event System.Action OnGatlingFired;
+        public event System.Action OnPlayerDestroyed;
+        public event System.Action OnMissileIntercepted;
+        public event System.Action<int> OnFlareDeployed;
 
         private Rigidbody rb;
         private Transform boardedPlayer;
@@ -153,6 +162,8 @@ namespace DeliveryService.Mok
         private float escapeCountdown;
         private bool isOutOfRange;
         private float currentEnemyDist;
+        private float nextFlareReadyTime = -100f;
+        private Transform currentLockedTarget;
 
         private Texture2D redArrowTex;
         private GUIStyle styleHud, styleWarn, styleSub, styleArrowDist, styleSmall;
@@ -166,7 +177,9 @@ namespace DeliveryService.Mok
             rb.interpolation = RigidbodyInterpolation.Interpolate;
             rb.constraints = RigidbodyConstraints.FreezeRotation;
 
+            if (maxHealth < 450f) maxHealth = 500f;
             CurrentHealth = maxHealth;
+            IsDestroyed = false;
             currentYaw = transform.eulerAngles.y;
             escapeCountdown = escapeFailTime;
 
@@ -303,12 +316,14 @@ namespace DeliveryService.Mok
             currentVelocity = Vector3.zero;
             CurrentRpm = 1f;
             CurrentHealth = maxHealth;
+            IsDestroyed = false;
             currentHeat = 0f;
             isOverheated = false;
             activeCoolLocked = false;
             IsChaseFailed = false;
             isOutOfRange = false;
             escapeCountdown = escapeFailTime;
+            nextFlareReadyTime = -100f;
 
             if (playerRoot != null)
             {
@@ -336,7 +351,9 @@ namespace DeliveryService.Mok
 
         public void ResetForBossFight(Vector3? skyPosition = null, Quaternion? skyRotation = null)
         {
+            if (maxHealth < 450f) maxHealth = 500f;
             CurrentHealth = maxHealth;
+            IsDestroyed = false;
             currentHeat = 0f;
             isOverheated = false;
             activeCoolLocked = false;
@@ -346,6 +363,7 @@ namespace DeliveryService.Mok
             escapeCountdown = escapeFailTime;
             missileWarningTimer = 0f;
             damageFlashTimer = 0f;
+            nextFlareReadyTime = -100f;
             CurrentRpm = 1f;
 
             if (skyPosition.HasValue)
@@ -401,9 +419,15 @@ namespace DeliveryService.Mok
             hitMarkerTimer = 0.16f;
         }
 
+        public void NotifyMissileIntercepted()
+        {
+            hitMarkerTimer = 0.22f;
+            OnMissileIntercepted?.Invoke();
+        }
+
         public void TakeDamage(float dmg, bool fromMissile)
         {
-            if (!IsPiloting || IsChaseFailed || ControlsLocked || DeveloperCheats.Invincible) return;
+            if (!IsPiloting || IsChaseFailed || IsDestroyed || ControlsLocked || DeveloperCheats.Invincible) return;
             CurrentHealth = Mathf.Max(0f, CurrentHealth - dmg);
             damageFlashTimer = fromMissile ? 0.45f : 0.2f;
             cameraShakePower = Mathf.Max(cameraShakePower, fromMissile ? 0.7f : 0.25f);
@@ -413,7 +437,10 @@ namespace DeliveryService.Mok
 
             if (CurrentHealth <= 0f)
             {
-                CurrentHealth = maxHealth;
+                CurrentHealth = 0f;
+                IsDestroyed = true;
+                ControlsLocked = true;
+                OnPlayerDestroyed?.Invoke();
             }
         }
 
@@ -451,9 +478,90 @@ namespace DeliveryService.Mok
 
             UpdateMouseFreeLook();
             UpdateSpoolAndFlightInputs();
+            UpdateFlareCountermeasure();
             UpdateOverheatAndCooling();
             UpdateGatlingWeapons();
             UpdateChaseDistanceCheck();
+        }
+
+        private void UpdateFlareCountermeasure()
+        {
+            if (IsChaseFailed || IsDestroyed || !IsAirborne || !IsFlareReady) return;
+
+            bool pressed = (Mouse.current != null && Mouse.current.rightButton.wasPressedThisFrame)
+                           || (Keyboard.current != null && Keyboard.current.fKey.wasPressedThisFrame);
+            if (!pressed) return;
+
+            nextFlareReadyTime = Time.time + flareCooldown;
+            Vector3 decoyOrigin = transform.position - transform.forward * 4.5f - Vector3.up * 2.2f;
+            int diverted = 0;
+
+            for (int i = HelicopterCombatProjectile.ActiveEnemyMissiles.Count - 1; i >= 0; i--)
+            {
+                var missile = HelicopterCombatProjectile.ActiveEnemyMissiles[i];
+                if (missile == null || missile.IsDiverted) continue;
+                if (Vector3.Distance(missile.transform.position, transform.position) <= flareDivertRadius)
+                {
+                    Vector3 decoyPos = decoyOrigin + Random.insideUnitSphere * 6f;
+                    missile.DivertByFlare(decoyPos);
+                    diverted++;
+                }
+            }
+
+            if (diverted > 0) missileWarningTimer = 0f;
+            SpawnFlareDecoyVisuals(decoyOrigin);
+            DeliveryService.Woong.Ch4.Ch4SharedAssets.PlayOneShotAt(
+                DeliveryService.Woong.Ch4.Ch4SharedAssets.WhooshClip, transform.position, 0.75f, 1.15f, false);
+            OnFlareDeployed?.Invoke(diverted);
+        }
+
+        private void SpawnFlareDecoyVisuals(Vector3 origin)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                go.name = "Heli_DecoyFlare_" + i;
+                Destroy(go.GetComponent<Collider>());
+                go.transform.position = origin + transform.right * ((i - 1.5f) * 1.4f);
+                go.transform.localScale = Vector3.one * 0.55f;
+
+                var mr = go.GetComponent<MeshRenderer>();
+                if (mr != null)
+                {
+                    Shader sh = Shader.Find("Unlit/Color") ?? Shader.Find("Standard");
+                    var mat = new Material(sh);
+                    mat.color = new Color(1f, 0.88f, 0.42f);
+                    mr.sharedMaterial = mat;
+                }
+
+                var trail = go.AddComponent<TrailRenderer>();
+                trail.time = 1.1f;
+                trail.startWidth = 0.48f;
+                trail.endWidth = 0.05f;
+                Shader tsh = Shader.Find("Sprites/Default") ?? Shader.Find("Unlit/Color");
+                trail.material = new Material(tsh);
+                trail.startColor = new Color(1f, 0.78f, 0.28f, 0.95f);
+                trail.endColor = new Color(0.95f, 0.95f, 0.95f, 0f);
+
+                var mover = go.AddComponent<FlareDecoyMover>();
+                Vector3 ejectDir = (-transform.forward * 0.55f + transform.right * ((i % 2 == 0 ? -1f : 1f) * 0.75f) + Vector3.down * 0.65f).normalized;
+                mover.velocity = currentVelocity * 0.35f + ejectDir * Random.Range(14f, 20f);
+            }
+        }
+
+        private sealed class FlareDecoyMover : MonoBehaviour
+        {
+            public Vector3 velocity;
+            private float age;
+
+            private void Update()
+            {
+                age += Time.deltaTime;
+                velocity += Vector3.down * (9.5f * Time.deltaTime);
+                velocity *= Mathf.Exp(-0.85f * Time.deltaTime);
+                transform.position += velocity * Time.deltaTime;
+                if (age >= 2.2f) Destroy(gameObject);
+            }
         }
 
         private void FixedUpdate()
@@ -706,7 +814,7 @@ namespace DeliveryService.Mok
         // 거리 이탈 카운트다운
         private void UpdateChaseDistanceCheck()
         {
-            if (IsChaseFailed || enemyHelicopter == null || !IsAirborne)
+            if (IsChaseFailed || IsDestroyed || enemyHelicopter == null || !IsAirborne)
             {
                 isOutOfRange = false;
                 return;
@@ -752,12 +860,12 @@ namespace DeliveryService.Mok
             Vector3 aimPoint = CalculateConvergencePoint(out bool locked);
             HasTargetLock = locked;
 
-            if (IsChaseFailed || isOverheated || !IsAirborne) return;
+            if (IsChaseFailed || IsDestroyed || isOverheated || !IsAirborne) return;
 
             if (mouse.leftButton.isPressed && Time.time >= nextFireTime)
             {
                 nextFireTime = Time.time + fireInterval;
-                Transform homingRef = (locked && enemyHelicopter != null) ? enemyHelicopter.transform : null;
+                Transform homingRef = locked ? currentLockedTarget : null;
                 float homing = locked ? bulletMagnetismRate : 0f;
 
                 FireFromMuzzle(leftMuzzle, aimPoint, homingRef, homing);
@@ -781,6 +889,7 @@ namespace DeliveryService.Mok
         {
             lockedOn = false;
             hasPredictedLead = false;
+            currentLockedTarget = null;
 
             Vector3 camPos = helicopterCamera.transform.position;
             Vector3 camFwd = helicopterCamera.transform.forward;
@@ -789,6 +898,30 @@ namespace DeliveryService.Mok
             Vector3 fireAimDir = Vector3.Angle(heliFwd, camFwd) <= 40f
                 ? camFwd
                 : Vector3.RotateTowards(heliFwd, camFwd, 40f * Mathf.Deg2Rad, 0f);
+
+            // 1) 날아오는 적 미사일을 정조준하면 미사일 요격에도 조준 보정이 자연스럽게 적용된다.
+            HelicopterCombatProjectile bestMissile = null;
+            float bestMissileAngle = Mathf.Max(aimAssistAngle, 10f);
+            for (int i = 0; i < HelicopterCombatProjectile.ActiveEnemyMissiles.Count; i++)
+            {
+                var m = HelicopterCombatProjectile.ActiveEnemyMissiles[i];
+                if (m == null || m.IsDiverted) continue;
+                Vector3 toM = m.transform.position - camPos;
+                float d = toM.magnitude;
+                if (d > 220f || d < 4f) continue;
+                float ang = Vector3.Angle(camFwd, toM);
+                if (ang <= bestMissileAngle)
+                {
+                    bestMissileAngle = ang;
+                    bestMissile = m;
+                }
+            }
+            if (bestMissile != null)
+            {
+                lockedOn = true;
+                currentLockedTarget = bestMissile.transform;
+                return bestMissile.transform.position;
+            }
 
             if (enemyHelicopter != null && !enemyHelicopter.IsDead)
             {
@@ -805,6 +938,7 @@ namespace DeliveryService.Mok
                     (Vector3.Angle(fireAimDir, toEnemy) <= aimAssistAngle || Vector3.Angle(camFwd, toLeadFromCam) <= aimAssistAngle))
                 {
                     lockedOn = true;
+                    currentLockedTarget = enemyHelicopter.transform;
                     return predictedLeadWorldPos;
                 }
             }

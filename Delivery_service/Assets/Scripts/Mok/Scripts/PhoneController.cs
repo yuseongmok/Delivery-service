@@ -40,8 +40,19 @@ public class PhoneController : MonoBehaviour
 
 
 
+    private static bool IsBlockedInCurrentScene =>
+        string.Equals(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name, "Helicopter", System.StringComparison.OrdinalIgnoreCase);
+
     private void Start()
     {
+        if (IsBlockedInCurrentScene)
+        {
+            ClosePhone();
+            if (phoneTransform != null) phoneTransform.gameObject.SetActive(false);
+            enabled = false;
+            return;
+        }
+
         bikes = FindObjectsByType<MotorcycleController>(FindObjectsSortMode.None);
         if (phoneTransform == null)
             return;
@@ -53,7 +64,15 @@ public class PhoneController : MonoBehaviour
 
     private void Update()
     {
-        if (DeliveryService.Mok.PrisonFeaturePolicy.Active) { ClosePhone(); return; }
+        if (DeliveryService.Mok.PrisonFeaturePolicy.Active || IsBlockedInCurrentScene)
+        {
+            ClosePhone();
+            if (IsBlockedInCurrentScene && phoneTransform != null && phoneTransform.gameObject.activeSelf)
+            {
+                phoneTransform.gameObject.SetActive(false);
+            }
+            return;
+        }
         if (phoneTransform == null)
             return;
 
@@ -91,11 +110,11 @@ public class PhoneController : MonoBehaviour
 
     public void TogglePhone()
     {
-        if (DeliveryService.Mok.PrisonFeaturePolicy.Active) { ClosePhone(); return; }
+        if (DeliveryService.Mok.PrisonFeaturePolicy.Active || IsBlockedInCurrentScene) { ClosePhone(); return; }
         isPhoneOpen = !isPhoneOpen;
     }
 
-    public void OpenPhone(){if(DeliveryService.Mok.PrisonFeaturePolicy.Active){ClosePhone();return;}isPhoneOpen=true;}
+    public void OpenPhone(){if(DeliveryService.Mok.PrisonFeaturePolicy.Active||IsBlockedInCurrentScene){ClosePhone();return;}isPhoneOpen=true;}
 
 
     public bool IsPhoneOpen()

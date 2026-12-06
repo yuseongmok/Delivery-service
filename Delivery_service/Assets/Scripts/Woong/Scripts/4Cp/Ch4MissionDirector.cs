@@ -120,10 +120,10 @@ namespace DeliveryService.Woong.Ch4
         public Ch4DialogueLine[] scene03Lines;
         public Ch4DialogueLine[] postPart2RadioLines;
         public Ch4DialogueLine[] parkHeliEscapeLines;
-        [Tooltip("3차 연출(박진웅 헬기 탈출) 직후, 보스전 시작 전 박진웅의 오른팔 등장 대사")]
+        [Tooltip("3차 연출(박진웅 헬기 탈출) 직후, 보스전 시작 전 김평오 등장 대사")]
         public Ch4DialogueLine[] midBossIntroLines =
         {
-            new Ch4DialogueLine("박진웅의 오른팔", "박진웅님에겐 갈 수 없다. 넌 여기서 막는다.", "", 3.8f)
+            new Ch4DialogueLine("김평오", "박진웅님에겐 갈 수 없다. 넌 여기서 막는다.", "", 3.8f)
         };
         public Ch4DialogueLine[] allyHeliArrivalRadioLines;
         public Ch4DialogueLine[] allyHeliBoardingLines;
@@ -218,13 +218,23 @@ namespace DeliveryService.Woong.Ch4
             {
                 midBossIntroLines = CreateDefaultMidBossIntroLines();
             }
+            else
+            {
+                for (int i = 0; i < midBossIntroLines.Length; i++)
+                {
+                    if (!string.IsNullOrEmpty(midBossIntroLines[i].speaker) && midBossIntroLines[i].speaker.Contains("오른팔"))
+                    {
+                        midBossIntroLines[i].speaker = "김평오";
+                    }
+                }
+            }
         }
 
         private static Ch4DialogueLine[] CreateDefaultMidBossIntroLines()
         {
             return new[]
             {
-                new Ch4DialogueLine("박진웅의 오른팔", "박진웅님에겐 갈 수 없다. 넌 여기서 막는다.", "", 3.8f)
+                new Ch4DialogueLine("김평오", "박진웅님에겐 갈 수 없다. 넌 여기서 막는다.", "", 3.8f)
             };
         }
 
@@ -1501,7 +1511,7 @@ namespace DeliveryService.Woong.Ch4
             if (coordinator.MidBoss != null)
             {
                 hud.SetTrackedBoss(coordinator.MidBoss);
-                hud.ShowCenterBanner("중간 보스 등장 · 박진웅의 오른팔", 2.4f);
+                hud.ShowCenterBanner($"중간 보스 등장 · {coordinator.MidBoss.bossDisplayName}", 2.4f);
             }
 
             while (coordinator.GetAliveCount(Ch4CombatPart.Part3, true) > 0)
@@ -1515,8 +1525,9 @@ namespace DeliveryService.Woong.Ch4
 
                 int normalAlive = coordinator.GetAliveCount(Ch4CombatPart.Part3, false);
                 bool bossAlive = coordinator.MidBoss != null && coordinator.MidBoss.IsAlive;
+                string bossName = coordinator.MidBoss != null ? coordinator.MidBoss.bossDisplayName : "김평오";
                 string detail = bossAlive
-                    ? (normalAlive > 0 ? $"박진웅의 오른팔 및 잔여 병력({normalAlive}명)을 제압하세요." : "박진웅의 오른팔을 쓰러트리세요!")
+                    ? (normalAlive > 0 ? $"{bossName} 및 잔여 병력({normalAlive}명)을 제압하세요." : $"{bossName}를 쓰러트리세요!")
                     : $"남은 잔여 병력({normalAlive}명)을 정리해 착륙 구역을 확보하세요.";
 
                 hud.SetObjective("착륙 구역 확보", detail);
@@ -1596,6 +1607,13 @@ namespace DeliveryService.Woong.Ch4
 
             yield return StartCoroutine(cutscenePlayer.PlayDialogueSequence(allyHeliBoardingLines, null, keepLetterboxAfter: true));
 
+            string targetScene = string.IsNullOrWhiteSpace(nextSceneName) ? "Helicopter" : nextSceneName;
+            if (Application.CanStreamedLevelBeLoaded(targetScene))
+            {
+                // 엔딩 헬기 비행(약 6.2초) + 페이드아웃(1.1초) 동안 Helicopter 씬을 백그라운드로 미리 로드해 전환 대기를 줄인다.
+                Ch4AsyncSceneLoader.PreloadScene(targetScene);
+            }
+
             // 헬리콥터가 플레이어 최초 스폰 방향의 하늘쪽으로 날아가는 엔딩 샷
             if (allyHeliFlyawayCameraAnchor != null)
             {
@@ -1622,13 +1640,15 @@ namespace DeliveryService.Woong.Ch4
             CurrentPhase = Ch4MissionPhase.Complete;
             onChapter4Completed?.Invoke();
 
-            string targetScene = string.IsNullOrWhiteSpace(nextSceneName) ? "Helicopter" : nextSceneName;
             if (Application.CanStreamedLevelBeLoaded(targetScene))
             {
                 Time.timeScale = 1f;
                 Time.fixedDeltaTime = 0.02f;
-                yield return new WaitForSecondsRealtime(0.15f);
-                SceneManager.LoadScene(targetScene, LoadSceneMode.Single);
+                Ch4AsyncSceneLoader.ActivatePreloadedOrLoad(
+                    targetScene,
+                    "CHAPTER 4 · 공중 추격전",
+                    "도시 상공 헬기 추격전을 준비하는 중입니다",
+                    startBlack: true);
             }
             else
             {
@@ -1701,6 +1721,7 @@ namespace DeliveryService.Woong.Ch4
         {
             Time.timeScale = 1f;
             Time.fixedDeltaTime = 0.02f;
+            Ch4AsyncSceneLoader.RestorePriorityIfPreloading();
             if (playerVitality != null) playerVitality.OnPlayerDied -= HandlePlayerDied;
             if (Instance == this) Instance = null;
         }

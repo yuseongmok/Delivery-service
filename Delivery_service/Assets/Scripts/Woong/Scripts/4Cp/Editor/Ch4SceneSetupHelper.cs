@@ -129,7 +129,7 @@ namespace DeliveryService.Woong.Ch4.Editor
         [MenuItem("Tools/Chapter 4/2-B. Selected Enemy -> 소속: 3차 전투 (Part3 · 착륙 구역)")]
         public static void SetSelectedPart3() => AssignEnemyPart(Ch4CombatPart.Part3);
 
-        [MenuItem("Tools/Chapter 4/3. Selected -> 중간 보스 (박진웅의 오른팔)")]
+        [MenuItem("Tools/Chapter 4/3. Selected -> 중간 보스 (김평오)")]
         public static void SetupSelectedMidBoss()
         {
             if (Selection.gameObjects == null || Selection.gameObjects.Length == 0)
@@ -145,11 +145,11 @@ namespace DeliveryService.Woong.Ch4.Editor
 
                 var boss = go.GetComponent<Ch4MidBossAI>();
                 if (boss == null) boss = Undo.AddComponent<Ch4MidBossAI>(go);
-                boss.bossDisplayName = "박진웅의 오른팔";
+                boss.bossDisplayName = "김평오";
                 if (boss.maxHealth < 2000) boss.maxHealth = 2800;
                 EditorUtility.SetDirty(go);
             }
-            Debug.Log("[Ch4Setup] 선택한 오브젝트에 Ch4MidBossAI(박진웅의 오른팔) 설정 완료.");
+            Debug.Log("[Ch4Setup] 선택한 오브젝트에 Ch4MidBossAI(김평오) 설정 완료.");
         }
 
         [MenuItem("Tools/Chapter 4/4. Selected -> 적 엄폐 오브젝트 (Ch4CoverObject)")]
