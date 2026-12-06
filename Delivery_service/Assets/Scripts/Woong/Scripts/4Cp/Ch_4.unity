@@ -19751,7 +19751,7 @@ MonoBehaviour:
   weaponPrefabOverride: {fileID: 0}
   assignedCover: {fileID: 0}
   customMaxHealth: 0
-  moveSpeed: 4.2
+  moveSpeed: 2
   detectionRange: 45
   sniperLockSeconds: 2.1
   sniperTrackSpeed: 5.5
@@ -41762,7 +41762,7 @@ MonoBehaviour:
   weaponPrefabOverride: {fileID: 0}
   assignedCover: {fileID: 0}
   customMaxHealth: 0
-  moveSpeed: 4.2
+  moveSpeed: 2
   detectionRange: 45
   sniperLockSeconds: 2.1
   sniperTrackSpeed: 5.5
@@ -74445,7 +74445,7 @@ MonoBehaviour:
   weaponPrefabOverride: {fileID: 0}
   assignedCover: {fileID: 0}
   customMaxHealth: 0
-  moveSpeed: 4.2
+  moveSpeed: 2
   detectionRange: 45
   sniperLockSeconds: 2.1
   sniperTrackSpeed: 5.5
@@ -74849,7 +74849,7 @@ MonoBehaviour:
   weaponPrefabOverride: {fileID: 0}
   assignedCover: {fileID: 0}
   customMaxHealth: 0
-  moveSpeed: 4.2
+  moveSpeed: 2
   detectionRange: 45
   sniperLockSeconds: 2.1
   sniperTrackSpeed: 5.5
@@ -79301,7 +79301,7 @@ MonoBehaviour:
   weaponPrefabOverride: {fileID: 0}
   assignedCover: {fileID: 0}
   customMaxHealth: 0
-  moveSpeed: 4.2
+  moveSpeed: 2
   detectionRange: 45
   sniperLockSeconds: 2.1
   sniperTrackSpeed: 5.5
@@ -129379,7 +129379,7 @@ MonoBehaviour:
   weaponPrefabOverride: {fileID: 0}
   assignedCover: {fileID: 0}
   customMaxHealth: 0
-  moveSpeed: 4.2
+  moveSpeed: 2
   detectionRange: 45
   sniperLockSeconds: 2.1
   sniperTrackSpeed: 5.5
@@ -138105,7 +138105,7 @@ MonoBehaviour:
   weaponPrefabOverride: {fileID: 0}
   assignedCover: {fileID: 0}
   customMaxHealth: 0
-  moveSpeed: 4.2
+  moveSpeed: 2
   detectionRange: 45
   sniperLockSeconds: 2.1
   sniperTrackSpeed: 5.5
@@ -144167,7 +144167,7 @@ MonoBehaviour:
   weaponPrefabOverride: {fileID: 0}
   assignedCover: {fileID: 0}
   customMaxHealth: 0
-  moveSpeed: 4.2
+  moveSpeed: 2
   detectionRange: 45
   sniperLockSeconds: 2.1
   sniperTrackSpeed: 5.5
