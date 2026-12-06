@@ -42,6 +42,7 @@ namespace DeliveryService.Yun
         public bool EscapeDoorOpen {get;private set;}
         public int FactionShots=>GetComponentsInChildren<SiegeCoverActor>().Where(a=>a.opposingActor).Sum(a=>a.Shots);
         int escapeWaypoint; bool escapeDoorBusy;
+        Vector3 escapeViewForward;
         Audio.SoundHandle arrivalMusic=Audio.SoundHandle.Invalid;
         [Min(1)] public float factionShotSeconds=7;
         public bool ShowingFactionFight {get;private set;}
@@ -52,6 +53,8 @@ namespace DeliveryService.Yun
             if(!arrivalCast || !arrivalPark || !arrivalCha || !escapeExit){Debug.LogError("Saved rear escape references missing",this);yield break;}
             arrivalPark.animator.applyRootMotion=false;arrivalCha.animator.applyRootMotion=false;
             arrivalCast.SetActive(true);
+            SetFrontClosed(0);
+            if(additionalShutters.Length>0)additionalShutters[0].SetClosed(0);
             foreach(var fighter in parkFighters)if(fighter){fighter.gameObject.SetActive(true);fighter.ExternalAttackControl=true;fighter.Npc.ExternalControl=true;}
             // A skipped car approach must still initialize the next required story state.
             yield return Dialogue(arrivalConfrontation,false,false);
@@ -67,12 +70,13 @@ namespace DeliveryService.Yun
             previous.backDoorLeaf.localRotation=Quaternion.Euler(0,previous.backDoorClosedYaw,0);
             escapeWaypoint=Enumerable.Range(0,mingiEscapePath.Length).OrderBy(i=>Vector3.Distance(previous.chapter.mingiActor.transform.position,mingiEscapePath[i].position)).First();
             State=Phase.RearEscape;
-            SetObjective("뒷문 탈출 · 민기와 함께 뒷문으로 이동하세요.");
+            if(shopInjuryStand){previous.chapter.mingiActor.transform.SetPositionAndRotation(shopInjuryStand.position,shopInjuryStand.rotation);previous.chapter.mingiActor.walkSpeed=0;}
+            SetObjective("뒷문 탈출 · 민기를 돌아보세요.");
             yield return Release();
             var look=player.GetComponentInChildren<CameraMove>(true);
             if(look){look.SyncViewFromTransform();look.enabled=true;look.SetControl(true);}
             var movement=player.GetComponent<PlayerMove>();movement.enabled=true;movement.isControllable=true;
-            player.View.enabled=true;arrivalMusic.Stop();arrivalMusic=Audio.SoundHandle.Invalid;busy=false;
+            player.View.enabled=true;escapeViewForward=player.View.transform.forward;arrivalMusic.Stop();arrivalMusic=Audio.SoundHandle.Invalid;busy=false;
         }
         IEnumerator OrderPursuit()
         {
@@ -169,6 +173,12 @@ namespace DeliveryService.Yun
         {
             var actor=previous.chapter.mingiActor;
             if(escapeDoorBusy)return;
+            if(shopInjuryStand&&!MingiWasShot){
+                actor.walkSpeed=0;
+                var toward=actor.transform.position+Vector3.up*1.1f-player.View.transform.position;
+                if(Vector3.Angle(escapeViewForward,player.View.transform.forward)>15 && Vector3.Dot(player.View.transform.forward,toward.normalized)>.65f){busy=true;StartCoroutine(MingiInjury());}
+                return;
+            }
             if(alleyGate && EscapeDoorOpen && !MingiWasShot && actor.transform.position.z>=injuryPoint.position.z-.25f){
                 busy=true;StartCoroutine(MingiInjury());return;
             }
@@ -209,8 +219,9 @@ namespace DeliveryService.Yun
         {
             if(!escapeMarker)return;bool show=(State==Phase.RearEscape||State==Phase.MingiWounded) && !dialogueRoot.activeSelf;
             escapeMarker.gameObject.SetActive(show);if(!show)return;
-            var target=State==Phase.MingiWounded?previous.chapter.mingiActor.transform.position:EscapeDoorOpen?escapeExit.position:previous.mingiInside.position;
-            StoryTargetDiamond.Place(escapeMarker,player.View,target+Vector3.up*1.4f,player.transform.position,State==Phase.MingiWounded?"민기 · 부축":EscapeDoorOpen?"탈출 골목":"매장 뒷문");
+            bool lookAtMingi=State==Phase.RearEscape&&shopInjuryStand&&!MingiWasShot;
+            var target=State==Phase.MingiWounded||lookAtMingi?previous.chapter.mingiActor.transform.position:EscapeDoorOpen?escapeExit.position:previous.mingiInside.position;
+            StoryTargetDiamond.Place(escapeMarker,player.View,target+Vector3.up*1.4f,player.transform.position,State==Phase.MingiWounded?"민기 · 부축":lookAtMingi?"민기":EscapeDoorOpen?"탈출 골목":"매장 뒷문");
         }
         void StopRearEscape()
         {

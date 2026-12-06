@@ -58,7 +58,7 @@ public sealed class BackdoorMission : MonoBehaviour {
   ShowMingi();ui.SetActive(true);State=Phase.Briefing;line=0;ShowLine();return true;
  }
  void ShowMingi(){if(showingMingi)return;showingMingi=true;mingiPosition=Mingi.position;mingiRotation=Mingi.rotation;mingiWasActive=Mingi.gameObject.activeSelf;Mingi.position=reportPoint.position;Mingi.gameObject.SetActive(true);}
- void RestoreMingi(){if(!showingMingi||!delivery)return;Mingi.gameObject.SetActive(false);Mingi.SetPositionAndRotation(mingiPosition,mingiRotation);Mingi.gameObject.SetActive(mingiWasActive);showingMingi=false;}
+ void RestoreMingi(){if(!showingMingi||!delivery||!Mingi)return;Mingi.gameObject.SetActive(false);Mingi.SetPositionAndRotation(mingiPosition,mingiRotation);Mingi.gameObject.SetActive(mingiWasActive);showingMingi=false;}
  bool Clear(Vector3 target,Transform root){
   var view=Player.View;if(!view)return false;var origin=view.transform.position;var d=target-origin;
   var inv=Player.GetComponent<ToppingInventory>();

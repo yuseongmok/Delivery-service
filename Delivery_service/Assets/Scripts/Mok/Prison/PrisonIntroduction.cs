@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -198,6 +198,23 @@ namespace DeliveryService.Mok
         {
             float from=Fade;for(float t=0;t<.65f&&!skip.Skipping;t+=Time.deltaTime){Fade=Mathf.Lerp(from,value,t/.65f);yield return null;}Fade=value;
         }
+        public void RestoreSaveCheckpoint(int checkpoint)
+        {
+            if(checkpoint==0)return;
+            DeveloperComplete();
+            if(checkpoint==2){State=Stage.Yard;walkConversation=StartCoroutine(YardConversation());}
+            else {State=Stage.Work;firstWork.Begin(this);StartCoroutine(ResumeSavedWork());}
+        }
+        IEnumerator ResumeSavedWork(){
+            while(!firstWork.Sleeping)yield return null;
+            SetCinematic(true);yield return FadeTo(1);PlacePlayer();RestoreMingiToCell();
+            if(lighting)lighting.RestoreDay();Card=dialogue.daysLater;yield return Wait(2.5f);
+            filmCamera.transform.SetPositionAndRotation(cellCamera.position,cellCamera.rotation);
+            yield return FadeTo(0);Card="";
+            foreach(var text in dialogue.cell){Subtitle=text;yield return Wait(dialogue.lineSeconds);}
+            Subtitle="";SetCinematic(false);State=Stage.Yard;mingi.Following=true;
+        }
+
         public void DeveloperComplete()
         {
             if(informantEntrance)informantEntrance.Finish();

@@ -197,6 +197,13 @@ namespace DeliveryService.Mok
             Player.GetComponentInChildren<CameraMove>().isControllable = lookControl;
             Player.enabled = combatEnabled; Player.GetComponent<PlayerInteraction>().enabled = interactionEnabled;
         }
+        public void RestoreSaveCheckpoint(int index){
+            StopAllCoroutines();SetEvening();stageIndex=Mathf.Clamp(index,0,2);waypoint=stageStarts[stageIndex];savedWaypoint=waypoint;
+            var safe=stageIndex>0&&safeCheckpoints.Length>stageIndex?safeCheckpoints[stageIndex]:checkpoint;
+            savedPosition=safe.position;savedFriend=savedPosition+Vector3.left*1.5f;
+            PlaceAtStart();State=Stage.Sneak;graceUntil=Time.time+3;StartMusic();
+        }
+
         public void DeveloperComplete()
         {
             StopAllCoroutines(); Unlock(); fade = 0; Card = ""; SetEvening(); Finish();

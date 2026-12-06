@@ -11,6 +11,11 @@ public sealed class PrisonPizzaEating:MonoBehaviour {
  public bool Playing{get;private set;}
  public bool Finished{get;private set;}
  public float Duration=>receiveSeconds+raiseSeconds+chewSeconds+lowerSeconds+drowsySeconds;
+ public void RestoreSleeping(){
+  gameObject.SetActive(true);Playing=false;Finished=true;if(slice)slice.gameObject.SetActive(false);
+  var guard=GetComponent<PrisonGuard>();if(guard){guard.enabled=false;if(guard.gun)guard.gun.gameObject.SetActive(false);}
+  var npc=GetComponent<NPCControl>();npc.ExternalControl=true;npc.KnockDown(Vector3.zero,0);
+ }
  Animator animator;Transform upper,lower,hand,head,spine;Transform[] bones;Quaternion[] rest;
  public float Elapsed=>elapsed; float elapsed;Quaternion facingStart,facingEnd,palmBasis=Quaternion.identity;Vector3 source;Action bite;bool bit;
  public IEnumerator Play(Transform tray,Action onBite=null){

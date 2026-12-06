@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -73,6 +73,11 @@ namespace DeliveryService.Mok {
    Say(dialogue.start,7);
   }
   public void DiscardIngredient(int index){Collected[index]=false;ingredients[index].gameObject.SetActive(true);Say("정량 초과 · "+ingredients[index].name+" 다시 가져오기");}
+  public void RestoreSaveCheckpoint(int checkpoint){
+   State=Stage.Kitchen;Saving.SaveStory.Place(this.checkpoint);
+   if(checkpoint>0){ResetKitchen();FinishCooking();Saving.SaveStory.Place(entrance.transform);}
+  }
+
   public void DeveloperComplete(){StopAllCoroutines();if(defense)defense.ResetDefense();if(PrisonChickenQuest.Current)PrisonChickenQuest.Current.CloseCustomCooking();LeaveCooking();if(prison.introduction.meetingPresentation)prison.introduction.meetingPresentation.End();carrying.SetActive(false);foreach(var e in enemies)e.gameObject.SetActive(false);Fade=0;Failing=false;Subtitle="";State=Stage.Complete;ClearKitchen();prison.introduction.mingi.Following=true;}
   // 미션이 끝나면 조리대에 남은 치킨을 치운다.
   void ClearKitchen(){if(cooking.rawChicken)cooking.rawChicken.SetActive(false);if(cooking.cookedChicken)cooking.cookedChicken.SetActive(false);}

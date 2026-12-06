@@ -1,4 +1,4 @@
-using DeliveryService.Yun.ShopUI;
+﻿using DeliveryService.Yun.ShopUI;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
@@ -37,6 +37,7 @@ namespace DeliveryService.Yun.Settings
 
         private void OnEnable()
         {
+            DeliveryService.Mok.Saving.SaveMenuActions.Attach(settingsWindow ? settingsWindow.transform : null);
             BackToSettings();
             if (sensitivitySlider != null) sensitivitySlider.SetValueWithoutNotify(MouseSensitivity);
             UpdateValues();
@@ -119,6 +120,7 @@ namespace DeliveryService.Yun.Settings
 
         public void Close()
         {
+            if (DeliveryService.Mok.Saving.SaveDialog.Open) return;
             if (achievementsPage != null && achievementsPage.activeSelf) BackToSettings();
             else gameObject.SetActive(false);
         }
@@ -126,26 +128,12 @@ namespace DeliveryService.Yun.Settings
         public void ReturnToLobby()
         {
             if (loading) return;
-            if (string.IsNullOrWhiteSpace(lobbyScenePath) || !Application.CanStreamedLevelBeLoaded(lobbyScenePath))
-            {
-                if (status != null) status.text = "로비 씬이 아직 연결되지 않았습니다.";
-                return;
-            }
-            if (audioSettings != null) audioSettings.Save();
-            loading = true;
-            // Restore the clock before the destination scene's Awake/Start runs.
-            gameObject.SetActive(false);
-            SceneManager.LoadSceneAsync(lobbyScenePath, LoadSceneMode.Single);
+            DeliveryService.Mok.Saving.SaveSession.Instance.RequestExit(true);
         }
 
         public void QuitGame()
         {
-            if (audioSettings != null) audioSettings.Save();
-#if UNITY_EDITOR
-            UnityEditor.EditorApplication.isPlaying = false;
-#else
-            Application.Quit();
-#endif
+            DeliveryService.Mok.Saving.SaveSession.Instance.RequestExit(false);
         }
     }
 }

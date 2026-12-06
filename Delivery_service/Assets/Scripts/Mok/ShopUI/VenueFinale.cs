@@ -839,6 +839,11 @@ namespace DeliveryService.Mok
             return Begin();
         }
 
+        public void RestoreAftermathSave(){
+            StopAllCoroutines();cinematic.Release();CleanupProps();insideVenue=false;IntelSecured=true;
+            PlacePlayer(safePoint);Set(Phase.Aftermath);aftermath.Begin();
+        }
+
         public void DeveloperComplete()
         {
             if (Completed || State == Phase.Scheduling)

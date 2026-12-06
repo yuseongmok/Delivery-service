@@ -13,6 +13,7 @@ namespace DeliveryService.Yun
         public Transform injuryPoint, injuryShot, supportShot, gatePushShot, gateSwitchShot, gateFarewellShot;
         public Transform gatePlayerSafeStand;
         public Transform alleyShooterStand;
+        public Transform shopInjuryStand, shopInjuryShot;
         public Transform[] woundedRoute;
         public AftermathActor alleyPlayer;
         public LineRenderer injuryTracer;
@@ -35,14 +36,22 @@ namespace DeliveryService.Yun
         {
             MingiWasShot=true;State=Phase.MingiWounded;busy=true;Lock();skip.Skipping=false;
             var actor=previous.chapter.mingiActor;actor.walkSpeed=0;actor.rightContact=null;actor.leftContact=null;actor.reach=0;
+            if(shopInjuryStand)actor.transform.SetPositionAndRotation(shopInjuryStand.position,shopInjuryStand.rotation);
             var facing=Vector3.ProjectOnPlane(actor.transform.position-player.transform.position,Vector3.up);
             if(facing.sqrMagnitude>.01f)player.transform.rotation=Quaternion.LookRotation(facing);
             if(pursuitRoutine!=null){StopCoroutine(pursuitRoutine);pursuitRoutine=null;}
-            foreach(var guard in pursuitGuards)guard.walkSpeed=0;
+            foreach(var guard in pursuitGuards){
+                guard.walkSpeed=0;
+                // Spawn-time NPC initialization can re-enable navigation. Cinematics own these actors.
+                foreach(var behaviour in guard.GetComponentsInChildren<MonoBehaviour>(true))if(behaviour!=guard)behaviour.enabled=false;
+                foreach(var agent in guard.GetComponentsInChildren<UnityEngine.AI.NavMeshAgent>(true))agent.enabled=false;
+                foreach(var body in guard.GetComponentsInChildren<Rigidbody>(true)){body.isKinematic=true;body.useGravity=false;}
+                guard.animator.applyRootMotion=false;
+            }
             var shooter=pursuitGuards[0];shooter.walkSpeed=0;shooter.transform.SetPositionAndRotation(alleyShooterStand.position,alleyShooterStand.rotation);
             if(pursuitGuards.Length>1)pursuitGuards[1].transform.SetPositionAndRotation(alleyShooterStand.position+Vector3.back*1.3f-Vector3.right*.6f,alleyShooterStand.rotation);
             shooter.rightContact=actor.animator.GetBoneTransform(HumanBodyBones.Chest);shooter.reach=1;
-            BeginDialogueCamera();dialogueRoot.SetActive(true);subtitle.text="";alleyFilm=true;alleyActiveShot=injuryShot;Shot(injuryShot);
+            BeginDialogueCamera();dialogueRoot.SetActive(true);subtitle.text="";alleyFilm=true;alleyActiveShot=shopInjuryShot?shopInjuryShot:injuryShot;Shot(alleyActiveShot);
             if(mingiPistol)mingiPistol.SetActive(false);
             yield return null;
             var origin=alleyShooterStand.position+Vector3.up*1.4f;
@@ -81,22 +90,32 @@ namespace DeliveryService.Yun
             State=Phase.SupportingMingi;Lock();skip.Skipping=false;alleyFilm=true;
             // The F press which starts helping must not also skip the cinematic.
             yield return null;
-            BeginDialogueCamera();dialogueRoot.SetActive(true);subtitle.text="";alleyActiveShot=supportShot;Shot(supportShot);
+            BeginDialogueCamera();dialogueRoot.SetActive(true);subtitle.text="";alleyActiveShot=shopInjuryShot?shopInjuryShot:supportShot;Shot(alleyActiveShot);
             var actor=previous.chapter.mingiActor;
             HideAlleyPlayer();alleyPlayer.gameObject.SetActive(true);
-            actor.transform.rotation=Quaternion.LookRotation(Vector3.forward);actor.transform.position=injuryPoint.position;
+            actor.transform.rotation=Quaternion.LookRotation(Vector3.forward);actor.transform.position=shopInjuryStand?shopInjuryStand.position:injuryPoint.position;
             alleyPlayer.transform.SetPositionAndRotation(actor.transform.position+Vector3.right*.62f,actor.transform.rotation);
             actor.rightContact=alleyPlayer.animator.GetBoneTransform(HumanBodyBones.LeftShoulder);
             alleyPlayer.leftContact=actor.animator.GetBoneTransform(HumanBodyBones.Spine);alleyPlayer.reach=1;
             for(float t=0;t<1&&!SkipAction();t+=Time.deltaTime){actor.seated=1-t;actor.reach=t;actor.forwardLean=Mathf.Lerp(32,22,t);yield return null;}
             actor.seated=0;actor.reach=1;actor.forwardLean=22;
-            // Discovery occurs in the straight, open rear-door corridor, before the corner.
-            yield return WalkAlleyActor(pursuitGuards[0],injuryPoint.position+Vector3.back*1.8f,2.4f);
+            // The attacker sees the pair from the front entrance, never appearing at the rear door.
             pursuitGuards[0].lookTarget=actor.transform;pursuitGuards[0].lookWeight=1;
-            alleyActiveShot=injuryShot;Shot(injuryShot);
             yield return Dialogue(pursuitLines,false,false);subtitle.text="";
+            // Elide the indoor carry; retain the established short rear-alley sequence.
+            var indoorFade=previous.chapter.blackout;var indoorColor=indoorFade?indoorFade.color:Color.clear;
+            stagingFadeOriginal=indoorColor;stagingFade=true;
+            for(float t=0;t<.2f&&!skip.Skipping;t+=Time.deltaTime){if(indoorFade)indoorFade.color=Color.Lerp(indoorColor,Color.black,t/.2f);yield return null;}
+            if(indoorFade)indoorFade.color=Color.black;
+            previous.backDoorLeaf.localRotation=Quaternion.Euler(0,previous.backDoorOpenYaw,0);EscapeDoorOpen=true;
+            actor.transform.SetPositionAndRotation(injuryPoint.position,Quaternion.LookRotation(Vector3.forward));
+            alleyPlayer.transform.SetPositionAndRotation(actor.transform.position+Vector3.right*.62f,actor.transform.rotation);
+            WarpAlleyPlayer(alleyPlayer.transform.position,alleyPlayer.transform.rotation);
             alleyActiveShot=supportShot;Shot(supportShot);
-            for(int i=0;i<pursuitGuards.Length;i++)StartCoroutine(AdvanceAlleyPursuer(pursuitGuards[i],i));
+            yield return null;
+            for(float t=0;t<.2f&&!skip.Skipping;t+=Time.deltaTime){if(indoorFade)indoorFade.color=Color.Lerp(Color.black,indoorColor,t/.2f);yield return null;}
+            if(indoorFade)indoorFade.color=indoorColor;stagingFade=false;
+            pursuitRoutine=StartCoroutine(PursueFromFront());
             yield return WalkSupported(actor.transform.position+Vector3.forward*(woundedWalkSpeed*supportTravelSeconds));
             // Elide the long alley under a short fade, then show only the final steps.
             var fade=previous.chapter.blackout;var fadeColor=fade?fade.color:Color.clear;
@@ -175,9 +194,14 @@ namespace DeliveryService.Yun
             yield return WalkAlleyActor(guard,new Vector3(1+index,injuryPoint.position.y,27-.35f*index),.9f);
             guard.walkSpeed=0;
         }
+        IEnumerator PursueFromFront()
+        {
+            yield return RunPursuers();
+            for(int i=0;i<pursuitGuards.Length;i++)StartCoroutine(AdvanceAlleyPursuer(pursuitGuards[i],i));
+        }
         IEnumerator WalkAlleyActor(AftermathActor actor,Vector3 goal,float speed)
         {
-            while(Vector3.Distance(actor.transform.position,goal)>.04f&&!SkipAction()){
+            while(Vector3.ProjectOnPlane(actor.transform.position-goal,Vector3.up).sqrMagnitude>.04f*.04f&&!SkipAction()){
                 actor.transform.rotation=Quaternion.RotateTowards(actor.transform.rotation,Quaternion.LookRotation(Vector3.ProjectOnPlane(goal-actor.transform.position,Vector3.up)),180*Time.deltaTime);
                 actor.transform.position=Vector3.MoveTowards(actor.transform.position,goal,speed*Time.deltaTime);actor.walkSpeed=speed;yield return null;
             }

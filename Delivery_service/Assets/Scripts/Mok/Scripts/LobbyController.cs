@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
@@ -44,7 +44,7 @@ public sealed class LobbyController : MonoBehaviour {
     IEnumerator Reveal(){for(float t=0;t<1;t+=Time.unscaledDeltaTime){fade.alpha=1-t;yield return null;}fade.alpha=0;}
     void Update(){
         for(int i=0;i<warmLights.Length;i++)if(warmLights[i])warmLights[i].intensity=brightness[i]*(1+.025f*Mathf.Sin(Time.unscaledTime*1.6f+i));
-        if(!loading&&Input.GetKeyDown(KeyCode.Escape)){if(settingsPanel.activeSelf)CloseSettings();else if(modeMenu&&modeMenu.gameObject.activeSelf)CloseModes();}
+        if(!Saving.SaveDialog.Open&&!loading&&Input.GetKeyDown(KeyCode.Escape)){if(settingsPanel.activeSelf)CloseSettings();else if(modeMenu&&modeMenu.gameObject.activeSelf)CloseModes();}
         // 마우스로 쓰다가 선택이 비어 있으면 방향키·Tab으로 현재 화면의 첫 버튼부터 다시 고른다.
         if(!loading&&EventSystem.current&&EventSystem.current.currentSelectedGameObject==null&&(Input.GetKeyDown(KeyCode.UpArrow)||Input.GetKeyDown(KeyCode.DownArrow)||Input.GetKeyDown(KeyCode.LeftArrow)||Input.GetKeyDown(KeyCode.RightArrow)||Input.GetKeyDown(KeyCode.Tab)))
             EventSystem.current.SetSelectedGameObject(settingsPanel.activeSelf?bgm.gameObject:modeMenu&&modeMenu.gameObject.activeSelf?storyButton.gameObject:startButton.gameObject);
@@ -59,8 +59,8 @@ public sealed class LobbyController : MonoBehaviour {
     void UpdateValues(){bgmValue.text=Mathf.RoundToInt(bgm.value*100)+"%";sfxValue.text=Mathf.RoundToInt(sfx.value*100)+"%";screenValue.text=Screen.fullScreen?"전체 화면":"창 모드";}
     void ToggleScreen(){Screen.fullScreen=!Screen.fullScreen;StartCoroutine(ScreenLabel());}
     IEnumerator ScreenLabel(){yield return null;yield return null;UpdateValues();}
-    public void StartChallenge(){BeginMode(true);}
-    public void StartGame(){BeginMode(false);}
+    public void StartChallenge(){Saving.SaveSession.Instance.ChooseMode(true,()=>BeginMode(true));}
+    public void StartGame(){Saving.SaveSession.Instance.ChooseMode(false,()=>BeginMode(false));}
     void BeginMode(bool challenge){if(loading)return;string destination=challenge?"Assets/Scenes/JJinCity.unity":gameScene;if(!Application.CanStreamedLevelBeLoaded(destination)){status.text="게임 씬을 불러올 수 없습니다.";return;}GameModeSession.Select(challenge);loading=true;StartCoroutine(EnterGame(destination));}
     IEnumerator EnterGame(string destination){
         audioSettings.Save();menu.interactable=false;menu.blocksRaycasts=false;if(modeMenu){modeMenu.interactable=false;modeMenu.blocksRaycasts=false;}fade.blocksRaycasts=true;status.text="배달 준비 중…";

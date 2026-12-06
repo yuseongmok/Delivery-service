@@ -1,10 +1,10 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using UnityEngine;
 namespace DeliveryService.Mok {
 // 평판은 현재 플레이의 일차 사이에는 유지하고 새 게임 씬에서는 초기화한다.
 public sealed class ShopReputation : MonoBehaviour {
- public sealed class Review {public string address,pizza,text;public int stars,day;public float minutes;public int payment;}
+ [System.Serializable] public sealed class Review {public string address,pizza,text;public int stars,day;public float minutes;public int payment;}
  static ShopReputation instance;
  public static ShopReputation Instance {get{if(instance==null){instance=FindFirstObjectByType<ShopReputation>();if(instance==null)instance=new GameObject("Shop Reputation").AddComponent<ShopReputation>();}return instance;}}
  public static event Action Changed;
