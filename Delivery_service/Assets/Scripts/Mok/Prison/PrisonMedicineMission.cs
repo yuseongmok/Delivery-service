@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -35,6 +35,8 @@ namespace DeliveryService.Mok
         bool locked,moveControl,lookControl,interactionEnabled,phoneEnabled;
         bool showingNextDay;
         public bool CanDeveloperComplete=>!Failing&&State!=Stage.Conversation;
+        public void RestoreCompletedSave(){StopAllCoroutines();if(duel)duel.Cancel();foreach(var e in enemies)e.gameObject.SetActive(false);foreach(var d in decoys)d.gameObject.SetActive(false);HasMedicine=true;medicine.gameObject.SetActive(false);State=Stage.Complete;}
+
         public void DeveloperComplete(){StopAllCoroutines();if(duel)duel.Cancel();foreach(var e in enemies)e.gameObject.SetActive(false);foreach(var d in decoys)d.gameObject.SetActive(false);HasMedicine=true;medicine.gameObject.SetActive(false);StartCoroutine(Home(true));}
         void Start(){medicine.gameObject.SetActive(false);foreach(var e in enemies)e.gameObject.SetActive(false);foreach(var d in decoys)d.gameObject.SetActive(false);}
         void Update()

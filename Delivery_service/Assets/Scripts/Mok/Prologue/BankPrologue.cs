@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
@@ -473,6 +473,13 @@ namespace DeliveryService.Mok
             Current = Phase.Complete;
             Load(gameScene);
             return true;
+        }
+
+        public void RestoreSaveCheckpoint(int checkpoint)
+        {
+            if(checkpoint==0)return;
+            StopAllCoroutines(); skip=false; cinematics.SetCinematic(false); fade.alpha=0;
+            if(checkpoint==2){cinematics.SetCinematic(true);BeginDriving();}else BeginRobbery();
         }
 
         public void Retry()

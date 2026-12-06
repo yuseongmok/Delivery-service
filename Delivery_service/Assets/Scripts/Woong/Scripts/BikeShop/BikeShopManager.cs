@@ -333,6 +333,15 @@ public class BikeShopManager : MonoBehaviour
         }
     }
 
+    // 저장 복원에서는 구매/비용을 다시 적용하지 않는다.
+    public void RestoreSavedBike(int index)
+    {
+        if(index<0||index>=bikeList.Length||!bikeList[index].isUnlocked)return;
+        currentSceneBike=FindFirstObjectByType<MotorcycleController>();
+        if(index!=equippedBikeIndex&&currentSceneBike)SpawnAndReplaceBike(index);
+        equippedBikeIndex=currentViewIndex=index;
+    }
+
     private void SpawnAndReplaceBike(int newIndex)
     {
         BikeInfo newBikeInfo = bikeList[newIndex];

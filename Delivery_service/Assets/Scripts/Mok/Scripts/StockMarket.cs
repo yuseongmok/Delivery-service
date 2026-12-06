@@ -1,16 +1,16 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 namespace DeliveryService.Mok.Stocks {
 public sealed class StockMarket : MonoBehaviour {
-    public sealed class Company {
+    [System.Serializable] public sealed class Company {
         public int price,openingPrice,shares;public long cost;
         public readonly List<int> history=new List<int>();
         public float Average => shares>0?(float)cost/shares:0;
     }
-    public sealed class Article {public int day,company;public string title,body;public bool followup;public float priceChange;}
-    sealed class Story {public int eventIndex,due;public bool good;public float pressure;}
+    [System.Serializable] public sealed class Article {public int day,company;public string title,body;public bool followup;public float priceChange;}
+    [System.Serializable] sealed class Story {public int eventIndex,due;public bool good;public float pressure;}
     public static StockMarket Instance {get;private set;}
     public readonly Company[] Companies=new Company[5];
     public readonly List<Article> Articles=new List<Article>();

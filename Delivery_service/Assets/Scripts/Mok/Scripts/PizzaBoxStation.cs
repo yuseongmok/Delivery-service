@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using UnityEngine;
 
 namespace DeliveryService.Mok
@@ -28,6 +28,8 @@ namespace DeliveryService.Mok
             foreach (var t in box.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = gameObject.layer;
             return true;
         }
+        public void RestorePizza(Pizza pizza){Initialize();containedPizza=pizza;opened=true;hinge.localRotation=Quaternion.Euler(-110,0,0);pizza.transform.SetParent(box,false);}
+
         public void Interact(ToppingInventory inventory, PizzaPickUpZone pickupZone)
         {
             if (inventory == null || busy || !Initialize()) return;

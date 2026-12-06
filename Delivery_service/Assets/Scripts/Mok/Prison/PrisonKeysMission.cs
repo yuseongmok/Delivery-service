@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -79,6 +79,11 @@ namespace DeliveryService.Mok
             yield return officeDoor.GetComponent<PrisonOfficeEntrance>().Open();
             State=Stage.Complete;busy=false;Subtitle="";
         }
+        public void RestoreSaveCheckpoint(int checkpoint){
+            Begin();Saving.SaveStory.Place(this.checkpoint);
+            if(checkpoint>0){keyGuard.gameObject.SetActive(false);keyRing.SetActive(false);foreach(var s in supplies)s.SetActive(false);Gathered=4;State=Stage.Cook;cookingSupplies.SetActive(true);Saving.SaveStory.Place(kitchen);}
+        }
+
         public void Begin(){State=Stage.Steal;Gathered=Served=0;keyGuard.gameObject.SetActive(true);keyRing.SetActive(true);Prison.introduction.mingi.Following=true;Say(dialogue.start,10);}
         public void SetTheftView(bool value){if(value)Subtitle="";else lockCancelledFrame=Time.frameCount;Lock(value);}
         public void ReportDroppedKeys(){Suspicion=.65f;detectionGraceUntil=Time.time+1.25f;keyGuard.Distract(Player.transform.position);Say(dialogue.theftDropped,4);}
