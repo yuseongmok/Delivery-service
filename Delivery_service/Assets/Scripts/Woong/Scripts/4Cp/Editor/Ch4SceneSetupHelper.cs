@@ -86,6 +86,7 @@ namespace DeliveryService.Woong.Ch4.Editor
             director.parkHeliStartPoint = MakeAnchor(s04, "ParkHeli_StartPoint", new Vector3(0f, 2f, 18f));
             director.parkHeliEscapeDirectionPoint = MakeAnchor(s04, "ParkHeli_EscapeDirection", new Vector3(0f, 30f, -40f));
             director.scene03HeliCameraAnchor = MakeAnchor(s04, "Scene03_ParkHeliCamera", new Vector3(8f, 3.5f, -2f));
+            director.midBossIntroCameraAnchor = MakeAnchor(s04, "Scene03_MidBossIntroCamera", new Vector3(1.5f, 1.7f, 4f));
             director.allyHeliLandingPoint = MakeAnchor(s04, "AllyHeli_LandingPoint", new Vector3(0f, 0f, 12f));
             director.boardingInteractPoint = MakeAnchor(s04, "AllyHeli_BoardingPoint", new Vector3(0f, 0f, 12f));
             director.allyHeliBoardingCameraAnchor = MakeAnchor(s04, "AllyHeli_BoardingCamera", new Vector3(9f, 3.2f, 8f));
@@ -145,6 +146,7 @@ namespace DeliveryService.Woong.Ch4.Editor
                 var boss = go.GetComponent<Ch4MidBossAI>();
                 if (boss == null) boss = Undo.AddComponent<Ch4MidBossAI>(go);
                 boss.bossDisplayName = "박진웅의 오른팔";
+                if (boss.maxHealth < 2000) boss.maxHealth = 2800;
                 EditorUtility.SetDirty(go);
             }
             Debug.Log("[Ch4Setup] 선택한 오브젝트에 Ch4MidBossAI(박진웅의 오른팔) 설정 완료.");
@@ -491,6 +493,35 @@ namespace DeliveryService.Woong.Ch4.Editor
                 "2. 다리(Bridge/FootBridge)와 중앙 섬은 볼륨 상단보다 위에 나오도록 높이를 맞추면 다리 위 이동은 그대로 유지됩니다.\n" +
                 "3. 배치 후 [Tools > Chapter 4 > 6. Bake Ch4 NavMesh]를 실행하고 Ctrl+S로 저장하세요.",
                 "확인");
+        }
+
+        [MenuItem("Tools/Chapter 4/10. Focus Scene03 Park Retreat Point (연출 2 박진웅 퇴장 위치 선택·확인)")]
+        public static void FocusScene03ParkRetreatPoint()
+        {
+            var director = UnityEngine.Object.FindFirstObjectByType<Ch4MissionDirector>(FindObjectsInactive.Include);
+            if (director == null)
+            {
+                EditorUtility.DisplayDialog("Chapter 4 Setup", "씬에서 Ch4MissionDirector를 찾지 못했습니다.", "확인");
+                return;
+            }
+
+            if (director.scene03ParkRetreatPoint == null)
+            {
+                EditorUtility.DisplayDialog(
+                    "연출 2 박진웅 퇴장 위치 미연결",
+                    "Ch4MissionDirector의 [Scene 03 Park Retreat Point] 슬롯이 비어 있습니다!\n" +
+                    "비어 있으면 박진웅이 등 뒤 10m 방향으로 자동 직진하므로 원치 않는 위치로 이동합니다.\n\n" +
+                    "빈 오브젝트를 원하는 퇴장 지점에 배치한 뒤 [Scene 03 Park Retreat Point]에 연결해 주세요.",
+                    "확인");
+                Selection.activeGameObject = director.gameObject;
+                return;
+            }
+
+            Selection.activeGameObject = director.scene03ParkRetreatPoint.gameObject;
+            SceneView.FrameLastActiveSceneView();
+            string standPos = director.scene03ParkStandPoint != null ? director.scene03ParkStandPoint.position.ToString("F1") : "미연결";
+            string retreatPos = director.scene03ParkRetreatPoint.position.ToString("F1");
+            Debug.Log($"[Ch4Setup] 연출 2 박진웅 퇴장 위치 선택 완료! 시작({standPos}) → 퇴장 목표({retreatPos}, 오브젝트: {director.scene03ParkRetreatPoint.name})");
         }
 
         private static void ApplyNotWalkableModifier(GameObject go, Type modifierType, bool setApplyToChildren)

@@ -194,13 +194,21 @@ namespace DeliveryService.Woong.Ch4
         {
             if (weaponType == Ch4EnemyWeaponType.BaseballBat)
             {
-                // Bat.prefab은 +Y 축으로 세워져 있으며, 그립 테이프가 Y = 0.10 ~ 0.29 (중심 약 0.20)에 위치한다.
+                // Bat.prefab은 +Y 축으로 세워져 있으며, 그립 테이프가 하단 약 22% 지점에 위치한다.
+                // 과도하게 큰 원본 메쉬라면 실제 야구방망이 비율(약 0.86m)로 자연스럽게 정규화한다.
                 Bounds b = ComputeLocalBounds(gripRoot, model);
-                float gripY = Mathf.Lerp(b.min.y, b.max.y, 0.24f);
+                if (b.size.y > 0.94f)
+                {
+                    float scaleFactor = 0.86f / b.size.y;
+                    model.localScale *= scaleFactor;
+                    b = ComputeLocalBounds(gripRoot, model);
+                }
+
+                float gripY = Mathf.Lerp(b.min.y, b.max.y, 0.22f);
                 model.localPosition = new Vector3(-b.center.x, -gripY, -b.center.z);
                 Bounds nb = ComputeLocalBounds(gripRoot, model);
                 muzzleLocal = new Vector3(0f, nb.max.y, 0f);
-                leftGripLocal = new Vector3(0f, -0.095f, 0f); // 오른손 바로 아래 왼손 파지
+                leftGripLocal = new Vector3(0f, -0.095f, 0f);
                 return;
             }
 

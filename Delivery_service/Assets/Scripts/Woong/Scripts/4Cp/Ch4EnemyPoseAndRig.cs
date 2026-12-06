@@ -32,6 +32,10 @@ namespace DeliveryService.Woong.Ch4
         public float SignalWeight { get; set; }
         public float BatSwingPhase { get; set; }
         public bool BatOverheadSmash { get; set; }
+        public bool BatReverseSlash { get; set; }
+        public bool BatCounterSpinActive { get; set; }
+        public float BatCounterSpinAngle { get; set; }
+        public bool BatAirborneSlamPose { get; set; }
         public float RecoilKick { get; set; }
         public float HitFlinchWeight { get; set; }
         public float CurrentMoveSpeed { get; set; }
@@ -510,6 +514,11 @@ namespace DeliveryService.Woong.Ch4
             RecoilKick = 0f;
             HitFlinchWeight = 0f;
             BatSwingPhase = 0f;
+            BatOverheadSmash = false;
+            BatReverseSlash = false;
+            BatCounterSpinActive = false;
+            BatCounterSpinAngle = 0f;
+            BatAirborneSlamPose = false;
             PanicWeight = 0f;
             SignalWeight = 0f;
             CrouchWeight = 0f;
@@ -960,77 +969,198 @@ namespace DeliveryService.Woong.Ch4
             var chest = Animator.GetBoneTransform(HumanBodyBones.Chest) ?? Animator.GetBoneTransform(HumanBodyBones.Spine);
             if (rUpper == null || rLower == null || rHand == null || chest == null) return;
 
+            Vector3 shoulderAnchor = rUpper.position;
+            Vector3 pelvisPos = GetPelvisWorldPosition();
+            float sway = Mathf.Sin(proceduralStridePhase) * 0.022f;
+
+            // 기본 대기 자세: 오른팔을 자연스럽게 앞으로 뻗어 야구방망이 끝(+Y)이 플레이어 쪽을 겨누도록 포즈 구성
+            Vector3 readyPalmGoal = shoulderAnchor
+                + transform.right * 0.09f
+                + transform.forward * 0.44f
+                + Vector3.up * (-0.14f + sway);
+            Quaternion readyBatRot = transform.rotation * Quaternion.Euler(58f, -8f, 0f);
+
             Vector3 rightPalmGoal;
             Quaternion batRot;
+            float swingBlend = 0f;
+            Vector3 rightElbowBend = transform.right * 0.45f - Vector3.up * 0.85f - transform.forward * 0.25f;
 
-            if (BatSwingPhase > 0.001f)
+            if (BatCounterSpinActive)
+            {
+                // 롤 잭스 E(반격): 오른손을 머리 위로 치켜들고 야구방망이를 프로펠러처럼 고속 회전
+                rightPalmGoal = shoulderAnchor
+                    - transform.right * 0.03f
+                    + transform.forward * 0.12f
+                    + Vector3.up * 0.44f;
+                batRot = transform.rotation * Quaternion.Euler(0f, BatCounterSpinAngle, 0f) * Quaternion.Euler(86f, 0f, 0f);
+                rightElbowBend = transform.right * 0.65f + Vector3.up * 0.35f - transform.forward * 0.15f;
+            }
+            else if (BatAirborneSlamPose)
+            {
+                // 도약 지면 강타 체공 포즈: 머리 위로 방망이를 힘껏 치켜든 자세
+                rightPalmGoal = shoulderAnchor
+                    + transform.right * 0.12f
+                    - transform.forward * 0.06f
+                    + Vector3.up * 0.48f;
+                batRot = transform.rotation * Quaternion.Euler(-52f, 0f, -6f);
+                rightElbowBend = transform.right * 0.55f + Vector3.up * 0.20f - transform.forward * 0.30f;
+            }
+            else if (BatSwingPhase > 0.001f)
             {
                 float p = Mathf.Clamp01(BatSwingPhase);
+                swingBlend = Mathf.Sin(p * Mathf.PI);
+
                 if (BatOverheadSmash)
                 {
                     if (p < 0.36f)
                     {
                         float t = Mathf.SmoothStep(0f, 1f, p / 0.36f);
                         rightPalmGoal = Vector3.Lerp(
-                            chest.position + transform.right * 0.22f + Vector3.up * 0.14f + transform.forward * 0.26f,
-                            chest.position + transform.right * 0.14f + Vector3.up * 0.56f + transform.forward * 0.04f,
+                            readyPalmGoal,
+                            shoulderAnchor + transform.right * 0.16f + Vector3.up * 0.42f - transform.forward * 0.04f,
                             t);
-                        batRot = transform.rotation * Quaternion.Euler(Mathf.Lerp(26f, -108f, t), 10f, -12f);
+                        batRot = Quaternion.Slerp(
+                            readyBatRot,
+                            transform.rotation * Quaternion.Euler(-48f, 0f, -8f),
+                            t);
                     }
                     else if (p < 0.62f)
                     {
                         float t = Mathf.SmoothStep(0f, 1f, (p - 0.36f) / 0.26f);
                         rightPalmGoal = Vector3.Lerp(
-                            chest.position + transform.right * 0.14f + Vector3.up * 0.56f + transform.forward * 0.04f,
-                            chest.position + transform.right * 0.02f - Vector3.up * 0.06f + transform.forward * 0.52f,
+                            shoulderAnchor + transform.right * 0.16f + Vector3.up * 0.42f - transform.forward * 0.04f,
+                            shoulderAnchor + transform.right * 0.02f - Vector3.up * 0.26f + transform.forward * 0.48f,
                             t);
-                        batRot = transform.rotation * Quaternion.Euler(Mathf.Lerp(-108f, 105f, t), 0f, -4f);
+                        batRot = Quaternion.Slerp(
+                            transform.rotation * Quaternion.Euler(-48f, 0f, -8f),
+                            transform.rotation * Quaternion.Euler(116f, -6f, 0f),
+                            t);
                     }
                     else
                     {
                         float t = Mathf.SmoothStep(0f, 1f, (p - 0.62f) / 0.38f);
                         rightPalmGoal = Vector3.Lerp(
-                            chest.position + transform.right * 0.02f - Vector3.up * 0.06f + transform.forward * 0.52f,
-                            chest.position + transform.right * 0.22f + Vector3.up * 0.14f + transform.forward * 0.26f,
+                            shoulderAnchor + transform.right * 0.02f - Vector3.up * 0.26f + transform.forward * 0.48f,
+                            readyPalmGoal,
                             t);
-                        batRot = transform.rotation * Quaternion.Euler(Mathf.Lerp(105f, 26f, t), 10f, -12f);
+                        batRot = Quaternion.Slerp(
+                            transform.rotation * Quaternion.Euler(116f, -6f, 0f),
+                            readyBatRot,
+                            t);
+                    }
+                }
+                else if (BatReverseSlash)
+                {
+                    // 역방향 가로 베기 (좌 → 우, 환영검무·연속 콤보 교차 베기용)
+                    if (p < 0.28f)
+                    {
+                        float t = Mathf.SmoothStep(0f, 1f, p / 0.28f);
+                        rightPalmGoal = Vector3.Lerp(
+                            readyPalmGoal,
+                            shoulderAnchor - transform.right * 0.26f + Vector3.up * 0.02f + transform.forward * 0.34f,
+                            t);
+                        batRot = Quaternion.Slerp(
+                            readyBatRot,
+                            transform.rotation * Quaternion.Euler(78f, -76f, 0f),
+                            t);
+                    }
+                    else if (p < 0.58f)
+                    {
+                        float t = Mathf.SmoothStep(0f, 1f, (p - 0.28f) / 0.30f);
+                        rightPalmGoal = Vector3.Lerp(
+                            shoulderAnchor - transform.right * 0.26f + Vector3.up * 0.02f + transform.forward * 0.34f,
+                            shoulderAnchor + transform.right * 0.38f + Vector3.up * 0.04f + transform.forward * 0.32f,
+                            t);
+                        batRot = Quaternion.Slerp(
+                            transform.rotation * Quaternion.Euler(78f, -76f, 0f),
+                            transform.rotation * Quaternion.Euler(84f, 88f, 0f),
+                            t);
+                    }
+                    else
+                    {
+                        float t = Mathf.SmoothStep(0f, 1f, (p - 0.58f) / 0.42f);
+                        rightPalmGoal = Vector3.Lerp(
+                            shoulderAnchor + transform.right * 0.38f + Vector3.up * 0.04f + transform.forward * 0.32f,
+                            readyPalmGoal,
+                            t);
+                        batRot = Quaternion.Slerp(
+                            transform.rotation * Quaternion.Euler(84f, 88f, 0f),
+                            readyBatRot,
+                            t);
                     }
                 }
                 else
                 {
-                    if (p < 0.32f)
+                    if (p < 0.30f)
                     {
-                        float t = Mathf.SmoothStep(0f, 1f, p / 0.32f);
-                        rightPalmGoal = chest.position + transform.right * Mathf.Lerp(0.22f, 0.36f, t) + Vector3.up * 0.16f + transform.forward * Mathf.Lerp(0.26f, 0.10f, t);
-                        batRot = transform.rotation * Quaternion.Euler(Mathf.Lerp(26f, 15f, t), Mathf.Lerp(10f, 78f, t), Mathf.Lerp(-18f, -68f, t));
+                        float t = Mathf.SmoothStep(0f, 1f, p / 0.30f);
+                        rightPalmGoal = Vector3.Lerp(
+                            readyPalmGoal,
+                            shoulderAnchor + transform.right * 0.34f + Vector3.up * 0.04f - transform.forward * 0.06f,
+                            t);
+                        batRot = Quaternion.Slerp(
+                            readyBatRot,
+                            transform.rotation * Quaternion.Euler(76f, 92f, 0f),
+                            t);
                     }
-                    else if (p < 0.60f)
+                    else if (p < 0.58f)
                     {
-                        float t = Mathf.SmoothStep(0f, 1f, (p - 0.32f) / 0.28f);
-                        rightPalmGoal = chest.position + transform.right * Mathf.Lerp(0.36f, -0.22f, t) + Vector3.up * Mathf.Lerp(0.16f, 0.04f, t) + transform.forward * 0.46f;
-                        batRot = transform.rotation * Quaternion.Euler(82f, Mathf.Lerp(78f, -64f, t), -12f);
+                        float t = Mathf.SmoothStep(0f, 1f, (p - 0.30f) / 0.28f);
+                        rightPalmGoal = Vector3.Lerp(
+                            shoulderAnchor + transform.right * 0.34f + Vector3.up * 0.04f - transform.forward * 0.06f,
+                            shoulderAnchor - transform.right * 0.24f - Vector3.up * 0.06f + transform.forward * 0.46f,
+                            t);
+                        batRot = Quaternion.Slerp(
+                            transform.rotation * Quaternion.Euler(76f, 92f, 0f),
+                            transform.rotation * Quaternion.Euler(84f, -68f, 0f),
+                            t);
                     }
                     else
                     {
-                        float t = Mathf.SmoothStep(0f, 1f, (p - 0.60f) / 0.40f);
-                        rightPalmGoal = chest.position + transform.right * Mathf.Lerp(-0.22f, 0.22f, t) + Vector3.up * Mathf.Lerp(0.04f, 0.14f, t) + transform.forward * Mathf.Lerp(0.46f, 0.26f, t);
-                        batRot = transform.rotation * Quaternion.Euler(Mathf.Lerp(82f, 26f, t), Mathf.Lerp(-64f, 10f, t), -15f);
+                        float t = Mathf.SmoothStep(0f, 1f, (p - 0.58f) / 0.42f);
+                        rightPalmGoal = Vector3.Lerp(
+                            shoulderAnchor - transform.right * 0.24f - Vector3.up * 0.06f + transform.forward * 0.46f,
+                            readyPalmGoal,
+                            t);
+                        batRot = Quaternion.Slerp(
+                            transform.rotation * Quaternion.Euler(84f, -68f, 0f),
+                            readyBatRot,
+                            t);
                     }
                 }
             }
             else
             {
-                float sway = Mathf.Sin(proceduralStridePhase) * 0.03f;
-                rightPalmGoal = chest.position + transform.right * 0.22f + Vector3.up * (0.12f + sway) + transform.forward * 0.26f;
-                batRot = transform.rotation * Quaternion.Euler(24f, 12f, -20f);
+                rightPalmGoal = readyPalmGoal;
+                batRot = readyBatRot;
             }
 
-            // 손목이 배트 그립보다 약간 뒤·옆에 오도록 배치해 손바닥 안에 배트가 자연스럽게 감기게 한다.
+            // 오른손 파지 정렬 (Synty / Blender 단일 손가락 리그 / 일반 리그 모두 자연스럽게 손바닥 안에 그립 밀착)
             if (isSyntyHandRig)
             {
                 ComputeSyntyRightHandBasis(batRot, true, rLower, rHand, out Quaternion rightHandRot, out Vector3 rightPalmOffset);
-                SolveTwoBoneIK(rUpper, rLower, rHand, rightPalmGoal - rightPalmOffset, transform.right * 0.5f - transform.forward * 0.5f - Vector3.up * 0.7f);
+                SolveTwoBoneIK(rUpper, rLower, rHand, rightPalmGoal - rightPalmOffset, rightElbowBend);
                 rHand.rotation = rightHandRot;
+                WeaponTransform.SetPositionAndRotation(rHand.position + rightPalmOffset, batRot);
+                SetSafeFingerCurl(true, 1f, false);
+            }
+            else if (rightSingleFinger != null)
+            {
+                // Blender 휴머노이드(Transaction contact / Park Jinwoong):
+                // Hand.R: +Z = 엄지, +Y = 손가락 뻗는 방향(전완 연장), +X = 손바닥 안쪽(그립 감싸기)
+                // 손목이 과도하게 꺾이지 않도록 배트 축(+Y)에서 약 22도 사선 파지(자연스러운 겨누기 그립)로 정렬한다.
+                Vector3 batUp = (batRot * Vector3.up).normalized;
+                Vector3 batFwd = (batRot * Vector3.forward).normalized;
+                Vector3 thumbDir = (batUp * 0.92f - batFwd * 0.39f).normalized;
+                Vector3 fingerDir = (batFwd * 0.92f + batUp * 0.39f).normalized;
+                Vector3 palmDir = Vector3.Cross(fingerDir, thumbDir).normalized;
+
+                float handLen = Vector3.Distance(rHand.position, rightSingleFinger.position);
+                float palmAlongFinger = Mathf.Clamp(handLen * 1.15f, 0.082f, 0.125f);
+                Vector3 rightPalmOffset = fingerDir * palmAlongFinger + palmDir * 0.032f + thumbDir * 0.010f;
+
+                SolveTwoBoneIK(rUpper, rLower, rHand, rightPalmGoal - rightPalmOffset, rightElbowBend);
+                rHand.rotation = Quaternion.LookRotation(thumbDir, fingerDir);
                 WeaponTransform.SetPositionAndRotation(rHand.position + rightPalmOffset, batRot);
                 SetSafeFingerCurl(true, 1f, false);
             }
@@ -1038,29 +1168,38 @@ namespace DeliveryService.Woong.Ch4
             {
                 WeaponTransform.SetPositionAndRotation(rightPalmGoal, batRot);
                 Vector3 rightWristGoal = rightPalmGoal - (batRot * Vector3.forward) * 0.055f;
-                SolveTwoBoneIK(rUpper, rLower, rHand, rightWristGoal, transform.right * 0.7f - Vector3.up * 0.7f);
+                SolveTwoBoneIK(rUpper, rLower, rHand, rightWristGoal, rightElbowBend);
                 SetSafeFingerCurl(true, 0.92f, false);
             }
 
+            // 왼팔은 가슴을 가로질러 뒤틀리지 않도록 왼쪽 허리 옆의 자연스러운 전투 균형 자세로 유지한다.
             if (lUpper != null && lLower != null && lHand != null)
             {
-                Vector3 lowerGripPos = LeftHandGripTransform != null
-                    ? LeftHandGripTransform.position
-                    : WeaponTransform.TransformPoint(new Vector3(0f, -0.095f, 0f));
-
-                if (isSyntyHandRig)
+                Vector3 lGoal;
+                if (BatCounterSpinActive)
                 {
-                    ComputeSyntyLeftHandBasis(batRot, false, true, lLower, lHand, out Quaternion leftHandRot, out Vector3 leftPalmOffset);
-                    SolveTwoBoneIK(lUpper, lLower, lHand, lowerGripPos - leftPalmOffset, -transform.right * 0.5f - transform.forward * 0.5f - Vector3.up * 0.7f);
-                    lHand.rotation = leftHandRot;
-                    SetSafeFingerCurl(false, 1f, false);
+                    lGoal = pelvisPos - transform.right * 0.16f + transform.forward * 0.26f + Vector3.up * 0.24f;
+                }
+                else if (BatAirborneSlamPose)
+                {
+                    lGoal = pelvisPos - transform.right * 0.24f + transform.forward * 0.34f + Vector3.up * 0.30f;
                 }
                 else
                 {
-                    Vector3 leftWristGoal = lowerGripPos - (batRot * Vector3.forward) * 0.055f;
-                    SolveTwoBoneIK(lUpper, lLower, lHand, leftWristGoal, -transform.right * 0.7f - Vector3.up * 0.7f);
-                    SetSafeFingerCurl(false, 0.92f, false);
+                    Vector3 lIdleGoal = pelvisPos
+                        - transform.right * 0.27f
+                        + transform.forward * 0.10f
+                        + Vector3.up * (0.05f - sway * 0.7f);
+                    Vector3 lSwingGoal = pelvisPos
+                        - transform.right * 0.34f
+                        - transform.forward * 0.14f
+                        + Vector3.up * 0.15f;
+                    lGoal = Vector3.Lerp(lIdleGoal, lSwingGoal, swingBlend);
                 }
+                Vector3 lElbowBend = -transform.right * 0.65f - transform.forward * 0.55f - Vector3.up * 0.45f;
+
+                SolveTwoBoneIK(lUpper, lLower, lHand, lGoal, lElbowBend);
+                SetSafeFingerCurl(false, 0.65f, false);
             }
         }
 

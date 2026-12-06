@@ -71,8 +71,10 @@ namespace DeliveryService.Woong.Ch4
         public Transform scene03CameraAnchor;
         [Tooltip("연출 2에서 박진웅이 쓰러진 두목 앞에 서 있을 위치")]
         public Transform scene03ParkStandPoint;
-        [Tooltip("연출 2 마지막에 박진웅이 빠져나갈 후방 통로 방향 위치")]
+        [Tooltip("연출 2 마지막에 박진웅이 빠져나갈 후방 통로 방향 위치 (Scene03_ParkRetreatBackDoor)")]
         public Transform scene03ParkRetreatPoint;
+        [Tooltip("(선택) 박진웅이 계단·코너를 돌아 자연스럽게 빠져나가도록 중간 경유지들을 추가할 수 있다.")]
+        public Transform[] scene03ParkRetreatWaypoints;
         [Tooltip("전투 파트 1 체크포인트 부활 위치 (비우면 입구 목적지 사용)")]
         public Transform part1Checkpoint;
 
@@ -85,6 +87,8 @@ namespace DeliveryService.Woong.Ch4
         public Transform parkHeliStartPoint;
         public Transform parkHeliEscapeDirectionPoint;
         public Transform scene03HeliCameraAnchor;
+        [Tooltip("3차 연출 직후 박진웅의 오른팔 등장 대사 때 비출 카메라 위치 (비우면 오른팔 정면 클로즈업 자동 촬영)")]
+        public Transform midBossIntroCameraAnchor;
         [Tooltip("전투 파트 2 체크포인트 부활 위치")]
         public Transform part2Checkpoint;
         [Tooltip("전투 파트 3(오른팔 중간보스) 체크포인트 부활 위치")]
@@ -114,6 +118,11 @@ namespace DeliveryService.Woong.Ch4
         public Ch4DialogueLine[] scene03Lines;
         public Ch4DialogueLine[] postPart2RadioLines;
         public Ch4DialogueLine[] parkHeliEscapeLines;
+        [Tooltip("3차 연출(박진웅 헬기 탈출) 직후, 보스전 시작 전 박진웅의 오른팔 등장 대사")]
+        public Ch4DialogueLine[] midBossIntroLines =
+        {
+            new Ch4DialogueLine("박진웅의 오른팔", "박진웅님에겐 갈 수 없다. 넌 여기서 막는다.", "", 3.8f)
+        };
         public Ch4DialogueLine[] allyHeliArrivalRadioLines;
         public Ch4DialogueLine[] allyHeliBoardingLines;
 
@@ -203,6 +212,18 @@ namespace DeliveryService.Woong.Ch4
         private void EnsureDefaultDialogues()
         {
             if (scene02Lines == null || scene02Lines.Length == 0) PopulateDefaultDialogues();
+            if (midBossIntroLines == null || midBossIntroLines.Length == 0)
+            {
+                midBossIntroLines = CreateDefaultMidBossIntroLines();
+            }
+        }
+
+        private static Ch4DialogueLine[] CreateDefaultMidBossIntroLines()
+        {
+            return new[]
+            {
+                new Ch4DialogueLine("박진웅의 오른팔", "박진웅님에겐 갈 수 없다. 넌 여기서 막는다.", "", 3.8f)
+            };
         }
 
         private void PopulateDefaultDialogues()
@@ -260,6 +281,8 @@ namespace DeliveryService.Woong.Ch4
                 new Ch4DialogueLine("플레이어", "실장. 헬기 어디야.", "", 3.2f),
                 new Ch4DialogueLine("실장 [무전]", "아직 착륙하지 못했어 아직 못 내려. 그쪽부터 정리해야 해!", "", 4.4f)
             };
+
+            midBossIntroLines = CreateDefaultMidBossIntroLines();
 
             allyHeliArrivalRadioLines = new[]
             {
@@ -1310,23 +1333,47 @@ namespace DeliveryService.Woong.Ch4
         private IEnumerator ParkRetreatRoutine()
         {
             if (parkJinwoongActor == null) yield break;
-            Vector3 target = scene03ParkRetreatPoint != null
+
+            var path = new List<Vector3>();
+            if (scene03ParkRetreatWaypoints != null)
+            {
+                for (int i = 0; i < scene03ParkRetreatWaypoints.Length; i++)
+                {
+                    if (scene03ParkRetreatWaypoints[i] != null) path.Add(scene03ParkRetreatWaypoints[i].position);
+                }
+            }
+
+            Vector3 finalTarget = scene03ParkRetreatPoint != null
                 ? scene03ParkRetreatPoint.position
                 : parkJinwoongActor.transform.position - parkJinwoongActor.transform.forward * 10f;
+            path.Add(finalTarget);
+
+            Debug.Log($"[Ch4Scene03] 박진웅 퇴장 경로 시작: 현재={parkJinwoongActor.transform.position} → 최종목표={finalTarget} (앵커: {(scene03ParkRetreatPoint != null ? scene03ParkRetreatPoint.name : "미연결-자동후진")})");
 
             if (parkRig != null) parkRig.IsAiming = false;
-            FaceActor(parkJinwoongActor.transform, target);
 
-            float elapsed = 0f;
-            Vector3 start = parkJinwoongActor.transform.position;
-            while (elapsed < 2.2f && parkJinwoongActor != null)
+            const float walkSpeed = 4.6f;
+            for (int seg = 0; seg < path.Count && parkJinwoongActor != null; seg++)
             {
-                elapsed += Time.deltaTime;
-                float t = Mathf.Clamp01(elapsed / 2.2f);
-                parkJinwoongActor.transform.position = Vector3.Lerp(start, target, t);
-                if (parkRig != null) parkRig.CurrentMoveSpeed = 4.6f;
-                yield return null;
+                Vector3 segStart = parkJinwoongActor.transform.position;
+                Vector3 segEnd = path[seg];
+                float dist = Vector3.Distance(segStart, segEnd);
+                float segDur = Mathf.Clamp(dist / walkSpeed, 0.35f, 3.5f);
+                FaceActor(parkJinwoongActor.transform, segEnd);
+
+                float elapsed = 0f;
+                while (elapsed < segDur && parkJinwoongActor != null)
+                {
+                    elapsed += Time.deltaTime;
+                    float t = Mathf.Clamp01(elapsed / segDur);
+                    Vector3 pos = Vector3.Lerp(segStart, segEnd, t);
+                    pos = SnapToFloorBelowWaist(pos, pos.y);
+                    parkJinwoongActor.transform.position = pos;
+                    if (parkRig != null) parkRig.CurrentMoveSpeed = walkSpeed;
+                    yield return null;
+                }
             }
+
             if (parkRig != null) parkRig.CurrentMoveSpeed = 0f;
             if (parkJinwoongActor != null) parkJinwoongActor.SetActive(false);
         }
@@ -1362,6 +1409,7 @@ namespace DeliveryService.Woong.Ch4
             cutscenePlayer.SetLetterbox(true, true);
             yield return StartCoroutine(cutscenePlayer.FadeIn(0.55f));
 
+            bool hasMidBossIntro = midBossIntroLines != null && midBossIntroLines.Length > 0;
             Coroutine takeoffRoutine = null;
             yield return StartCoroutine(cutscenePlayer.PlayDialogueSequence(parkHeliEscapeLines, (tag, skipping) =>
             {
@@ -1377,12 +1425,52 @@ namespace DeliveryService.Woong.Ch4
                             parkHeli.transform, parkHeliStart, escapeDir, 28f, 120f, 6.0f, cutscenePlayer));
                     }
                 }
-            }, keepLetterboxAfter: false));
+            }, keepLetterboxAfter: hasMidBossIntro));
 
             if (takeoffRoutine != null) StopCoroutine(takeoffRoutine);
             heliSequence.StopAudio();
             if (parkHeli != null) parkHeli.SetActive(false);
+
+            // 3차 연출 종료 직후 → 박진웅의 오른팔 등장 대사 ("박진웅님에겐 갈 수 없다. 넌 여기서 막는다.")
+            if (hasMidBossIntro)
+            {
+                if (coordinator.MidBoss != null)
+                {
+                    Transform bossTf = coordinator.MidBoss.transform;
+                    coordinator.MidBoss.gameObject.SetActive(true);
+                    if (playerInstance != null) FaceActor(bossTf, playerInstance.transform.position);
+
+                    Vector3 bossFocus = bossTf.position + Vector3.up * 1.42f;
+                    if (midBossIntroCameraAnchor != null)
+                    {
+                        cutscenePlayer.ActivateCutsceneCamera(playerMotor.PlayerCamera, midBossIntroCameraAnchor.position, midBossIntroCameraAnchor.rotation, 46f);
+                        cutscenePlayer.LookCutsceneCameraAt(bossFocus);
+                    }
+                    else
+                    {
+                        Vector3 desiredCam = bossTf.position + bossTf.forward * 3.1f + bossTf.right * 0.4f + Vector3.up * 1.52f;
+                        if (Physics.Linecast(bossFocus, desiredCam, out RaycastHit camHit, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
+                            && !camHit.transform.IsChildOf(bossTf))
+                        {
+                            desiredCam = Vector3.Lerp(bossFocus, camHit.point, 0.78f);
+                        }
+                        Quaternion lookRot = Quaternion.LookRotation((bossFocus - desiredCam).normalized, Vector3.up);
+                        cutscenePlayer.ActivateCutsceneCamera(playerMotor.PlayerCamera, desiredCam, lookRot, 44f);
+                    }
+                }
+                else
+                {
+                    cutscenePlayer.RestorePlayerCamera();
+                }
+
+                yield return StartCoroutine(cutscenePlayer.PlayDialogueSequence(midBossIntroLines, null, keepLetterboxAfter: false));
+            }
+
             cutscenePlayer.RestorePlayerCamera();
+            if (coordinator.MidBoss != null)
+            {
+                playerMotor.LookAtWorldPoint(coordinator.MidBoss.transform.position + Vector3.up * 1.45f);
+            }
 
             // 전투 파트 3: 착륙 구역 확보 + 박진웅의 오른팔(중간 보스)
             CurrentPhase = Ch4MissionPhase.CombatPart3_LandingZone;
@@ -1469,9 +1557,6 @@ namespace DeliveryService.Woong.Ch4
             playerVitality.Invulnerable = true;
 
             yield return StartCoroutine(cutscenePlayer.FadeOut(0.55f));
-
-            // 연출 3 시작과 함께 3차 전투 인원 및 중간 보스를 대기 상태로 표시
-            coordinator.SetPartStandby(Ch4CombatPart.Part3, true);
 
             if (allyHeliBoardingCameraAnchor != null)
             {
@@ -1599,6 +1684,23 @@ namespace DeliveryService.Woong.Ch4
             DrawTriggerGizmo(scene04HelipadTriggerPoint, new Color(0.95f, 0.3f, 0.6f), scene04TriggerRadius);
             DrawTriggerGizmo(boardingInteractPoint != null ? boardingInteractPoint : allyHeliLandingPoint, new Color(0.3f, 1f, 0.45f), boardingInteractRadius);
 
+            // 연출 2 박진웅 퇴장 경로 기즈모 (자홍색 굵은 화살표로 Scene 뷰에서 즉시 확인 가능)
+            if (scene03ParkStandPoint != null && scene03ParkRetreatPoint != null)
+            {
+                DrawPathGizmo(scene03ParkStandPoint.position, scene03ParkRetreatWaypoints, scene03ParkRetreatPoint.position, new Color(1f, 0.22f, 0.86f, 0.95f));
+            }
+
+            // 연출 3 박진웅 탈출 헬기 비행 방향 기즈모 (청록색)
+            if (parkHeliStartPoint != null && parkHeliEscapeDirectionPoint != null)
+            {
+                Gizmos.color = new Color(0.18f, 0.92f, 1f, 0.9f);
+                Vector3 p0 = parkHeliStartPoint.position;
+                Vector3 p1 = parkHeliEscapeDirectionPoint.position;
+                Gizmos.DrawWireSphere(p0, 1.4f);
+                Gizmos.DrawLine(p0, p1);
+                Gizmos.DrawWireSphere(p1, 1.1f);
+            }
+
             if (allyHeliLandingPoint != null && playerSpawnPoint != null)
             {
                 Gizmos.color = new Color(0.3f, 1f, 0.6f, 0.75f);
@@ -1609,6 +1711,38 @@ namespace DeliveryService.Woong.Ch4
                     Gizmos.DrawLine(allyHeliLandingPoint.position + Vector3.up * 4f,
                         allyHeliLandingPoint.position + dir.normalized * 25f + Vector3.up * 18f);
                 }
+            }
+        }
+
+        private static void DrawPathGizmo(Vector3 start, Transform[] midWaypoints, Vector3 end, Color c)
+        {
+            Gizmos.color = c;
+            Vector3 prev = start + Vector3.up * 1.0f;
+            Gizmos.DrawWireSphere(prev, 0.55f);
+
+            if (midWaypoints != null)
+            {
+                for (int i = 0; i < midWaypoints.Length; i++)
+                {
+                    if (midWaypoints[i] == null) continue;
+                    Vector3 cur = midWaypoints[i].position + Vector3.up * 1.0f;
+                    Gizmos.DrawLine(prev, cur);
+                    Gizmos.DrawWireSphere(cur, 0.45f);
+                    prev = cur;
+                }
+            }
+
+            Vector3 dst = end + Vector3.up * 1.0f;
+            Gizmos.DrawLine(prev, dst);
+            Gizmos.DrawSphere(dst, 0.42f);
+            Vector3 dir = (dst - prev);
+            if (dir.sqrMagnitude > 0.25f)
+            {
+                Vector3 n = dir.normalized;
+                Vector3 side = Vector3.Cross(Vector3.up, n).normalized;
+                Vector3 headBase = dst - n * 1.2f;
+                Gizmos.DrawLine(dst, headBase + side * 0.55f);
+                Gizmos.DrawLine(dst, headBase - side * 0.55f);
             }
         }
 

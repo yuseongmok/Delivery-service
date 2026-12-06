@@ -173,6 +173,11 @@ namespace DeliveryService.Woong.Ch4
         private static AudioClip cachedShotgunBlast;
         private static AudioClip cachedSniperCrack;
         private static AudioClip cachedRotorLoop;
+        private static AudioClip cachedSwordQiSlash;
+        private static AudioClip cachedGroundSlam;
+        private static AudioClip cachedMetallicClang;
+        private static AudioClip cachedVoiceBlip;
+        private static AudioClip cachedRadioVoiceBlip;
 
         public static Font UIFont
         {
@@ -334,6 +339,146 @@ namespace DeliveryService.Woong.Ch4
                 cachedRotorLoop = AudioClip.Create("Ch4_RotorLoop", count, 1, rate, false);
                 cachedRotorLoop.SetData(data, 0);
                 return cachedRotorLoop;
+            }
+        }
+
+        /// <summary>검기 발사 / 환영검무 / 맹룡단공참용 날카로운 검기 파열음</summary>
+        public static AudioClip SwordQiSlashClip
+        {
+            get
+            {
+                if (cachedSwordQiSlash != null) return cachedSwordQiSlash;
+                const int rate = 22050;
+                int count = Mathf.RoundToInt(rate * 0.28f);
+                float[] data = new float[count];
+                var rng = new System.Random(4077);
+                float lp = 0f;
+                for (int i = 0; i < count; i++)
+                {
+                    float t = i / (float)rate;
+                    float norm = i / (float)count;
+                    float attack = Mathf.Min(1f, t / 0.008f);
+                    float env = attack * Mathf.Exp(-norm * 4.2f);
+                    float noise = (float)(rng.NextDouble() * 2.0 - 1.0);
+                    lp += (noise - lp) * Mathf.Lerp(0.55f, 0.12f, norm);
+                    float sweep = Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(1450f, 340f, norm) * t) * 0.34f;
+                    float shimmer = Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(2600f, 1180f, norm) * t) * 0.16f;
+                    data[i] = (lp * 0.58f + sweep + shimmer) * env * 0.78f;
+                }
+                cachedSwordQiSlash = AudioClip.Create("Ch4_SwordQiSlash", count, 1, rate, false);
+                cachedSwordQiSlash.SetData(data, 0);
+                return cachedSwordQiSlash;
+            }
+        }
+
+        /// <summary>도약 지면 강타용 묵직한 충격파·지진 파열음</summary>
+        public static AudioClip GroundSlamClip
+        {
+            get
+            {
+                if (cachedGroundSlam != null) return cachedGroundSlam;
+                const int rate = 22050;
+                int count = Mathf.RoundToInt(rate * 0.62f);
+                float[] data = new float[count];
+                var rng = new System.Random(4088);
+                float lp = 0f;
+                for (int i = 0; i < count; i++)
+                {
+                    float t = i / (float)rate;
+                    float attack = Mathf.Min(1f, t / 0.003f);
+                    float noise = (float)(rng.NextDouble() * 2.0 - 1.0);
+                    lp += (noise - lp) * 0.16f;
+                    float sub = Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(105f, 32f, Mathf.Clamp01(t * 2.4f)) * t) * Mathf.Exp(-t * 5.2f) * 0.85f;
+                    float crack = noise * Mathf.Exp(-t * 26f) * 0.55f;
+                    float rumble = lp * Mathf.Exp(-t * 5.5f) * 0.65f;
+                    data[i] = Mathf.Clamp(attack * (sub + crack + rumble) * 0.92f, -1f, 1f);
+                }
+                cachedGroundSlam = AudioClip.Create("Ch4_GroundSlam", count, 1, rate, false);
+                cachedGroundSlam.SetData(data, 0);
+                return cachedGroundSlam;
+            }
+        }
+
+        /// <summary>롤 잭스 E 반격 중 총알이 튕겨나가는 경쾌한 금속 도탄음</summary>
+        public static AudioClip MetallicClangClip
+        {
+            get
+            {
+                if (cachedMetallicClang != null) return cachedMetallicClang;
+                const int rate = 22050;
+                int count = Mathf.RoundToInt(rate * 0.20f);
+                float[] data = new float[count];
+                for (int i = 0; i < count; i++)
+                {
+                    float t = i / (float)rate;
+                    float env = Mathf.Min(1f, t / 0.0015f) * Mathf.Exp(-t * 20f);
+                    float f1 = Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(2150f, 1780f, t * 5f) * t);
+                    float f2 = Mathf.Sin(2f * Mathf.PI * 3420f * t) * 0.55f;
+                    float f3 = Mathf.Sin(2f * Mathf.PI * 4980f * t) * 0.28f;
+                    data[i] = (f1 + f2 + f3) * env * 0.42f;
+                }
+                cachedMetallicClang = AudioClip.Create("Ch4_MetallicClang", count, 1, rate, false);
+                cachedMetallicClang.SetData(data, 0);
+                return cachedMetallicClang;
+            }
+        }
+
+        /// <summary>연출 대사 캐릭터 보이스 대체 전자음 ("두두두두" 리듬용 단발 펄스)</summary>
+        public static AudioClip VoiceBlipClip
+        {
+            get
+            {
+                if (cachedVoiceBlip != null) return cachedVoiceBlip;
+                const int rate = 22050;
+                int count = Mathf.RoundToInt(rate * 0.052f);
+                float[] data = new float[count];
+                float lp = 0f;
+                for (int i = 0; i < count; i++)
+                {
+                    float t = i / (float)rate;
+                    float norm = i / (float)count;
+                    float attack = Mathf.Min(1f, t / 0.004f);
+                    float release = 1f - Mathf.Pow(norm, 1.8f);
+                    float env = attack * release;
+
+                    // 부드럽게 필터링된 전자 사각파 + 삼각파 배합 (귀가 피로하지 않은 "두" 톤)
+                    float freq = Mathf.Lerp(320f, 275f, norm);
+                    float phase = 2f * Mathf.PI * freq * t;
+                    float sq = Mathf.Sign(Mathf.Sin(phase)) * 0.42f;
+                    float sin = Mathf.Sin(phase) * 0.65f + Mathf.Sin(phase * 2f) * 0.18f;
+                    float raw = sq + sin;
+                    lp += (raw - lp) * 0.34f;
+                    data[i] = lp * env * 0.55f;
+                }
+                cachedVoiceBlip = AudioClip.Create("Ch4_VoiceBlip", count, 1, rate, false);
+                cachedVoiceBlip.SetData(data, 0);
+                return cachedVoiceBlip;
+            }
+        }
+
+        /// <summary>무전/조종사 대사 전용 통신기 전자음 펄스</summary>
+        public static AudioClip RadioVoiceBlipClip
+        {
+            get
+            {
+                if (cachedRadioVoiceBlip != null) return cachedRadioVoiceBlip;
+                const int rate = 22050;
+                int count = Mathf.RoundToInt(rate * 0.048f);
+                float[] data = new float[count];
+                var rng = new System.Random(4099);
+                for (int i = 0; i < count; i++)
+                {
+                    float t = i / (float)rate;
+                    float norm = i / (float)count;
+                    float env = Mathf.Min(1f, t / 0.003f) * (1f - norm * norm);
+                    float phase = 2f * Mathf.PI * Mathf.Lerp(470f, 410f, norm) * t;
+                    float tone = Mathf.Sin(phase) * 0.58f + Mathf.Sign(Mathf.Sin(phase)) * 0.25f;
+                    float staticNoise = (float)(rng.NextDouble() * 2.0 - 1.0) * 0.08f;
+                    data[i] = (tone + staticNoise) * env * 0.46f;
+                }
+                cachedRadioVoiceBlip = AudioClip.Create("Ch4_RadioVoiceBlip", count, 1, rate, false);
+                cachedRadioVoiceBlip.SetData(data, 0);
+                return cachedRadioVoiceBlip;
             }
         }
 

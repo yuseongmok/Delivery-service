@@ -2010,6 +2010,105 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 4373027704925057132, guid: 99d27172b7f834442b8f9b21f1c09a1f, type: 3}
   m_PrefabInstance: {fileID: 21059423}
   m_PrefabAsset: {fileID: 0}
+--- !u!1001 &21978446
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 0}
+    m_Modifications:
+    - target: {fileID: 3767929540461426911, guid: d83d0c33439e57348b3b6417bc8b5865, type: 3}
+      propertyPath: m_Name
+      value: Transaction contact
+      objectReference: {fileID: 0}
+    - target: {fileID: 6343695014609213131, guid: d83d0c33439e57348b3b6417bc8b5865, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 37.049023
+      objectReference: {fileID: 0}
+    - target: {fileID: 6343695014609213131, guid: d83d0c33439e57348b3b6417bc8b5865, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 52.23591
+      objectReference: {fileID: 0}
+    - target: {fileID: 6343695014609213131, guid: d83d0c33439e57348b3b6417bc8b5865, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 115.26201
+      objectReference: {fileID: 0}
+    - target: {fileID: 6343695014609213131, guid: d83d0c33439e57348b3b6417bc8b5865, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: -0.9996522
+      objectReference: {fileID: 0}
+    - target: {fileID: 6343695014609213131, guid: d83d0c33439e57348b3b6417bc8b5865, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: -0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6343695014609213131, guid: d83d0c33439e57348b3b6417bc8b5865, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: -0.026373636
+      objectReference: {fileID: 0}
+    - target: {fileID: 6343695014609213131, guid: d83d0c33439e57348b3b6417bc8b5865, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: -0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6343695014609213131, guid: d83d0c33439e57348b3b6417bc8b5865, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6343695014609213131, guid: d83d0c33439e57348b3b6417bc8b5865, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 3.023
+      objectReference: {fileID: 0}
+    - target: {fileID: 6343695014609213131, guid: d83d0c33439e57348b3b6417bc8b5865, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents:
+    - targetCorrespondingSourceObject: {fileID: 3767929540461426911, guid: d83d0c33439e57348b3b6417bc8b5865, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 21978448}
+  m_SourcePrefab: {fileID: 100100000, guid: d83d0c33439e57348b3b6417bc8b5865, type: 3}
+--- !u!1 &21978447 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 3767929540461426911, guid: d83d0c33439e57348b3b6417bc8b5865, type: 3}
+  m_PrefabInstance: {fileID: 21978446}
+  m_PrefabAsset: {fileID: 0}
+--- !u!114 &21978448
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 21978447}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 60870ec298399814b98fd8542a9f90ed, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::DeliveryService.Woong.Ch4.Ch4MidBossAI
+  bossDisplayName: "\uBC15\uC9C4\uC6C5\uC758 \uC624\uB978\uD314"
+  maxHealth: 680
+  phase2HealthRatio: 0.55
+  rushSpeed: 4
+  gatlingDamageScale: 0.72
+  rushArmorDamageScale: 0.55
+  straightRushSpeed: 18
+  zigZagRushSpeed: 20.5
+  phase1RushAfterimageColor: {r: 0.22, g: 0.85, b: 1, a: 0.62}
+  phase2RushAfterimageColor: {r: 1, g: 0.28, b: 0.16, a: 0.66}
+  swordQiSpeed: 24
+  leapSlamRadius: 4.6
+  leapSlamHeight: 5.6
+  jaxCounterDuration: 2.25
+  jaxCounterBurstRadius: 4.6
+  dodgeCooldown: 5
+  dodgeDistance: 3.6
+  dodgeDuration: 0.24
+  afterimageColor: {r: 0.28, g: 0.78, b: 1, a: 0.62}
+  batPrefabOverride: {fileID: 0}
+  poiseBreakThreshold: 155
+  staggerDuration: 1.35
 --- !u!1001 &22351991
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -13158,6 +13257,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::DeliveryService.Woong.Ch4.Ch4HelicopterSequence
   mainRotorRpmDegrees: 1150
   tailRotorRpmDegrees: 1950
+  parkEscapeCruiseSpeed: 16.5
+  parkEscapeClimbSpeed: 2.6
 --- !u!114 &159857589
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -13175,6 +13276,11 @@ MonoBehaviour:
   inputDebounceSeconds: 0.2
   topLetterboxRatio: 0.105
   bottomLetterboxRatio: 0.145
+  enableElectronicVoiceBlip: 1
+  voiceBlipVolume: 0.62
+  typewriterCharsPerSecond: 26
+  voiceBlipInterval: 0.068
+  playBlipForNarration: 0
 --- !u!114 &159857590
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -13230,6 +13336,7 @@ MonoBehaviour:
   scene03CameraAnchor: {fileID: 1642747097}
   scene03ParkStandPoint: {fileID: 1391156132}
   scene03ParkRetreatPoint: {fileID: 999561554}
+  scene03ParkRetreatWaypoints: []
   part1Checkpoint: {fileID: 78853916}
   scene04HelipadTriggerPoint: {fileID: 1187950466}
   scene04TriggerRadius: 6
@@ -13237,6 +13344,7 @@ MonoBehaviour:
   parkHeliStartPoint: {fileID: 734550980}
   parkHeliEscapeDirectionPoint: {fileID: 1085273851}
   scene03HeliCameraAnchor: {fileID: 1086349309}
+  midBossIntroCameraAnchor: {fileID: 0}
   part2Checkpoint: {fileID: 1031410210}
   part3Checkpoint: {fileID: 1862304134}
   allyRescueHeliPrefab: {fileID: 3045367696001476004, guid: 7bb75cf41292c114b86067c03415cf9f, type: 3}
@@ -13397,29 +13505,33 @@ MonoBehaviour:
     beatTag: 
   - speaker: "\uD50C\uB808\uC774\uC5B4"
     text: "\uC57C\uB9C8\uC790\uD0A4\uD30C \uB450\uBAA9\uC774 \uC8FD\uC5C8\uC5B4.
-      \uBC15\uC9C4\uC6C5\uC774 \uC77C\uC744 \uBC8C\uC600\uC5B4."
+      \uBC15\uC9C4\uC6C5 \uADF8\uB188\uC774 \uAE30\uC5B4\uCF54 \uC77C\uC744 \uBC8C\uC600\uC5B4."
     locationHeader: 
     autoAdvanceSeconds: 4
     beatTag: 
   - speaker: "\uC2E4\uC7A5 [\uBB34\uC804]"
-    text: "\uACB0\uAD6D\u2026 \uADF8\uB7F4 \uC0DD\uAC01\uC774\uC5C8\uAD6C\uB098."
+    text: "\uBC15\uC9C4\uC6C5\uC774 \uC804\uBD80\uD130 \uC57C\uB9C8\uC790\uD0A4\uD30C\uC5D0
+      \uB300\uD55C \uBD88\uB9CC\uC744 \uC774\uC57C\uAE30\uD560 \uB54C \uC54C\uC544\uBD24\uC5B4\uC57C
+      \uD588\uB294\uB370..\n\uACB0\uAD6D\u2026 \uC774\uB7F0 \uC77C\uC774 \uBC8C\uC5B4\uC84C\uAD70"
     locationHeader: 
     autoAdvanceSeconds: 3.4
     beatTag: 
   - speaker: "\uD50C\uB808\uC774\uC5B4"
-    text: "\uB4A4\uB85C \uBE60\uC84C\uC5B4. \uB530\uB77C\uAC04\uB2E4."
+    text: "\uADF8\uB188\uC774 \uB4A4\uB85C \uBE60\uC838\uC11C \uB3C4\uB9DD\uCE58\uACE0
+      \uC788\uC5B4. \uB530\uB77C\uAC04\uB2E4."
     locationHeader: 
     autoAdvanceSeconds: 3.2
     beatTag: 
   parkHeliEscapeLines:
-  - speaker: "\uC0C1\uD669"
-    text: "\uBC15\uC9C4\uC6C5\uC744 \uD0DC\uC6B4 \uD5EC\uAE30\uAC00 \uD68C\uB2F4\uC7A5\uC744
-      \uBC97\uC5B4\uB09C\uB2E4."
+  - speaker: "\uD50C\uB808\uC774\uC5B4"
+    text: "\uB188\uC774 \uD5EC\uAE30\uB97C \uD0C0\uACE0 \uB2EC\uC544\uB098\uACE0
+      \uC788\uC5B4!"
     locationHeader: 
     autoAdvanceSeconds: 3.8
     beatTag: Scene04_ParkHeliTakeoff
   - speaker: "\uD50C\uB808\uC774\uC5B4"
-    text: "\uC2E4\uC7A5. \uD5EC\uAE30 \uC5B4\uB514\uC57C."
+    text: "\uC2E4\uC7A5. \uB188\uC744 \uCAD3\uC544\uAC00\uC57C\uD574 \uD5EC\uAE30
+      \uC5B4\uB514\uC57C!"
     locationHeader: 
     autoAdvanceSeconds: 3.2
     beatTag: 
@@ -13429,16 +13541,23 @@ MonoBehaviour:
     locationHeader: 
     autoAdvanceSeconds: 4.4
     beatTag: 
+  midBossIntroLines:
+  - speaker: "\uBC15\uC9C4\uC6C5\uC758 \uC624\uB978\uD314"
+    text: "\uBC15\uC9C4\uC6C5\uB2D8\uC5D0\uAC90 \uAC08 \uC218 \uC5C6\uB2E4. \uB10C
+      \uC5EC\uAE30\uC11C \uB9C9\uB294\uB2E4."
+    locationHeader: 
+    autoAdvanceSeconds: 3.8
+    beatTag: 
   allyHeliArrivalRadioLines:
   - speaker: "\uC870\uC885\uC0AC [\uBB34\uC804]"
-    text: "\uB0B4\uB824\uAC11\uB2C8\uB2E4. \uC774\uCABD\uC73C\uB85C \uC640\uC694!"
+    text: "\uC774\uC81C \uAC00\uB2A5\uD569\uB2C8\uB2E4! \uCC29\uB959 \uC900\uBE44
+      \uD569\uB2C8\uB2E4!"
     locationHeader: 
     autoAdvanceSeconds: 3.6
     beatTag: 
   allyHeliBoardingLines:
-  - speaker: "\uC0C1\uD669"
-    text: "\uD655\uBCF4\uD55C \uCC29\uB959 \uAD6C\uC5ED\uC5D0 \uD5EC\uAE30\uAC00
-      \uB0B4\uB824\uC628\uB2E4. \uD50C\uB808\uC774\uC5B4\uAC00 \uD0D1\uC2B9\uD55C\uB2E4."
+  - speaker: "\uC870\uC885\uC0AC [\uBB34\uC804]"
+    text: "\uCC29\uB959\uC644\uB8CC!"
     locationHeader: 
     autoAdvanceSeconds: 3.8
     beatTag: 
@@ -13448,13 +13567,14 @@ MonoBehaviour:
     autoAdvanceSeconds: 3.2
     beatTag: 
   - speaker: "\uD50C\uB808\uC774\uC5B4"
-    text: "\uC544\uB2C8\uC694. \uC800 \uD5EC\uAE30 \uB530\uB77C\uAC00\uC694."
+    text: "\uC55E\uC5D0 \uB0A0\uC544\uAC00\uB294 \uC800 \uD5EC\uAE30 \uB530\uB77C\uAC00\uC694!
+      \uBE68\uB9AC!"
     locationHeader: 
     autoAdvanceSeconds: 3.2
     beatTag: 
   - speaker: "\uC870\uC885\uC0AC"
-    text: "\uAC00\uAE4C\uC774 \uBD99\uC77C \uD14C\uB2C8\uAE4C \uC55E\uC5D0 \uC788\uB294
-      \uC7A5\uBE44 \uC7A1\uC544\uC694!"
+    text: "\uC54C\uACA0\uC2B5\uB2C8\uB2E4! \uAC00\uAE4C\uC774 \uBD99\uC77C \uD14C\uB2C8\uAE4C
+      \uC55E\uC5D0 \uC788\uB294 \uC7A5\uBE44 \uC7A1\uC544\uC694!"
     locationHeader: 
     autoAdvanceSeconds: 3.8
     beatTag: 
@@ -183889,3 +184009,4 @@ SceneRoots:
   - {fileID: 795293475}
   - {fileID: 761016284}
   - {fileID: 1527028803}
+  - {fileID: 21978446}

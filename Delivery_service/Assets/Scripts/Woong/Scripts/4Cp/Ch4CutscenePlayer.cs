@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using DeliveryService.Mok;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
@@ -23,6 +24,17 @@ namespace DeliveryService.Woong.Ch4
         [Min(0.05f)] public float inputDebounceSeconds = 0.2f;
         [Range(0.06f, 0.18f)] public float topLetterboxRatio = 0.105f;
         [Range(0.08f, 0.22f)] public float bottomLetterboxRatio = 0.145f;
+
+        [Header("캐릭터 대사 전자음 (보이스 대체 두두두두)")]
+        [Tooltip("켜면 모든 연출 대사 출력 시 캐릭터별 음높이의 전자음(두두두두)을 타자기 효과와 함께 재생한다.")]
+        public bool enableElectronicVoiceBlip = true;
+        [Range(0f, 1f)] public float voiceBlipVolume = 0.62f;
+        [Tooltip("초당 자막 타이핑 글자 수")]
+        [Min(8f)] public float typewriterCharsPerSecond = 26f;
+        [Tooltip("전자음 재생 간격(초). 0.065~0.075가 리듬감 있는 '두두두두두두' 느낌에 적합하다.")]
+        [Range(0.04f, 0.14f)] public float voiceBlipInterval = 0.068f;
+        [Tooltip("끄면 '상황' 내레이션은 조용히 출력되고 실제 캐릭터 대사에서만 전자음이 나온다.")]
+        public bool playBlipForNarration = false;
 
         public bool IsPlaying { get; private set; }
         public bool LetterboxActive { get; private set; }
@@ -49,11 +61,23 @@ namespace DeliveryService.Woong.Ch4
         private Vector3 cameraAnchorPos;
         private Quaternion cameraAnchorRot;
         private bool cameraActive;
+        private AudioSource voiceBlipAudio;
 
         private void Awake()
         {
             BuildOverlayUI();
             EnsureCutsceneCamera();
+            EnsureVoiceBlipAudio();
+        }
+
+        private void EnsureVoiceBlipAudio()
+        {
+            if (voiceBlipAudio != null) return;
+            voiceBlipAudio = gameObject.AddComponent<AudioSource>();
+            voiceBlipAudio.playOnAwake = false;
+            voiceBlipAudio.loop = false;
+            voiceBlipAudio.spatialBlend = 0f;
+            voiceBlipAudio.priority = 64;
         }
 
         private void EnsureCutsceneCamera()
@@ -344,17 +368,35 @@ namespace DeliveryService.Woong.Ch4
                     activeHeader = line.locationHeader;
                 }
                 UpdateLocationHeader(activeHeader);
-                DisplayLine(line);
+                DisplayLineHeaderAndStyle(line);
 
                 if (!string.IsNullOrEmpty(line.beatTag))
                 {
                     onBeat?.Invoke(line.beatTag, false);
                 }
 
-                float shownAt = Time.unscaledTime;
-                float autoSeconds = line.autoAdvanceSeconds > 0.5f
+                string fullText = line.text ?? "";
+                string speaker = line.speaker ?? "";
+                bool isNarration = speaker.Contains("상황");
+                bool useBlips = enableElectronicVoiceBlip && voiceBlipVolume > 0.01f && (!isNarration || playBlipForNarration);
+                bool useRadioTone = speaker.Contains("무전") || speaker.Contains("실장") || speaker.Contains("조종사");
+                float speakerBasePitch = ResolveSpeakerVoicePitch(speaker);
+
+                int totalLen = fullText.Length;
+                int revealed = 0;
+                float charAccum = 0f;
+                float punctPause = 0f;
+                float nextBlipAt = 0f;
+                bool typingFinished = totalLen == 0;
+                bodyText.text = typingFinished ? fullText : "";
+
+                float estimatedTypeDur = totalLen / Mathf.Max(8f, typewriterCharsPerSecond);
+                float configuredAuto = line.autoAdvanceSeconds > 0.5f
                     ? line.autoAdvanceSeconds
-                    : Mathf.Clamp(2.8f + (line.text != null ? line.text.Length * 0.065f : 0f), 3.4f, 8.5f);
+                    : Mathf.Clamp(2.8f + totalLen * 0.065f, 3.4f, 8.5f);
+                float autoSeconds = Mathf.Max(configuredAuto, estimatedTypeDur + 1.85f);
+
+                float shownAt = Time.unscaledTime;
                 float elapsed = 0f;
 
                 // 이전 프레임 키 입력 소비 방지
@@ -368,12 +410,59 @@ namespace DeliveryService.Woong.Ch4
                         continue;
                     }
 
-                    elapsed += Time.unscaledDeltaTime;
+                    float udt = Time.unscaledDeltaTime;
+                    elapsed += udt;
+
+                    // 1) 타자기 글자 출력 + 캐릭터 전자음 ("두두두두두두")
+                    if (!typingFinished)
+                    {
+                        if (punctPause > 0f)
+                        {
+                            punctPause -= udt;
+                        }
+                        else
+                        {
+                            charAccum += udt * Mathf.Max(8f, typewriterCharsPerSecond);
+                            int step = Mathf.FloorToInt(charAccum);
+                            if (step > 0)
+                            {
+                                charAccum -= step;
+                                int prevRevealed = revealed;
+                                revealed = Mathf.Min(totalLen, revealed + step);
+                                bodyText.text = fullText.Substring(0, revealed);
+
+                                char lastChar = fullText[revealed - 1];
+                                bool speakable = !char.IsWhiteSpace(lastChar) && !IsSpeechPausePunctuation(lastChar);
+                                if (useBlips && speakable && Time.unscaledTime >= nextBlipAt)
+                                {
+                                    PlayVoiceBlip(speakerBasePitch, useRadioTone, isNarration, lastChar);
+                                    nextBlipAt = Time.unscaledTime + voiceBlipInterval;
+                                }
+
+                                // 문장부호에서 살짝 숨 고르기 (자연스러운 말하기 리듬)
+                                for (int k = prevRevealed; k < revealed; k++)
+                                {
+                                    if (IsSpeechPausePunctuation(fullText[k]))
+                                    {
+                                        punctPause = 0.09f;
+                                        break;
+                                    }
+                                }
+
+                                if (revealed >= totalLen)
+                                {
+                                    typingFinished = true;
+                                }
+                            }
+                        }
+                    }
+
                     bool canInput = Time.unscaledTime - shownAt >= inputDebounceSeconds;
 
                     if (canInput && Ch4Input.KeyPressed(Key.Space, KeyCode.Space))
                     {
                         WasSkipped = true;
+                        bodyText.text = fullText;
                         // 건너뛰어도 남은 스토리 비트(총격, 두목 사망, 박진웅 퇴장 등)는 즉시 완료 상태 반영
                         for (int rem = i + 1; rem < lines.Length; rem++)
                         {
@@ -387,11 +476,23 @@ namespace DeliveryService.Woong.Ch4
 
                     if (canInput && Ch4Input.KeyPressed(Key.F, KeyCode.F))
                     {
-                        break;
+                        if (!typingFinished)
+                        {
+                            // 아직 출력 중이면 F 한 번으로 문장 전체 즉시 표시 (실수로 대사 놓침 방지)
+                            typingFinished = true;
+                            revealed = totalLen;
+                            bodyText.text = fullText;
+                            shownAt = Time.unscaledTime;
+                        }
+                        else
+                        {
+                            break;
+                        }
                     }
 
                     if (elapsed >= autoSeconds)
                     {
+                        bodyText.text = fullText;
                         break;
                     }
 
@@ -436,7 +537,7 @@ namespace DeliveryService.Woong.Ch4
             if (show) locationHeaderText.text = header;
         }
 
-        private void DisplayLine(Ch4DialogueLine line)
+        private void DisplayLineHeaderAndStyle(Ch4DialogueLine line)
         {
             string speaker = line.speaker ?? "";
             speakerText.text = speaker;
@@ -462,8 +563,43 @@ namespace DeliveryService.Woong.Ch4
                 speakerText.color = new Color(0.95f, 0.95f, 0.95f);
             }
 
-            bodyText.text = line.text ?? "";
             bodyText.color = speaker.Contains("상황") ? new Color(0.86f, 0.89f, 0.94f) : Color.white;
+        }
+
+        private void PlayVoiceBlip(float basePitch, bool radioTone, bool isNarration, char ch)
+        {
+            EnsureVoiceBlipAudio();
+            if (voiceBlipAudio == null) return;
+
+            AudioClip clip = radioTone ? Ch4SharedAssets.RadioVoiceBlipClip : Ch4SharedAssets.VoiceBlipClip;
+            if (clip == null) return;
+
+            // 글자 코드 기반 미세 억양 변화로 단조롭지 않은 자연스러운 '두두두두' 말투 구현
+            float inflection = (((int)ch % 7) - 3) * 0.018f;
+            voiceBlipAudio.pitch = Mathf.Clamp(basePitch + inflection, 0.52f, 1.55f);
+            float vol = voiceBlipVolume * (isNarration ? 0.42f : 1f) * SuppliedAudio.Volume;
+            voiceBlipAudio.PlayOneShot(clip, Mathf.Clamp01(vol));
+        }
+
+        private static float ResolveSpeakerVoicePitch(string speaker)
+        {
+            if (string.IsNullOrWhiteSpace(speaker)) return 0.95f;
+            if (speaker.Contains("오른팔")) return 0.64f;
+            if (speaker.Contains("야마자키") || speaker.Contains("두목")) return 0.69f;
+            if (speaker.Contains("박진웅")) return 0.76f;
+            if (speaker.Contains("경비")) return 0.85f;
+            if (speaker.Contains("플레이어")) return 0.98f;
+            if (speaker.Contains("실장")) return 1.12f;
+            if (speaker.Contains("조종사") || speaker.Contains("무전")) return 1.18f;
+
+            // 사용자 지정 화자 이름도 일관된 고유 톤 배정
+            int hash = Mathf.Abs(speaker.GetHashCode()) % 10;
+            return 0.78f + hash * 0.032f;
+        }
+
+        private static bool IsSpeechPausePunctuation(char c)
+        {
+            return c == '.' || c == ',' || c == '…' || c == '?' || c == '!' || c == '~' || c == ':' || c == ';';
         }
 
         private void Update()
