@@ -10,6 +10,19 @@ namespace DeliveryService.Yun.Editor
 {
     public static partial class ChapterThreeSiegeSetup
     {
+        public static void FixShopSupportBatch(){
+            try{
+                var scene=EditorSceneManager.OpenScene("Assets/Scenes/YamajakiChapter.unity");
+                System.IO.Directory.CreateDirectory("Logs/SiegeBackups");
+                EditorSceneManager.SaveScene(scene,"Logs/SiegeBackups/Yamajaki-support-clearance-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".unity",true);
+                var m=UnityEngine.Object.FindFirstObjectByType<ChapterThreeSiege>();
+                var point=m.transform.Find("상자 안쪽 부축 위치");
+                if(!point){point=new GameObject("상자 안쪽 부축 위치").transform;point.SetParent(m.transform);}
+                point.position=m.shopInjuryStand.position+Vector3.left*1.5f;point.rotation=Quaternion.identity;m.shopSupportStand=point;
+                EditorUtility.SetDirty(m);EditorSceneManager.MarkSceneDirty(scene);EditorSceneManager.SaveScene(scene);AssetDatabase.SaveAssets();
+                ArrivalRecoveryTestBatch();
+            }catch(Exception ex){Debug.LogException(ex);EditorApplication.Exit(1);}
+        }
         public static void InstallShopInjuryBatch(){
             try{
                 var scene=EditorSceneManager.OpenScene("Assets/Scenes/YamajakiChapter.unity");
@@ -20,7 +33,7 @@ namespace DeliveryService.Yun.Editor
                 m.shopInjuryStand=Point("옆 셔터 민기 피격 위치",m.mingiBattleStand.position);
                 m.shopInjuryStand.rotation=m.mingiBattleStand.rotation;
                 m.alleyShooterStand.name="민기 피격 사수 · 정문 바깥";
-                m.alleyShooterStand.position=new Vector3(3.5f,.08f,-1f);m.alleyShooterStand.LookAt(m.shopInjuryStand.position);
+                m.alleyShooterStand.position=new Vector3(1f,.08f,-1f);m.alleyShooterStand.LookAt(m.shopInjuryStand.position);
                 m.shopInjuryShot=Point("정문 사격과 민기 피격 카메라",new Vector3(7,2,10));
                 m.shopInjuryShot.LookAt(m.shopInjuryStand.position+Vector3.up*.9f);
                 EditorUtility.SetDirty(m);EditorSceneManager.MarkSceneDirty(scene);EditorSceneManager.SaveScene(scene);AssetDatabase.SaveAssets();
