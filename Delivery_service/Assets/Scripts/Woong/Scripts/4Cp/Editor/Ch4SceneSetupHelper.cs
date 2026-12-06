@@ -1,6 +1,12 @@
 #if UNITY_EDITOR
+using System;
+using System.Collections.Generic;
+using System.Reflection;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.AI;
+using UnityEngine.SceneManagement;
 
 namespace DeliveryService.Woong.Ch4.Editor
 {
@@ -16,7 +22,7 @@ namespace DeliveryService.Woong.Ch4.Editor
         [MenuItem("Tools/Chapter 4/1. Create Ch4 Mission System Rig (자동 프리팹 연결)")]
         public static void CreateMissionSystemRig()
         {
-            var existing = Object.FindFirstObjectByType<Ch4MissionDirector>();
+            var existing = UnityEngine.Object.FindFirstObjectByType<Ch4MissionDirector>();
             if (existing != null)
             {
                 Selection.activeGameObject = existing.gameObject;
@@ -152,6 +158,400 @@ namespace DeliveryService.Woong.Ch4.Editor
             Debug.Log($"[Ch4Setup] {Selection.gameObjects.Length}개 오브젝트에 Ch4CoverObject 부착 완료.");
         }
 
+        [MenuItem("Tools/Chapter 4/5. Ensure Wall Colliders (회담장 벽·건물 콜라이더 점검·추가)")]
+        public static void EnsureWallCollidersMenu()
+        {
+            bool useSelection = Selection.gameObjects != null && Selection.gameObjects.Length > 0;
+            int added = EnsureWallCollidersInternal(useSelection, out int alreadyHad);
+
+            if (added > 0)
+            {
+                EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+            }
+
+            string scopeText = useSelection
+                ? $"선택한 {Selection.gameObjects.Length}개 오브젝트(하위 포함)"
+                : "현재 씬의 벽·건물·울타리·바닥 오브젝트";
+            string msg = $"{scopeText} 점검 완료!\n\n" +
+                         $"- 새로 MeshCollider 추가: {added}개\n" +
+                         $"- 이미 Collider 보유: {alreadyHad}개\n\n" +
+                         "문/출입구가 막히지 않도록 비-컨벡스(Non-Convex) MeshCollider로 추가했습니다.\n" +
+                         "변경 사항을 반영하려면 Ctrl+S로 씬을 저장하고 [6. Bake Ch4 NavMesh]를 실행해 주세요.";
+
+            Debug.Log($"[Ch4Setup] 벽 콜라이더 점검 완료 (추가 {added}개, 기존 {alreadyHad}개).");
+            EditorUtility.DisplayDialog("Chapter 4 Wall Collider Setup", msg, "확인");
+        }
+
+        [MenuItem("Tools/Chapter 4/6. Bake Ch4 NavMesh (벽 통과 방지 NavMesh 생성·베이크)")]
+        public static void BakeCh4NavMesh()
+        {
+            // 1) 벽/건물 콜라이더 누락 먼저 확인
+            int missingWalls = CountWallObjectsWithoutCollider();
+            if (missingWalls > 0)
+            {
+                bool autoAdd = EditorUtility.DisplayDialog(
+                    "Chapter 4 NavMesh Bake",
+                    $"현재 씬에서 콜라이더가 없는 벽·건물·바닥 오브젝트가 {missingWalls}개 발견되었습니다.\n" +
+                    "벽에 콜라이더가 없으면 NavMesh와 물리 충돌이 벽을 인식하지 못합니다.\n\n" +
+                    "베이크 전에 자동으로 MeshCollider를 추가할까요?",
+                    "자동 추가 후 베이크",
+                    "그대로 베이크");
+                if (autoAdd)
+                {
+                    EnsureWallCollidersInternal(useSelectionOnly: false, out _);
+                }
+            }
+
+            // 2) Unity AI Navigation 패키지의 NavMeshSurface를 리플렉션으로 탐색 (패키지 유무와 무관하게 컴파일 안전)
+            Type surfaceType = FindTypeByFullName("Unity.AI.Navigation.NavMeshSurface");
+            if (surfaceType == null)
+            {
+                EditorUtility.DisplayDialog(
+                    "AI Navigation 패키지 필요",
+                    "Unity 6에서 NavMesh를 굽기 위한 'AI Navigation' 패키지가 아직 설치되지 않았습니다.\n\n" +
+                    "1. Window > Package Manager 열기\n" +
+                    "2. 좌측 상단을 [Unity Registry]로 변경\n" +
+                    "3. 'AI Navigation' 검색 후 Install 클릭\n" +
+                    "4. 설치 완료 후 Tools > Chapter 4 > 6. Bake Ch4 NavMesh 다시 실행\n\n" +
+                    "(참고: Ch4EnemyUnit / Ch4MidBossAI의 물리 충돌 벽 막기 코드는 NavMesh 없이도 동작합니다.)",
+                    "확인");
+                return;
+            }
+
+            Component surface = UnityEngine.Object.FindFirstObjectByType(surfaceType) as Component;
+            if (surface == null)
+            {
+                var navGo = new GameObject("Ch4_NavMeshSurface");
+                Undo.RegisterCreatedObjectUndo(navGo, "Create Ch4 NavMeshSurface");
+                surface = Undo.AddComponent(navGo, surfaceType);
+            }
+            else
+            {
+                Undo.RecordObject(surface, "Configure Ch4 NavMeshSurface");
+            }
+
+            // 수백 개의 장식용 풀/벼/꽃 메쉬에 NavMesh가 깨지지 않도록 PhysicsColliders 기준으로 베이크 설정
+            SetEnumProperty(surface, "collectObjects", "All", 0);
+            SetEnumProperty(surface, "useGeometry", "PhysicsColliders", 1);
+            SetPropertyValue(surface, "overrideVoxelSize", true);
+            SetPropertyValue(surface, "voxelSize", 0.12f);
+
+            MethodInfo buildMethod = surfaceType.GetMethod("BuildNavMesh", BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null);
+            if (buildMethod == null)
+            {
+                EditorUtility.DisplayDialog("Chapter 4 NavMesh Bake", "NavMeshSurface.BuildNavMesh() 메서드를 찾지 못했습니다. 인스펙터에서 Bake 버튼을 직접 눌러 주세요.", "확인");
+                Selection.activeGameObject = surface.gameObject;
+                return;
+            }
+
+            buildMethod.Invoke(surface, null);
+
+            // 생성된 NavMeshData가 메모리 전용이면 4Cp 폴더 안에 에셋으로 저장해 씬 저장 후에도 유지되게 함
+            PropertyInfo dataProp = surfaceType.GetProperty("navMeshData", BindingFlags.Public | BindingFlags.Instance);
+            if (dataProp != null)
+            {
+                var builtData = dataProp.GetValue(surface) as NavMeshData;
+                if (builtData != null && string.IsNullOrEmpty(AssetDatabase.GetAssetPath(builtData)))
+                {
+                    const string assetPath = "Assets/Scripts/Woong/Scripts/4Cp/Ch4_NavMeshData.asset";
+                    if (AssetDatabase.LoadAssetAtPath<NavMeshData>(assetPath) != null)
+                    {
+                        AssetDatabase.DeleteAsset(assetPath);
+                    }
+                    AssetDatabase.CreateAsset(builtData, assetPath);
+                    AssetDatabase.SaveAssets();
+                    dataProp.SetValue(surface, builtData);
+                }
+            }
+
+            EditorUtility.SetDirty(surface);
+            EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+            Selection.activeGameObject = surface.gameObject;
+
+            // 3) 배치된 적들이 NavMesh 위에 정상적으로 올라왔는지 즉시 진단
+            var units = UnityEngine.Object.FindObjectsByType<Ch4EnemyUnit>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            int onNav = 0;
+            int offNav = 0;
+            int snipers = 0;
+            foreach (var u in units)
+            {
+                if (u == null) continue;
+                if (u.weaponType == Ch4EnemyWeaponType.Sniper && u.behaviorMode == Ch4EnemyBehaviorMode.Auto
+                    || u.behaviorMode == Ch4EnemyBehaviorMode.HighGroundSniper)
+                {
+                    snipers++;
+                    continue;
+                }
+
+                if (NavMesh.SamplePosition(u.transform.position, out _, 2.5f, NavMesh.AllAreas)) onNav++;
+                else offNav++;
+            }
+
+            string summary = "Ch4 NavMesh 베이크 완료!\n\n" +
+                             $"- 이동형 적 NavMesh 인식 성공: {onNav}명\n" +
+                             $"- NavMesh 밖(또는 고지대/미배치): {offNav}명 (저격수 고정 {snipers}명 제외)\n\n" +
+                             "Scene 뷰에서 파란색 NavMesh가 출입구는 이어지고 회담장 벽 자리는 끊겨 있는지 확인한 뒤,\n" +
+                             "Ctrl+S로 씬을 저장해 주세요.\n" +
+                             "(특정 벽 아래로 파란 영역이 이어진다면 해당 벽을 선택하고 [7. Selected Wall -> NavMeshObstacle]을 실행하세요.)";
+
+            Debug.Log($"[Ch4Setup] Ch4 NavMesh 베이크 완료 (이동형 적 NavMesh 인식 {onNav}명 / 범위 외 {offNav}명 / 고정 저격수 {snipers}명).");
+            EditorUtility.DisplayDialog("Chapter 4 NavMesh Bake", summary, "확인");
+        }
+
+        [MenuItem("Tools/Chapter 4/7. Selected Wall -> NavMeshObstacle (벽 Carve 강제 차단)")]
+        public static void AddCarvingObstacleToSelectedWalls()
+        {
+            if (Selection.gameObjects == null || Selection.gameObjects.Length == 0)
+            {
+                EditorUtility.DisplayDialog("Chapter 4 NavMeshObstacle", "차단할 회담장 벽 오브젝트를 Hierarchy에서 먼저 선택해 주세요.", "확인");
+                return;
+            }
+
+            int configured = 0;
+            foreach (var go in Selection.gameObjects)
+            {
+                if (go == null) continue;
+
+                var obstacle = go.GetComponent<NavMeshObstacle>();
+                if (obstacle == null)
+                {
+                    obstacle = Undo.AddComponent<NavMeshObstacle>(go);
+                }
+                else
+                {
+                    Undo.RecordObject(obstacle, "Configure NavMeshObstacle Carve");
+                }
+
+                obstacle.shape = NavMeshObstacleShape.Box;
+                obstacle.carving = true;
+                obstacle.carveOnlyStationary = true;
+
+                if (TryComputeLocalBounds(go, out Bounds localBounds))
+                {
+                    Vector3 lossy = go.transform.lossyScale;
+                    float minLocalX = 0.4f / Mathf.Max(0.01f, Mathf.Abs(lossy.x));
+                    float minLocalY = 1.5f / Mathf.Max(0.01f, Mathf.Abs(lossy.y));
+                    float minLocalZ = 0.4f / Mathf.Max(0.01f, Mathf.Abs(lossy.z));
+
+                    Vector3 size = localBounds.size;
+                    size.x = Mathf.Max(size.x, minLocalX);
+                    size.y = Mathf.Max(size.y, minLocalY);
+                    size.z = Mathf.Max(size.z, minLocalZ);
+
+                    obstacle.center = localBounds.center;
+                    obstacle.size = size;
+                }
+
+                EditorUtility.SetDirty(go);
+                configured++;
+            }
+
+            EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+            Debug.Log($"[Ch4Setup] {configured}개 벽 오브젝트에 NavMeshObstacle(Carve) 설정 완료.");
+            EditorUtility.DisplayDialog(
+                "Chapter 4 NavMeshObstacle",
+                $"{configured}개 오브젝트에 NavMeshObstacle (Carve 활성화) 설정을 완료했습니다.\n" +
+                "주의: 문/출입구처럼 플레이어와 적이 통과해야 하는 통로 전체가 막히지 않았는지 Scene 뷰에서 확인 후 Ctrl+S로 저장해 주세요.",
+                "확인");
+        }
+
+        private static int EnsureWallCollidersInternal(bool useSelectionOnly, out int alreadyHad)
+        {
+            alreadyHad = 0;
+            int added = 0;
+
+            if (useSelectionOnly)
+            {
+                foreach (var root in Selection.gameObjects)
+                {
+                    if (root == null) continue;
+                    foreach (var mf in root.GetComponentsInChildren<MeshFilter>(false))
+                    {
+                        if (mf == null || mf.sharedMesh == null || mf.sharedMesh.vertexCount == 0) continue;
+                        if (ShouldSkipCharacterOrEffect(mf.gameObject)) continue;
+
+                        if (mf.GetComponent<Collider>() != null)
+                        {
+                            alreadyHad++;
+                            continue;
+                        }
+
+                        var mc = Undo.AddComponent<MeshCollider>(mf.gameObject);
+                        mc.sharedMesh = mf.sharedMesh;
+                        mc.convex = false;
+                        EditorUtility.SetDirty(mf.gameObject);
+                        added++;
+                    }
+                }
+                return added;
+            }
+
+            var allFilters = UnityEngine.Object.FindObjectsByType<MeshFilter>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+
+            // 추가 작업 전에 이미 콜라이더를 보유한 프리팹 루트를 먼저 수집해,
+            // 다중 메쉬 건물 프리팹의 첫 자식 추가 후 나머지 자식이 누락되는 문제를 방지한다.
+            var prefabsWithExistingCollider = new HashSet<GameObject>();
+            foreach (var mf in allFilters)
+            {
+                if (mf == null) continue;
+                GameObject prefabRoot = PrefabUtility.GetNearestPrefabInstanceRoot(mf.gameObject);
+                if (prefabRoot != null && !prefabsWithExistingCollider.Contains(prefabRoot)
+                    && prefabRoot.GetComponentInChildren<Collider>(false) != null)
+                {
+                    prefabsWithExistingCollider.Add(prefabRoot);
+                }
+            }
+
+            foreach (var mf in allFilters)
+            {
+                if (mf == null || mf.sharedMesh == null || mf.sharedMesh.vertexCount == 0) continue;
+                if (ShouldSkipCharacterOrEffect(mf.gameObject)) continue;
+                if (!LooksLikeStructuralSurface(mf.transform)) continue;
+
+                GameObject prefabRoot = PrefabUtility.GetNearestPrefabInstanceRoot(mf.gameObject);
+                bool hasExisting = mf.GetComponent<Collider>() != null
+                                   || (prefabRoot != null && prefabsWithExistingCollider.Contains(prefabRoot));
+                if (hasExisting)
+                {
+                    alreadyHad++;
+                    continue;
+                }
+
+                var mc = Undo.AddComponent<MeshCollider>(mf.gameObject);
+                mc.sharedMesh = mf.sharedMesh;
+                mc.convex = false;
+                EditorUtility.SetDirty(mf.gameObject);
+                added++;
+            }
+
+            return added;
+        }
+
+        private static int CountWallObjectsWithoutCollider()
+        {
+            int missing = 0;
+            var allFilters = UnityEngine.Object.FindObjectsByType<MeshFilter>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            foreach (var mf in allFilters)
+            {
+                if (mf == null || mf.sharedMesh == null || mf.sharedMesh.vertexCount == 0) continue;
+                if (ShouldSkipCharacterOrEffect(mf.gameObject)) continue;
+                if (!LooksLikeStructuralSurface(mf.transform)) continue;
+
+                GameObject prefabRoot = PrefabUtility.GetNearestPrefabInstanceRoot(mf.gameObject);
+                bool hasExisting = mf.GetComponent<Collider>() != null
+                                   || (prefabRoot != null && prefabRoot.GetComponentInChildren<Collider>(false) != null);
+                if (!hasExisting) missing++;
+            }
+            return missing;
+        }
+
+        private static bool ShouldSkipCharacterOrEffect(GameObject go)
+        {
+            if (go.GetComponentInParent<Ch4EnemyUnit>() != null) return true;
+            if (go.GetComponentInParent<Ch4MidBossAI>() != null) return true;
+            if (go.GetComponentInParent<Ch4PlayerMotor>() != null) return true;
+            if (go.GetComponentInParent<CharacterController>() != null) return true;
+            if (go.GetComponentInParent<Animator>() != null) return true;
+            if (go.GetComponent<ParticleSystem>() != null) return true;
+            return false;
+        }
+
+        private static bool LooksLikeStructuralSurface(Transform tf)
+        {
+            // 본인 및 상위 2단계 이름까지 검사해 벽/건물/울타리/바닥 프리팹을 식별한다.
+            Transform cur = tf;
+            for (int depth = 0; depth < 3 && cur != null; depth++, cur = cur.parent)
+            {
+                string n = cur.name.ToLowerInvariant();
+                if (n.Contains("wall") || n.Contains("building") || n.Contains("fence") || n.Contains("gate")
+                    || n.Contains("floor") || n.Contains("plane") || n.Contains("roof")
+                    || n.Contains("pillar") || n.Contains("academy") || n.Contains("hall") || n.Contains("dojo")
+                    || n.Contains("bridge") || n.Contains("stair") || n.Contains("house") || n.Contains("temple"))
+                {
+                    return true;
+                }
+
+                if (n.Contains("grass") || n.Contains("rice") || n.Contains("tree") || n.Contains("sakura")
+                    || n.Contains("bambo") || n.Contains("tulip") || n.Contains("plant") || n.Contains("leaf")
+                    || n.Contains("leaves") || n.Contains("butterfly") || n.Contains("cloud") || n.Contains("lamp")
+                    || n.Contains("coin") || n.Contains("scroll") || n.Contains("dandelion") || n.Contains("reed")
+                    || n.Contains("lightshaft"))
+                {
+                    return false;
+                }
+            }
+            return false;
+        }
+
+        private static bool TryComputeLocalBounds(GameObject root, out Bounds localBounds)
+        {
+            localBounds = default;
+            var mf = root.GetComponent<MeshFilter>();
+            if (mf != null && mf.sharedMesh != null)
+            {
+                localBounds = mf.sharedMesh.bounds;
+                return true;
+            }
+
+            var renderers = root.GetComponentsInChildren<Renderer>(false);
+            if (renderers == null || renderers.Length == 0) return false;
+
+            Matrix4x4 invRoot = root.transform.worldToLocalMatrix;
+            bool hasBounds = false;
+            foreach (var r in renderers)
+            {
+                if (r == null) continue;
+                Bounds lb = r.localBounds;
+                Matrix4x4 m = invRoot * r.transform.localToWorldMatrix;
+                for (int i = 0; i < 8; i++)
+                {
+                    Vector3 corner = lb.center + Vector3.Scale(lb.extents, new Vector3(
+                        (i & 1) == 0 ? -1f : 1f,
+                        (i & 2) == 0 ? -1f : 1f,
+                        (i & 4) == 0 ? -1f : 1f));
+                    Vector3 p = m.MultiplyPoint3x4(corner);
+                    if (!hasBounds) { localBounds = new Bounds(p, Vector3.zero); hasBounds = true; }
+                    else localBounds.Encapsulate(p);
+                }
+            }
+            return hasBounds;
+        }
+
+        private static Type FindTypeByFullName(string fullName)
+        {
+            foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                var t = asm.GetType(fullName, false);
+                if (t != null) return t;
+            }
+            return null;
+        }
+
+        private static void SetPropertyValue(object target, string propName, object value)
+        {
+            var prop = target.GetType().GetProperty(propName, BindingFlags.Public | BindingFlags.Instance);
+            if (prop != null && prop.CanWrite)
+            {
+                prop.SetValue(target, value);
+            }
+        }
+
+        private static void SetEnumProperty(object target, string propName, string enumName, int fallbackInt)
+        {
+            var prop = target.GetType().GetProperty(propName, BindingFlags.Public | BindingFlags.Instance);
+            if (prop == null || !prop.CanWrite || !prop.PropertyType.IsEnum) return;
+
+            try
+            {
+                object parsed = Enum.Parse(prop.PropertyType, enumName, true);
+                prop.SetValue(target, parsed);
+            }
+            catch
+            {
+                prop.SetValue(target, Enum.ToObject(prop.PropertyType, fallbackInt));
+            }
+        }
+
         private static void AssignEnemyWeapon(Ch4EnemyWeaponType weaponType)
         {
             if (Selection.gameObjects == null || Selection.gameObjects.Length == 0)
@@ -180,7 +580,7 @@ namespace DeliveryService.Woong.Ch4.Editor
             return go.transform;
         }
 
-        private static T LoadAsset<T>(string assetPath) where T : Object
+        private static T LoadAsset<T>(string assetPath) where T : UnityEngine.Object
         {
             return AssetDatabase.LoadAssetAtPath<T>(assetPath);
         }

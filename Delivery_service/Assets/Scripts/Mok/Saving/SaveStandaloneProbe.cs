@@ -46,7 +46,7 @@ namespace DeliveryService.Mok.Saving
             if(intro){s.mingiPosition=intro.mingi.transform.position;s.mingiAgent=intro.mingi.agent.enabled;s.mingiOnMesh=intro.mingi.agent.isOnNavMesh;s.mingiFollowing=intro.mingi.Following;}
             if(p){s.position=p.transform.position;s.camera=p.View&&p.View.enabled;if(p.View){s.cameraPosition=p.View.transform.position;s.angles=p.View.transform.eulerAngles;}s.move=p.GetComponent<PlayerMove>().isControllable;s.look=p.GetComponentInChildren<CameraMove>(true).isControllable;s.interaction=p.GetComponent<PlayerInteraction>().enabled;}
             File.WriteAllText(Path.Combine(folder,"state.json"),JsonUtility.ToJson(s,true));
-            var path=Path.Combine(folder,"command.txt");if(busy||!File.Exists(path))return;var command=File.ReadAllText(path).Trim();if(command==last)return;last=command;
+            var path=Path.Combine(folder,"command.txt");if(busy||!File.Exists(path))return;var command=File.ReadAllText(path).Trim();if(command==last||command.IndexOf('|')<1||command.EndsWith("|"))return;last=command;
             StartCoroutine(Command(command));
         }
         IEnumerator Command(string command)
@@ -54,6 +54,7 @@ namespace DeliveryService.Mok.Saving
             busy=true;
             var action=command.Split('|')[1];
             if(action=="load-story")SaveSession.Instance.Load(false);
+            if(action=="load-challenge")SaveSession.Instance.Load(true);
             if(action=="quit-yes"||action=="quit-no")
             {
                 SaveSession.Instance.RequestExit(false);

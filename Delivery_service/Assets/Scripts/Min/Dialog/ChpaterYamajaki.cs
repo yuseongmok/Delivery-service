@@ -632,10 +632,29 @@ public class ChpaterYamajaki : MonoBehaviour
         SetStopActive(stop, true);
         target.ResetDelivery();
         target.Accepting = true;
-        Guide(stop);
-        SetObjective($"{caption} · {stop.label}(으)로 배달하기");
 
-        while (!target.Delivered) yield return null;
+        // 피자를 챙기지 않았으면(손·배달통이 비었고 카운터에 피자가 있으면) 먼저 카운터의 피자를 가리킨다.
+        int guiding = -1;
+        while (!target.Delivered)
+        {
+            bool pickUp = pizzaPickup && pizzaPickup.PackedCount > 0 && !inventory.HasPackagedPizzas() && !inventory.HasPizza() && (!bikeStorage || bikeStorage.StoredCount == 0);
+            if (guiding != (pickUp ? 0 : 1))
+            {
+                guiding = pickUp ? 0 : 1;
+                if (pickUp)
+                {
+                    ClearGuide();
+                    markerTarget = pizzaPickup.transform; markerLabel = "피자";
+                    SetObjective($"{caption} · 카운터에서 피자 챙기기");
+                }
+                else
+                {
+                    Guide(stop);
+                    SetObjective($"{caption} · {stop.label}(으)로 배달하기");
+                }
+            }
+            yield return null;
+        }
         target.Accepting = false;
         SetStopActive(stop, false);
         ClearGuide();
