@@ -189,26 +189,42 @@ namespace DeliveryService.Yun.Editor
             var pausedPosition=mingi.transform.position;var pausedGuards=m.pursuitGuards.Select(g=>g.transform.position).ToArray();Time.timeScale=0;yield return .5f;
             Require(Vector3.Distance(pausedPosition,mingi.transform.position)<.01f,"Pause freezes escape movement");
             Require(m.pursuitGuards.Select((g,i)=>Vector3.Distance(g.transform.position,pausedGuards[i])<.01f).All(v=>v),"Pause freezes both pursuers");Time.timeScale=1;
+            UnityEngine.InputSystem.InputSystem.settings.backgroundBehavior=UnityEngine.InputSystem.InputSettings.BackgroundBehavior.IgnoreFocus;
+            var testKeyboard=UnityEngine.InputSystem.InputSystem.AddDevice<UnityEngine.InputSystem.Keyboard>();testKeyboard.MakeCurrent();
             var cc=m.player.GetComponent<CharacterController>();
-            bool injurySeen=false,supportSeen=false,gateSeen=false,fallSeen=false;float supportStart=-1;bool alleyPauseChecked=false;
+            bool injurySeen=false,supportSeen=false,gateSeen=false,fallSeen=false,discoverySeen=false;float supportStart=-1;bool alleyPauseChecked=false;
             for(int i=0;i<650 && m.State!=ChapterThreeSiege.Phase.RearEscapeComplete;i++){
                 if(SessionState.GetBool("Yun.Siege.EscapeSkip",false)&&m.dialogueRoot.activeSelf)
                     ((StoryCutscene.LineSkip)typeof(ChapterThreeSiege).GetField("skip",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(m)).Skipping=true;
                 if(m.State==ChapterThreeSiege.Phase.RearEscape){
                     cc.enabled=false;m.player.transform.position=mingi.transform.position-mingi.transform.forward*1.4f+Vector3.up*.1f;cc.enabled=true;
+                    if(m.shopInjuryStand){
+                        var direction=Quaternion.AngleAxis(90,Vector3.up)*Vector3.ProjectOnPlane(m.player.View.transform.forward,Vector3.up).normalized;
+                        cc.enabled=false;m.player.transform.position=mingi.transform.position-direction*2+Vector3.up*.1f;m.player.transform.rotation=Quaternion.LookRotation(direction);cc.enabled=true;
+                        m.player.View.transform.LookAt(mingi.transform.position+Vector3.up*1.1f);m.player.GetComponentInChildren<CameraMove>(true)?.SyncViewFromTransform();
+                    }
                 }
                 if(m.State==ChapterThreeSiege.Phase.MingiWounded){
                     if(!injurySeen&&m.subtitle.text.Contains("괜찮아")){ScreenCapture.CaptureScreenshot("Logs/siege-mingi-wounded.png");injurySeen=true;}
                     if(!m.dialogueRoot.activeSelf){
                         cc.enabled=false;m.player.transform.position=mingi.transform.position+Vector3.back*1.2f+Vector3.up*.5f;cc.enabled=true;
-                        UnityEngine.InputSystem.InputSystem.QueueStateEvent(UnityEngine.InputSystem.Keyboard.current,new UnityEngine.InputSystem.LowLevel.KeyboardState(UnityEngine.InputSystem.Key.F));
+                        for(int ready=0;ready<20&&!m.prompt.text.Contains("부축");ready++)yield return .1f;
+                        Require(m.prompt.text.Contains("부축"),"Support interaction ready after dialogue releases controls");
+                        m.HelpWoundedMingi();
                         yield return .15f;
                         UnityEngine.InputSystem.InputSystem.QueueStateEvent(UnityEngine.InputSystem.Keyboard.current,new UnityEngine.InputSystem.LowLevel.KeyboardState());
-                        Require(m.State==ChapterThreeSiege.Phase.SupportingMingi,"F starts support without skipping the cinematic");
+                        Require(m.State==ChapterThreeSiege.Phase.SupportingMingi,"Support interaction starts without skipping the cinematic");
                         Require(!((StoryCutscene.LineSkip)typeof(ChapterThreeSiege).GetField("skip",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(m)).Skipping,"Help key is not reused as skip");
                     }
                 }
                 if(m.State==ChapterThreeSiege.Phase.SupportingMingi){
+                    if(!discoverySeen&&m.subtitle.text.Contains("저기다")){
+                        var eye=m.pursuitGuards[0].transform.position+Vector3.up*1.5f;var target=mingi.transform.position+Vector3.up*1.4f;
+                        Debug.Log("SHOT_BLOCKERS "+string.Join(",",Physics.RaycastAll(eye,(target-eye).normalized,Vector3.Distance(eye,target),~0,QueryTriggerInteraction.Ignore).Select(h=>h.transform.name)));
+                        for(float x=-8;x<=10;x+=1)for(float z=-1;z>=-5;z-=2){var probe=new Vector3(x,1.58f,z);if(!Physics.RaycastAll(probe,(target-probe).normalized,Vector3.Distance(probe,target),~0,QueryTriggerInteraction.Ignore).Any(h=>!h.transform.GetComponentInParent<AftermathActor>()&&!h.transform.GetComponentInParent<NPCControl>()&&!h.transform.GetComponentInParent<PlayerCombat>()))Debug.Log("CLEAR_SHOT "+probe);}
+                        Require(!Physics.RaycastAll(eye,(target-eye).normalized,Vector3.Distance(eye,target),~0,QueryTriggerInteraction.Ignore).Any(h=>!h.transform.GetComponentInParent<AftermathActor>()&&!h.transform.GetComponentInParent<NPCControl>()&&!h.transform.GetComponentInParent<PlayerCombat>()),"Pursuer has direct sight before discovery line");
+                        ScreenCapture.CaptureScreenshot("Logs/siege-alley-discovery.png");discoverySeen=true;
+                    }
                     if(supportStart<0)supportStart=Time.time;
                     if(!supportSeen&&Time.time-supportStart>2){ScreenCapture.CaptureScreenshot("Logs/siege-mingi-support.png");supportSeen=true;}
                     if(!alleyPauseChecked){var before=mingi.transform.position;var beforeGate=m.alleyGate.rotation;Time.timeScale=0;yield return .4f;Require(Vector3.Distance(before,mingi.transform.position)<.01f&&Quaternion.Angle(beforeGate,m.alleyGate.rotation)<.01f,"Pause freezes support and gate sequence");Time.timeScale=1;alleyPauseChecked=true;}

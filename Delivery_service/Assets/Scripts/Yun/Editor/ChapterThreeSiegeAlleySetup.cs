@@ -10,12 +10,30 @@ namespace DeliveryService.Yun.Editor
 {
     public static partial class ChapterThreeSiegeSetup
     {
+        public static void InstallShopInjuryBatch(){
+            try{
+                var scene=EditorSceneManager.OpenScene("Assets/Scenes/YamajakiChapter.unity");
+                System.IO.Directory.CreateDirectory("Logs/SiegeBackups");
+                EditorSceneManager.SaveScene(scene,"Logs/SiegeBackups/Yamajaki-shop-injury-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".unity",true);
+                var m=UnityEngine.Object.FindFirstObjectByType<ChapterThreeSiege>();
+                Transform Point(string name,Vector3 p){var t=m.transform.Find(name);if(!t){t=new GameObject(name).transform;t.SetParent(m.transform);}t.position=p;return t;}
+                m.shopInjuryStand=Point("옆 셔터 민기 피격 위치",m.mingiBattleStand.position);
+                m.shopInjuryStand.rotation=m.mingiBattleStand.rotation;
+                m.alleyShooterStand.name="민기 피격 사수 · 정문 바깥";
+                m.alleyShooterStand.position=new Vector3(3.5f,.08f,-1f);m.alleyShooterStand.LookAt(m.shopInjuryStand.position);
+                m.shopInjuryShot=Point("정문 사격과 민기 피격 카메라",new Vector3(7,2,10));
+                m.shopInjuryShot.LookAt(m.shopInjuryStand.position+Vector3.up*.9f);
+                EditorUtility.SetDirty(m);EditorSceneManager.MarkSceneDirty(scene);EditorSceneManager.SaveScene(scene);AssetDatabase.SaveAssets();
+                ArrivalRecoveryTestBatch();
+            }catch(Exception ex){Debug.LogException(ex);EditorApplication.Exit(1);}
+        }
         public static void PolishAlleyFallBatch(){
             try{
                 var scene=EditorSceneManager.OpenScene("Assets/Scenes/YamajakiChapter.unity");
                 EditorSceneManager.SaveScene(scene,"Logs/SiegeBackups/Yamajaki-push-fall-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".unity",true);
                 var m=UnityEngine.Object.FindFirstObjectByType<ChapterThreeSiege>();
                 m.gatePlayerSafeStand.position=new Vector3(-7.7f,.08f,28.5f);
+                m.gatePushShot.position=new Vector3(-12.8f,2.7f,27.4f);m.gatePushShot.LookAt(new Vector3(-6.5f,.8f,27.7f));
                 m.supportTravelSeconds=3.5f;m.pushFallSeconds=1.25f;
                 Require(Vector2.Distance(new Vector2(-5,25.1f),new Vector2(-7.7f,28.5f))>4.1f,"Fallen player outside full gate sweep");
                 EditorUtility.SetDirty(m);EditorSceneManager.MarkSceneDirty(scene);EditorSceneManager.SaveScene(scene);AssetDatabase.SaveAssets();
@@ -59,7 +77,7 @@ namespace DeliveryService.Yun.Editor
                 m.injuryPoint=Point("뒷문 직후 민기 피격",new Vector3(9.2f,.08f,20.7f));
                 m.gateInsideStand=Point("민기 철창 안쪽",new Vector3(-3.7f,.08f,27));
                 m.gateOutsideStand=Point("플레이어 밀려나는 위치",new Vector3(-6.5f,.08f,27));
-                m.gatePlayerSafeStand=Point("플레이어 철창 회전 범위 밖",new Vector3(-9.3f,.08f,27));
+                m.gatePlayerSafeStand=Point("플레이어 철창 회전 범위 밖",new Vector3(-7.7f,.08f,28.5f));
                 m.gateSwitchStand=Point("민기 안쪽 스위치 조작",new Vector3(-4.15f,.08f,28.55f));
                 var existing=passage.GetComponentsInChildren<Transform>(true).FirstOrDefault(t=>t.name=="안쪽 철창 닫기 스위치");
                 if(!existing){
@@ -75,7 +93,7 @@ namespace DeliveryService.Yun.Editor
                 RemoveOversizedAlleyGun(m);
                 m.injuryShot=Shot("민기 피격 카메라",new Vector3(10.5f,1.9f,23.7f),new Vector3(9.2f,.95f,20.7f));
                 m.supportShot=Shot("민기 부축 카메라",new Vector3(10.55f,2.1f,26.8f),new Vector3(9.1f,1.1f,23.8f));
-                m.gatePushShot=Shot("밀치기와 철창 닫힘 카메라",new Vector3(-11.8f,2.15f,28.3f),new Vector3(-4.3f,1.2f,27.3f));
+                m.gatePushShot=Shot("밀치기와 철창 닫힘 카메라",new Vector3(-12.8f,2.7f,27.4f),new Vector3(-6.5f,.8f,27.7f));
                 m.gateSwitchShot=Shot("안쪽 스위치 접촉 카메라",new Vector3(-2.5f,1.8f,27),new Vector3(-4.5f,1.3f,28.65f));
                 m.gateFarewellShot=Shot("철창 사이 이별 카메라",new Vector3(-7.3f,1.65f,27.7f),new Vector3(-3.7f,1.35f,27));
                 m.woundedRoute=new[]{Point("부축 경로 1",new Vector3(9.2f,.08f,27)),Point("부축 경로 2",new Vector3(-3.7f,.08f,27))};
