@@ -13361,7 +13361,7 @@ MonoBehaviour:
     m_PersistentCalls:
       m_Calls: []
   scene02Lines:
-  - speaker: "\uC0C1\uD669"
+  - speaker: "\uC57C\uB9C8\uC790\uD0A4\uD30C \uB450\uBAA9"
     text: "\uC790 \uC2AC\uC2AC \uC774\uC81C \uC9C4\uC2E4\uC744 \uB9D0\uD560 \uC2DC\uAC04\uC774\uC57C.
       \uBC15\uC9C4\uC6C5."
     locationHeader: "\uAC19\uC740 \uC2DC\uAC01, \uD68C\uB2F4\uC7A5 \uC548"
@@ -13542,7 +13542,7 @@ MonoBehaviour:
     autoAdvanceSeconds: 4.4
     beatTag: 
   midBossIntroLines:
-  - speaker: "\uBC15\uC9C4\uC6C5\uC758 \uC624\uB978\uD314"
+  - speaker: "\uAE40\uD3C9\uC624"
     text: "\uBC15\uC9C4\uC6C5\uB2D8\uC5D0\uAC90 \uAC08 \uC218 \uC5C6\uB2E4. \uB10C
       \uC5EC\uAE30\uC11C \uB9C9\uB294\uB2E4."
     locationHeader: 
@@ -87053,7 +87053,7 @@ Transform:
   m_GameObject: {fileID: 999561553}
   serializedVersion: 2
   m_LocalRotation: {x: -0.003552214, y: -0.9959938, z: 0.075153485, w: -0.048329838}
-  m_LocalPosition: {x: 36.50046, y: 53.53, z: 81.794}
+  m_LocalPosition: {x: 36.50046, y: 52.669, z: 79.812}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -123462,7 +123462,7 @@ Transform:
   m_GameObject: {fileID: 1391156131}
   serializedVersion: 2
   m_LocalRotation: {x: 0.0018030977, y: -0.08168087, z: 0.00014009705, w: 0.9966569}
-  m_LocalPosition: {x: 34.906307, y: 53.3, z: 82.07333}
+  m_LocalPosition: {x: 35.638, y: 53.3, z: 82.997}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []

@@ -46,7 +46,7 @@ namespace DeliveryService.Woong.Ch4
         public string bossDisplayName = "박진웅의 오른팔";
         [Min(200)] public int maxHealth = 2800;
         [Range(0.25f, 0.75f)] public float phase2HealthRatio = 0.55f;
-        [Min(3f)] public float rushSpeed = 8.4f;
+        [Min(3f)] public float rushSpeed = 7.2f;
 
         [Header("보스 방어 / 게틀링 밸런스")]
         [Tooltip("게틀링건 연사 폭딜에 지나치게 빨리 쓰러지지 않도록 보스 피해 배율 적용")]
@@ -55,17 +55,20 @@ namespace DeliveryService.Woong.Ch4
         [Range(0.25f, 1.0f)] public float rushArmorDamageScale = 0.55f;
 
         [Header("고속 잔상 돌진 (1페이즈 직선 / 2페이즈 지그재그)")]
-        [Min(10f)] public float straightRushSpeed = 19.5f;
-        [Min(12f)] public float zigZagRushSpeed = 22.0f;
+        [Min(10f)] public float straightRushSpeed = 18.0f;
+        [Min(12f)] public float zigZagRushSpeed = 20.5f;
         public Color phase1RushAfterimageColor = new Color(0.22f, 0.88f, 1f, 0.64f);
         public Color phase2RushAfterimageColor = new Color(1f, 0.28f, 0.16f, 0.68f);
 
         [Header("검기 / 특수 스킬 설정")]
-        [Min(12f)] public float swordQiSpeed = 24f;
-        [Min(2f)] public float leapSlamRadius = 4.6f;
+        [Tooltip("원거리 검기 비행 속도 (좌우 달리기·슬라이드로 회피 가능한 속도)")]
+        [Min(10f)] public float swordQiSpeed = 17.5f;
+        [Min(2f)] public float leapSlamRadius = 4.4f;
         [Min(2.5f)] public float leapSlamHeight = 5.6f;
         [Min(1f)] public float jaxCounterDuration = 2.25f;
-        [Min(2f)] public float jaxCounterBurstRadius = 4.6f;
+        [Tooltip("롤 잭스 E(반격) 회전 중 추격 이동 속도 (플레이어가 달리기·슬라이드로 벗어날 수 있는 속도)")]
+        [Min(2f)] public float jaxCounterChaseSpeed = 4.5f;
+        [Min(2f)] public float jaxCounterBurstRadius = 4.2f;
 
         [Header("잔상 회피 설정")]
         [Tooltip("총기 피격 시 잔상을 남기며 회피할 수 있는 쿨다운(초)")]
@@ -152,15 +155,18 @@ namespace DeliveryService.Woong.Ch4
         private int patternStepCounter;
         private int lastPatternId = -1;
         private bool phase2Awakened;
+        private bool phase2DragonQueued;
+        private readonly List<int> patternDeck = new List<int>(8);
         private Coroutine activePatternRoutine;
 
         private void Awake()
         {
-            // 기존 씬에 구버전 기본값(HP 680 / 포이즈 155 / 이속 6.2)이 직렬화되어 있으면 새 근접 보스 수치로 자동 보정
+            // 기존 씬에 구버전 기본값이 직렬화되어 있으면 밸런스 조정된 권장 수치로 자동 보정
             if (maxHealth <= 700) maxHealth = 2800;
             if (poiseBreakThreshold <= 160) poiseBreakThreshold = 440;
             if (Mathf.Approximately(dodgeCooldown, 5.0f)) dodgeCooldown = 4.2f;
-            if (rushSpeed < 7.0f) rushSpeed = 8.4f;
+            if (Mathf.Approximately(rushSpeed, 6.2f) || Mathf.Approximately(rushSpeed, 8.4f)) rushSpeed = 7.2f;
+            if (Mathf.Approximately(swordQiSpeed, 24f)) swordQiSpeed = 17.5f;
 
             initialPos = transform.position;
             initialRot = transform.rotation;
@@ -290,6 +296,8 @@ namespace DeliveryService.Woong.Ch4
             patternStepCounter = 0;
             lastPatternId = -1;
             phase2Awakened = false;
+            phase2DragonQueued = false;
+            patternDeck.Clear();
             nextDodgeAllowedTime = -10f;
             State = BossState.Inactive;
             CombatActive = false;
@@ -345,15 +353,16 @@ namespace DeliveryService.Woong.Ch4
                     continue;
                 }
 
-                // 2페이즈 최초 진입 시 강렬한 각성 연출 + 맹룡단공참/지그재그 돌진 개시!
+                // 2페이즈 최초 진입 시 강렬한 각성 연출 + 지그재그 잔상 돌진 개시, 다음 차례에 4단 맹룡단공참 예약!
                 if (IsPhase2 && !phase2Awakened)
                 {
                     phase2Awakened = true;
+                    phase2DragonQueued = true;
                     yield return StartCoroutine(PatternPhase2Awakening());
                     if (!IsAlive || State == BossState.Dodging || State == BossState.Staggered) continue;
                     yield return StartCoroutine(PatternZigZagAfterimageRush());
                     lastPatternId = 1;
-                    yield return new WaitForSeconds(0.22f);
+                    yield return new WaitForSeconds(0.42f);
                     continue;
                 }
 
@@ -401,64 +410,65 @@ namespace DeliveryService.Woong.Ch4
                         break;
                 }
 
-                // 쉴 틈 없이 근접 압박을 유지하는 짧은 숨 고르기
-                yield return new WaitForSeconds(IsPhase2 ? 0.20f : 0.36f);
+                // 플레이어가 반격·재장전·냉각할 수 있는 공정한 호흡 여유
+                yield return new WaitForSeconds(IsPhase2 ? 0.38f : 0.56f);
             }
         }
 
         private int ChooseNextPattern(float dist)
         {
-            // 첫 패턴은 곧바로 잔상 돌진으로 강렬하게 거리를 좁히며 개시
-            if (patternStepCounter == 1) return dist >= 4.5f ? 1 : 0;
-            // 초반에 롤 잭스 E 반격 또는 던파 스킬을 빠르게 체감할 수 있도록 3번째 패턴 가중
-            if (patternStepCounter == 3) return 7;
-
-            var candidates = new List<int>(10);
-
-            if (dist <= 5.5f)
+            // 2페이즈 각성 직후 다음 턴에는 4단 지그재그 맹룡단공참을 확정 전개!
+            if (phase2DragonQueued)
             {
-                // 근접전: 360도 검기 / 광폭 배트 연격 / 환영검무 / 잭스 E 반격 / 맹룡단공참
-                candidates.Add(0);
-                candidates.Add(3);
-                candidates.Add(3); // 근접 시 360도 짧은 검기 발동 빈도 강화
-                candidates.Add(4);
-                candidates.Add(5);
-                candidates.Add(7);
-                if (dist >= 3.2f) candidates.Add(6);
-            }
-            else if (dist <= 13.5f)
-            {
-                // 중거리: 직선·지그재그 잔상 돌진 / 맹룡단공참 / 도약 지면 강타 / 환영검무 / 잭스 E 돌진 / 원거리 검기
-                candidates.Add(0);
-                candidates.Add(1);
-                if (IsPhase2) candidates.Add(1); // 2페이즈 지그재그 돌진 가중
-                candidates.Add(2);
-                candidates.Add(4);
-                candidates.Add(5);
-                candidates.Add(5);
-                candidates.Add(6);
-                candidates.Add(7);
-            }
-            else
-            {
-                // 원거리: 거리를 단숨에 좁히는 돌진·도약·맹룡단공참·원거리 검기·잭스 E 돌진
-                candidates.Add(1);
-                candidates.Add(1);
-                candidates.Add(2);
-                candidates.Add(2);
-                candidates.Add(5);
-                candidates.Add(6);
-                candidates.Add(6);
-                candidates.Add(7);
+                phase2DragonQueued = false;
+                return 5;
             }
 
-            if (candidates.Count > 1 && lastPatternId >= 0)
+            // 초반 4패턴은 핵심 시그니처 스킬(잔상 돌진 → 맹룡단공참 → 잭스 E → 환영검무)을 빠짐없이 선보인다.
+            if (patternStepCounter == 1) return dist >= 4.2f ? 1 : 0;
+            if (patternStepCounter == 2) return 5; // 맹룡단공참 확정 등장!
+            if (patternStepCounter == 3) return 7; // 롤 잭스 E 반격
+            if (patternStepCounter == 4) return 4; // 환영검무
+
+            // 이후에는 8종 패턴 셔플 덱에서 뽑아 모든 스킬이 고르게 등장하도록 보장한다.
+            if (patternDeck.Count == 0)
             {
-                candidates.RemoveAll(id => id == lastPatternId);
+                RefillPatternDeck();
             }
 
-            if (candidates.Count == 0) return dist >= 5f ? 1 : 0;
-            return candidates[UnityEngine.Random.Range(0, candidates.Count)];
+            // 현재 거리에 어울리는 패턴을 덱 앞에서 우선 선택 (360도 검기는 근거리 우선, 원거리 검기는 중·원거리 우선)
+            for (int i = 0; i < patternDeck.Count; i++)
+            {
+                int id = patternDeck[i];
+                if (id == lastPatternId && patternDeck.Count > 1) continue;
+                if (id == 3 && dist > 7.5f && patternDeck.Count > 1) continue;
+                if (id == 2 && dist < 4.0f && patternDeck.Count > 1) continue;
+
+                patternDeck.RemoveAt(i);
+                return id;
+            }
+
+            int fallback = patternDeck[0];
+            patternDeck.RemoveAt(0);
+            return fallback;
+        }
+
+        private void RefillPatternDeck()
+        {
+            patternDeck.Clear();
+            // 모든 8종 스킬을 1회씩 포함 (2페이즈에서는 지그재그 돌진/맹룡단공참 1장씩 추가)
+            int[] basePool = IsPhase2
+                ? new[] { 0, 1, 1, 2, 3, 4, 5, 5, 6, 7 }
+                : new[] { 0, 1, 2, 3, 4, 5, 6, 7 };
+
+            patternDeck.AddRange(basePool);
+            for (int i = patternDeck.Count - 1; i > 0; i--)
+            {
+                int j = UnityEngine.Random.Range(0, i + 1);
+                int tmp = patternDeck[i];
+                patternDeck[i] = patternDeck[j];
+                patternDeck[j] = tmp;
+            }
         }
 
         // =========================================================================
@@ -780,61 +790,81 @@ namespace DeliveryService.Woong.Ch4
             float projScale,
             int damage,
             Color color,
-            float swingDuration)
+            float swingDuration,
+            float customSpeed = -1f,
+            float customHitRadius = -1f)
         {
             rig.BatOverheadSmash = overhead;
             rig.BatReverseSlash = reverse;
             float elapsed = 0f;
             bool fired = false;
-            float releasePhase = 0.42f;
+            bool dirLocked = false;
+            Vector3 lockedDir = transform.forward;
+            float lockPhase = 0.24f;
+            float releasePhase = 0.50f;
 
             while (elapsed < swingDuration && IsAlive && CombatActive)
             {
                 if (State != BossState.SwordQiWave && State != BossState.IllusionSwordDance) yield break;
 
                 var coord = Ch4CombatCoordinator.Instance;
-                if (coord != null && coord.PlayerTransform != null)
-                {
-                    FaceSmooth(coord.PlayerTransform.position, 720f);
-                }
-
                 elapsed += Time.deltaTime;
                 rig.BatSwingPhase = Mathf.Clamp01(elapsed / swingDuration);
+
+                // 발사 직전에 조준 방향을 먼저 고정해 플레이어가 옆으로 걷기·달리기·슬라이드로 회피할 여지를 보장한다!
+                if (!dirLocked)
+                {
+                    if (coord != null && coord.PlayerTransform != null)
+                    {
+                        FaceSmooth(coord.PlayerTransform.position, 680f);
+                    }
+                    if (rig.BatSwingPhase >= lockPhase)
+                    {
+                        dirLocked = true;
+                        Vector3 aimOrigin = transform.position + Vector3.up * 1.22f;
+                        Vector3 targetPoint = coord != null && coord.PlayerTransform != null
+                            ? coord.PlayerTransform.position + Vector3.up * 1.05f
+                            : aimOrigin + transform.forward * 15f;
+                        Vector3 raw = targetPoint - aimOrigin;
+                        raw.y = Mathf.Clamp(raw.y, -2.0f, 2.0f);
+                        lockedDir = raw.sqrMagnitude > 0.01f ? raw.normalized : transform.forward;
+                    }
+                }
 
                 if (!fired && rig.BatSwingPhase >= releasePhase)
                 {
                     fired = true;
-                    Vector3 spawnOrigin = transform.position + Vector3.up * 1.25f + transform.forward * 1.15f;
-                    Vector3 targetPoint = coord != null && coord.PlayerTransform != null
-                        ? coord.PlayerTransform.position + Vector3.up * 1.1f
-                        : spawnOrigin + transform.forward * 15f;
-
-                    Vector3 baseDir = targetPoint - spawnOrigin;
-                    baseDir.y = Mathf.Clamp(baseDir.y, -2.5f, 2.5f);
-                    if (baseDir.sqrMagnitude < 0.01f) baseDir = transform.forward;
-                    baseDir.Normalize();
+                    Vector3 spawnOrigin = transform.position + Vector3.up * 1.22f + lockedDir * 0.65f;
+                    float projSpeed = customSpeed > 0f
+                        ? customSpeed
+                        : (IsPhase2 ? swordQiSpeed * 1.10f : swordQiSpeed);
+                    float hitRad = customHitRadius > 0f
+                        ? customHitRadius
+                        : Mathf.Clamp(0.78f * Mathf.Sqrt(projScale), 0.72f, 1.15f);
 
                     Ch4SharedAssets.PlayOneShotAt(Ch4SharedAssets.SwordQiSlashClip, spawnOrigin, 0.92f, overhead ? 0.85f : 1.08f);
-                    Quaternion arcRot = Quaternion.LookRotation(new Vector3(baseDir.x, 0f, baseDir.z).normalized, Vector3.up) * Quaternion.Euler(0f, 0f, slashRollDeg);
-                    Ch4SlashArcBurst.SpawnSlashArc(spawnOrigin, arcRot, 0.55f, 2.1f * projScale, 145f, color, 0.22f, reverse ? -420f : 420f, 1.2f);
+                    Vector3 flatDir = new Vector3(lockedDir.x, 0f, lockedDir.z);
+                    if (flatDir.sqrMagnitude < 0.01f) flatDir = transform.forward;
+                    Quaternion arcRot = Quaternion.LookRotation(flatDir.normalized, Vector3.up) * Quaternion.Euler(0f, 0f, slashRollDeg);
+                    Ch4SlashArcBurst.SpawnSlashArc(spawnOrigin, arcRot, 0.48f, 1.85f * projScale, 140f, color, 0.22f, reverse ? -420f : 420f, 1.18f);
 
                     int half = projectileCount / 2;
                     for (int p = 0; p < projectileCount; p++)
                     {
                         float yawOffset = projectileCount == 1 ? 0f : (p - half) * spreadAngleDeg;
-                        Vector3 dir = Quaternion.Euler(0f, yawOffset, 0f) * baseDir;
+                        Vector3 dir = Quaternion.Euler(0f, yawOffset, 0f) * lockedDir;
                         Ch4SwordQiProjectile.Spawn(
                             transform,
                             spawnOrigin,
                             dir,
-                            IsPhase2 ? swordQiSpeed * 1.14f : swordQiSpeed,
+                            projSpeed,
                             34f,
                             damage,
                             color,
                             projScale,
                             slashRollDeg,
-                            1.12f * projScale,
-                            projScale > 1.3f ? 2.8f : 1.8f);
+                            hitRad,
+                            projScale > 1.3f ? 2.4f : 1.6f);
                     }
                 }
 
@@ -1005,15 +1035,19 @@ namespace DeliveryService.Woong.Ch4
                 }
 
                 Ch4SharedAssets.PlayOneShotAt(Ch4SharedAssets.SwordQiSlashClip, slashCenter, 0.72f, 1.05f + (i % 4) * 0.11f);
-                StepTowardPlayer(0.28f);
-
-                // 전방 근접 원뿔 범위 피격 판정
+                // 너무 코앞까지 파고들어 막타 검기가 겹쳐 맞지 않도록 적정 거리(4.2m 이상일 때만) 유지
                 Vector3 toP = coord.PlayerTransform.position - transform.position;
                 toP.y = 0f;
-                if (toP.magnitude <= 4.3f && Vector3.Dot(transform.forward, toP.normalized) > 0.25f && HasClearLineToPlayer(coord.PlayerTransform))
+                if (toP.magnitude > 4.2f)
                 {
-                    coord.PlayerVitality?.ReceiveDamage(IsPhase2 ? 9 : 7, toP.normalized, true);
-                    coord.PlayerMotor?.AddHitPunch(0.9f);
+                    StepTowardPlayer(0.24f);
+                }
+
+                // 전방 근접 원뿔 범위 피격 판정
+                if (toP.magnitude <= 4.1f && Vector3.Dot(transform.forward, toP.normalized) > 0.25f && HasClearLineToPlayer(coord.PlayerTransform))
+                {
+                    coord.PlayerVitality?.ReceiveDamage(IsPhase2 ? 8 : 6, toP.normalized, true);
+                    coord.PlayerMotor?.AddHitPunch(0.75f);
                 }
 
                 yield return new WaitForSeconds(0.105f);
@@ -1021,9 +1055,48 @@ namespace DeliveryService.Woong.Ch4
 
             if (!IsAlive || State != BossState.IllusionSwordDance) yield break;
 
-            // 환영검무 막타: 거대한 대형 검기 발사!
+            // 막타 대형 검기 직전: 뒤로 살짝 도약해 거리를 벌리고 명확한 기 모으기 예고 → 플레이어가 보고 피할 수 있게!
+            Vector3 hopAway = transform.position - coord.PlayerTransform.position;
+            hopAway.y = 0f;
+            if (hopAway.sqrMagnitude < 0.01f) hopAway = -transform.forward;
+            hopAway.Normalize();
+            Ch4AfterimageEffect.Spawn(gameObject, mainCol, 0.34f);
+
+            float hopDur = 0.22f;
+            float hopElapsed = 0f;
+            while (hopElapsed < hopDur && IsAlive && State == BossState.IllusionSwordDance)
+            {
+                TrySlideStep(hopAway * (10.5f * Time.deltaTime));
+                FaceSmooth(coord.PlayerTransform.position, 820f);
+                hopElapsed += Time.deltaTime;
+                yield return null;
+            }
+
+            if (!IsAlive || State != BossState.IllusionSwordDance) yield break;
+
+            // 막타 예고 플래시 + 0.38초 기 모으기 (방향 인지 후 좌우 이동·슬라이드로 회피 가능!)
             Color finaleColor = IsPhase2 ? new Color(1f, 0.48f, 0.14f, 1f) : new Color(0.32f, 0.96f, 1f, 1f);
-            yield return StartCoroutine(SwingAndLaunchSwordQi(false, true, 1, 0f, 0f, 1.85f, IsPhase2 ? 32 : 26, finaleColor, 0.52f));
+            Ch4SlashArcBurst.Spawn360Ring(transform.position + Vector3.up * 1.25f, 0.35f, 2.2f, finaleColor, 0.36f, 520f, 0.45f);
+            float chargeHold = 0.36f;
+            while (chargeHold > 0f && IsAlive && State == BossState.IllusionSwordDance)
+            {
+                FaceSmooth(coord.PlayerTransform.position, 520f);
+                rig.BatOverheadSmash = true;
+                rig.BatSwingPhase = 0.22f;
+                chargeHold -= Time.deltaTime;
+                yield return null;
+            }
+
+            if (!IsAlive || State != BossState.IllusionSwordDance) yield break;
+
+            // 환영검무 막타: 크고 화려하지만 회피 가능한 속도(16.5~18.5m/s)·공정한 판정(반경 1.12m)의 대형 검기 발사!
+            yield return StartCoroutine(SwingAndLaunchSwordQi(
+                false, true, 1, 0f, 0f, 1.65f,
+                IsPhase2 ? 28 : 24,
+                finaleColor,
+                0.62f,
+                IsPhase2 ? 18.5f : 16.5f,
+                1.12f));
         }
 
         private void SpawnOffsetPhantomClone(Vector3 worldOffset, Color tint, float duration)
@@ -1046,24 +1119,34 @@ namespace DeliveryService.Woong.Ch4
             var coord = Ch4CombatCoordinator.Instance;
             if (coord == null || coord.PlayerTransform == null) yield break;
 
-            Color dragonPrimary = IsPhase2 ? new Color(1f, 0.30f, 0.14f, 0.92f) : new Color(0.22f, 0.88f, 1f, 0.92f);
-            Color dragonGold = new Color(1f, 0.82f, 0.26f, 0.90f);
+            Color dragonPrimary = IsPhase2 ? new Color(1f, 0.30f, 0.14f, 0.94f) : new Color(0.22f, 0.88f, 1f, 0.94f);
+            Color dragonGold = new Color(1f, 0.84f, 0.24f, 0.94f);
 
-            // 낮은 자세 예고
-            Ch4AfterimageEffect.Spawn(gameObject, dragonGold, 0.45f);
-            Ch4SlashArcBurst.Spawn360Ring(transform.position + Vector3.up * 0.4f, 0.4f, 2.2f, dragonPrimary, 0.30f, 620f, 1.35f);
-            float prep = 0.32f;
+            // 맹룡단공참 개시 알림 & 선명한 이중 용기(龍氣) 차지 예고 (플레이어가 확실히 스킬을 인지하고 회피 준비)
+            var hud = FindFirstObjectByType<Ch4HudUI>();
+            if (hud != null)
+            {
+                hud.ShowCenterBanner(IsPhase2 ? "맹룡단공참 · 4연 지그재그 용참!" : "맹룡단공참!", 1.35f);
+            }
+            Ch4AfterimageEffect.Spawn(gameObject, dragonGold, 0.52f);
+            Ch4SlashArcBurst.Spawn360Ring(transform.position + Vector3.up * 0.45f, 0.45f, 2.8f, dragonPrimary, 0.46f, 680f, 1.45f);
+            Ch4SlashArcBurst.SpawnSlashArc(transform.position + Vector3.up * 1.2f, transform.rotation * Quaternion.Euler(0f, 0f, 90f), 0.35f, 2.4f, 360f, dragonGold, 0.44f, -640f, 1.3f);
+            Ch4SharedAssets.PlayOneShotAt(Ch4SharedAssets.WhooshClip, transform.position, 0.95f, 0.82f);
+
+            float prep = 0.48f;
             while (prep > 0f && IsAlive && State == BossState.FierceDragonSlash)
             {
-                FaceSmooth(coord.PlayerTransform.position, 840f);
+                FaceSmooth(coord.PlayerTransform.position, 820f);
+                rig.CrouchWeight = 0.45f;
                 rig.BatSwingPhase = 0.24f;
                 prep -= Time.deltaTime;
                 yield return null;
             }
+            rig.CrouchWeight = 0f;
 
             // 1페이즈: 2단 초고속 관통 용참 / 2페이즈: 4단 지그재그 관통 용참
             int passes = IsPhase2 ? 4 : 2;
-            float dashSpeed = IsPhase2 ? 28.5f : 25.0f;
+            float dashSpeed = IsPhase2 ? 25.5f : 22.5f;
 
             for (int pass = 0; pass < passes; pass++)
             {
@@ -1071,21 +1154,21 @@ namespace DeliveryService.Woong.Ch4
                 var playerTf = coord.PlayerTransform;
                 if (playerTf == null) yield break;
 
+                // 각 용참 직전 짧은 방향 고정 예고 (플레이어가 직각으로 피할 타이밍 확보)
                 Vector3 startPos = transform.position;
                 Vector3 toPlayer = playerTf.position - startPos;
                 toPlayer.y = 0f;
                 if (toPlayer.sqrMagnitude < 0.04f) toPlayer = transform.forward;
 
                 Vector3 dir = toPlayer.normalized;
-                // 2페이즈 중간 패스는 살짝 측면 각도를 틀어 플레이어를 좌우 지그재그로 베고 지나간다
                 if (IsPhase2 && pass < passes - 1)
                 {
                     float sideAngle = (pass % 2 == 0) ? 14f : -14f;
                     dir = Quaternion.Euler(0f, sideAngle, 0f) * dir;
                 }
 
-                // 플레이어를 통과해 약 3.5m 지나치는 목표 거리 계산
-                float passDist = Mathf.Clamp(toPlayer.magnitude + 3.6f, 6.5f, 14.0f);
+                // 플레이어를 통과해 약 3.8m 지나치는 목표 거리 계산
+                float passDist = Mathf.Clamp(toPlayer.magnitude + 3.8f, 6.8f, 13.5f);
                 float passDur = passDist / dashSpeed;
                 float elapsed = 0f;
                 float nextGhost = 0f;
@@ -1093,7 +1176,7 @@ namespace DeliveryService.Woong.Ch4
 
                 Color passColor = (pass % 2 == 0) ? dragonPrimary : dragonGold;
                 Ch4SharedAssets.PlayOneShotAt(Ch4SharedAssets.SwordQiSlashClip, transform.position, 0.96f, 0.96f + pass * 0.12f);
-                Ch4SharedAssets.PlayOneShotAt(Ch4SharedAssets.WhooshClip, transform.position, 0.85f, 1.25f + pass * 0.08f);
+                Ch4SharedAssets.PlayOneShotAt(Ch4SharedAssets.WhooshClip, transform.position, 0.88f, 1.22f + pass * 0.08f);
 
                 rig.BatOverheadSmash = false;
                 rig.BatReverseSlash = (pass % 2 == 1);
@@ -1108,23 +1191,25 @@ namespace DeliveryService.Woong.Ch4
 
                     if (elapsed >= nextGhost)
                     {
-                        nextGhost = elapsed + 0.038f;
-                        Ch4AfterimageEffect.Spawn(gameObject, passColor, 0.42f);
+                        nextGhost = elapsed + 0.036f;
+                        Ch4AfterimageEffect.Spawn(gameObject, passColor, 0.52f);
                     }
 
-                    // 돌진 경로상 플레이어를 베고 지나갈 때 피격 판정 (패스당 1회)
+                    // 돌진 경로상 플레이어를 베고 지나갈 때 피격 판정 (슬라이드/측면 회피 공정 적용)
                     if (!hitPlayerThisPass && playerTf != null)
                     {
+                        bool sliding = coord.PlayerMotor != null && coord.PlayerMotor.IsSliding;
+                        float hitRange = sliding ? 1.30f : 1.90f;
                         float d = Vector3.Distance(transform.position, playerTf.position);
-                        if (d <= 2.35f && HasClearLineToPlayer(playerTf))
+                        if (d <= hitRange && HasClearLineToPlayer(playerTf))
                         {
                             hitPlayerThisPass = true;
-                            coord.PlayerVitality?.ReceiveDamage(IsPhase2 ? 22 : 19, dir, true);
-                            coord.PlayerMotor?.AddHitPunch(2.2f);
+                            coord.PlayerVitality?.ReceiveDamage(IsPhase2 ? 20 : 17, dir, true);
+                            coord.PlayerMotor?.AddHitPunch(2.0f);
                             Ch4SlashArcBurst.SpawnSlashArc(
                                 playerTf.position + Vector3.up * 1.1f,
                                 Quaternion.LookRotation(dir) * Quaternion.Euler(0f, 0f, pass % 2 == 0 ? -32f : 32f),
-                                0.35f, 2.2f, 150f, Color.white, 0.18f, 700f, 1.3f);
+                                0.35f, 2.3f, 150f, Color.white, 0.22f, 700f, 1.35f);
                         }
                     }
 
@@ -1134,12 +1219,19 @@ namespace DeliveryService.Woong.Ch4
                     yield return null;
                 }
 
-                // 관통 지나간 궤적에 용의 검기 띠 생성
-                Ch4SlashArcBurst.SpawnDragonSlashRibbon(startPos + Vector3.up * 1.15f, transform.position + Vector3.up * 1.15f, passColor, 1.25f, 0.42f);
+                // 관통 지나간 궤적에 화려한 십자 용의 검기 띠 생성 (0.72초간 또렷이 잔류)
+                Ch4SlashArcBurst.SpawnDragonSlashRibbon(startPos + Vector3.up * 1.15f, transform.position + Vector3.up * 1.15f, passColor, 1.35f, 0.74f);
                 if (rig != null) rig.CurrentMoveSpeed = 0f;
 
-                // 다음 용참 전환을 위한 찰나의 턴
-                yield return new WaitForSeconds(IsPhase2 ? 0.11f : 0.16f);
+                // 다음 용참 전환 전 짧은 턴 여유 (플레이어가 시야로 쫓고 회피 가능)
+                float turnWait = IsPhase2 ? 0.20f : 0.26f;
+                float tElapsed = 0f;
+                while (tElapsed < turnWait && IsAlive && State == BossState.FierceDragonSlash)
+                {
+                    if (playerTf != null) FaceSmooth(playerTf.position, 820f);
+                    tElapsed += Time.deltaTime;
+                    yield return null;
+                }
             }
 
             // 마지막 패스 종료 후 회전 마무리 베기
@@ -1297,10 +1389,11 @@ namespace DeliveryService.Woong.Ch4
 
             Ch4SharedAssets.PlayOneShotAt(Ch4SharedAssets.WhooshClip, transform.position, 0.90f, 1.35f);
 
-            float duration = IsPhase2 ? jaxCounterDuration * 0.92f : jaxCounterDuration;
+            float duration = IsPhase2 ? jaxCounterDuration * 0.94f : jaxCounterDuration;
             float elapsed = 0f;
             float nextSpinWhoosh = 0.30f;
-            float chaseSpeed = IsPhase2 ? rushSpeed * 1.12f : rushSpeed * 0.96f;
+            // 게틀링건 달리기(약 5.18 m/s)·슬라이드(14.5 m/s)로 충분히 거리 조절·회피 가능한 추격 속도
+            float chaseSpeed = IsPhase2 ? jaxCounterChaseSpeed * 1.14f : jaxCounterChaseSpeed;
 
             while (elapsed < duration && IsAlive && State == BossState.JaxCounterStrike)
             {
@@ -1319,10 +1412,10 @@ namespace DeliveryService.Woong.Ch4
                 {
                     float dist = Vector3.Distance(transform.position, coord.PlayerTransform.position);
                     MoveToward(coord.PlayerTransform.position, chaseSpeed);
-                    FaceSmooth(coord.PlayerTransform.position, 640f);
+                    FaceSmooth(coord.PlayerTransform.position, 560f);
 
-                    // 최소 1.2초 이상 방어 회전 후 플레이어와 밀착했다면 즉시 반격 폭발 발동!
-                    if (elapsed >= 1.25f && dist <= 2.75f && HasClearLineToPlayer(coord.PlayerTransform))
+                    // 최소 1.55초 이상 방어 회전 후 플레이어와 밀착했다면 폭발 예고 단계로 진입
+                    if (elapsed >= 1.55f && dist <= 2.55f && HasClearLineToPlayer(coord.PlayerTransform))
                     {
                         break;
                     }
@@ -1332,6 +1425,20 @@ namespace DeliveryService.Woong.Ch4
             }
 
             StopMoving();
+
+            // 반격 폭발 직전 0.26초 경고 링 예고 (플레이어가 슬라이드·달리기로 폭발 반경 밖으로 빠질 여지 제공)
+            if (IsAlive && State == BossState.JaxCounterStrike)
+            {
+                Ch4SlashArcBurst.Spawn360Ring(transform.position + Vector3.up * 0.16f, jaxCounterBurstRadius - 0.3f, jaxCounterBurstRadius, new Color(1f, 0.84f, 0.24f, 0.88f), 0.26f, 420f, 1.0f);
+                float warn = 0.26f;
+                while (warn > 0f && IsAlive && State == BossState.JaxCounterStrike)
+                {
+                    rig.BatCounterSpinAngle = (rig.BatCounterSpinAngle + 1800f * Time.deltaTime) % 360f;
+                    warn -= Time.deltaTime;
+                    yield return null;
+                }
+            }
+
             CleanupTransientSkillVisuals();
 
             if (!IsAlive || State != BossState.JaxCounterStrike) yield break;
@@ -1344,14 +1451,14 @@ namespace DeliveryService.Woong.Ch4
                 float dist = Vector3.Distance(transform.position, endCoord.PlayerTransform.position);
                 if (dist <= jaxCounterBurstRadius && HasClearLineToPlayer(endCoord.PlayerTransform))
                 {
-                    int bonus = Mathf.Min(18, jaxAbsorbedHits * 2);
+                    int bonus = Mathf.Min(16, jaxAbsorbedHits * 2);
                     Vector3 pushDir = (endCoord.PlayerTransform.position - transform.position).normalized;
-                    endCoord.PlayerVitality?.ReceiveDamage(22 + bonus, pushDir, true);
-                    endCoord.PlayerMotor?.AddHitPunch(3.3f);
+                    endCoord.PlayerVitality?.ReceiveDamage(20 + bonus, pushDir, true);
+                    endCoord.PlayerMotor?.AddHitPunch(2.8f);
                 }
             }
 
-            yield return StartCoroutine(ExecuteBatSwing(false, false, 18, 0.42f, new Color(1f, 0.84f, 0.26f, 0.95f)));
+            yield return StartCoroutine(ExecuteBatSwing(false, false, 16, 0.44f, new Color(1f, 0.84f, 0.26f, 0.95f)));
         }
 
         // =========================================================================
@@ -1550,7 +1657,7 @@ namespace DeliveryService.Woong.Ch4
                         Vector3 origin = transform.position + Vector3.up * 1.25f + transform.forward * 1.0f;
                         Vector3 dir = ((coord.PlayerTransform.position + Vector3.up * 1.05f) - origin).normalized;
                         Ch4SharedAssets.PlayOneShotAt(Ch4SharedAssets.SwordQiSlashClip, origin, 0.78f, 1.18f);
-                        Ch4SwordQiProjectile.Spawn(transform, origin, dir, swordQiSpeed * 1.05f, 30f, 16, dodgeTint, 0.92f, -18f, 1.05f, 1.5f);
+                        Ch4SwordQiProjectile.Spawn(transform, origin, dir, swordQiSpeed, 30f, 15, dodgeTint, 0.90f, -18f, 0.80f, 1.4f);
                     }
                 }
 

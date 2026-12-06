@@ -255,12 +255,14 @@ namespace DeliveryService.Woong.Ch4
             transform.position += moveDir * step;
             traveled += step;
 
-            // 플레이어 근접 피격 검사 (몸통 중심 기준)
+            // 플레이어 근접 피격 검사 (몸통 중심 기준, 좌우 이동·슬라이드로 공정하게 회피 가능하도록 판정 보정)
             var coord = Ch4CombatCoordinator.Instance;
             if (!hitTriggered && coord != null && coord.PlayerTransform != null)
             {
-                Vector3 playerCenter = coord.PlayerTransform.position + Vector3.up * 1.05f;
-                if (Vector3.Distance(transform.position, playerCenter) <= hitRadius)
+                bool sliding = coord.PlayerMotor != null && coord.PlayerMotor.IsSliding;
+                float effectiveRadius = sliding ? hitRadius * 0.65f : hitRadius;
+                Vector3 playerCenter = coord.PlayerTransform.position + Vector3.up * (sliding ? 0.55f : 1.05f);
+                if (Vector3.Distance(transform.position, playerCenter) <= effectiveRadius)
                 {
                     ApplyPlayerHit();
                     Destroy(gameObject);
@@ -381,17 +383,25 @@ namespace DeliveryService.Woong.Ch4
         }
 
         /// <summary>
-        /// 맹룡단공참 돌진 경로를 따라 공기를 가르는 날카로운 검기 띠를 생성한다.
+        /// 맹룡단공참 돌진 경로를 따라 공기를 가르는 입체 십자(+) 용의 검기 띠를 생성한다.
         /// </summary>
-        public static void SpawnDragonSlashRibbon(Vector3 startPos, Vector3 endPos, Color color, float width = 1.1f, float duration = 0.36f)
+        public static void SpawnDragonSlashRibbon(Vector3 startPos, Vector3 endPos, Color color, float width = 1.25f, float duration = 0.72f)
         {
             Vector3 delta = endPos - startPos;
             float length = delta.magnitude;
             if (length < 0.3f) return;
 
+            Quaternion baseRot = Quaternion.LookRotation(delta.normalized, Vector3.up);
+            SpawnSingleDragonRibbon(startPos, endPos, baseRot * Quaternion.Euler(0f, 0f, 18f), color, width, duration);
+            SpawnSingleDragonRibbon(startPos, endPos, baseRot * Quaternion.Euler(0f, 0f, -72f), Color.Lerp(color, Color.white, 0.35f), width * 0.78f, duration * 0.9f);
+        }
+
+        private static void SpawnSingleDragonRibbon(Vector3 startPos, Vector3 endPos, Quaternion rot, Color color, float width, float duration)
+        {
+            float length = Vector3.Distance(startPos, endPos);
             var go = new GameObject("Ch4_DragonSlashRibbon");
             go.transform.position = (startPos + endPos) * 0.5f;
-            go.transform.rotation = Quaternion.LookRotation(delta.normalized, Vector3.up) * Quaternion.Euler(0f, 0f, Random.Range(-28f, 28f));
+            go.transform.rotation = rot;
 
             var fx = go.AddComponent<Ch4SlashArcBurst>();
             var mesh = new Mesh { name = "Ch4_DragonRibbonMesh" };
@@ -401,8 +411,8 @@ namespace DeliveryService.Woong.Ch4
             {
                 new Vector3(-halfW, 0f, -halfL),
                 new Vector3( halfW, 0f, -halfL),
-                new Vector3( halfW * 0.35f, 0f,  halfL),
-                new Vector3(-halfW * 0.35f, 0f,  halfL)
+                new Vector3( halfW * 0.30f, 0f,  halfL),
+                new Vector3(-halfW * 0.30f, 0f,  halfL)
             };
             mesh.triangles = new[] { 0, 1, 2, 0, 2, 3 };
             mesh.RecalculateNormals();
@@ -410,10 +420,10 @@ namespace DeliveryService.Woong.Ch4
             fx.ownedMesh = mesh;
             fx.ownedMat = Ch4BossVfxUtil.CreateGlowingMaterial(color, true);
             fx.baseColor = color;
-            fx.duration = Mathf.Max(0.12f, duration);
+            fx.duration = Mathf.Max(0.15f, duration);
             fx.spinDegPerSec = 0f;
             fx.startScale = new Vector3(1f, 1f, 1f);
-            fx.endScale = new Vector3(0.25f, 1f, 1.06f);
+            fx.endScale = new Vector3(0.22f, 1f, 1.05f);
 
             var mf = go.AddComponent<MeshFilter>();
             mf.sharedMesh = mesh;

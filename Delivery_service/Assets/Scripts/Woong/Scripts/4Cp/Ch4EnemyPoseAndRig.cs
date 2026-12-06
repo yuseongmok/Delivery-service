@@ -973,12 +973,13 @@ namespace DeliveryService.Woong.Ch4
             Vector3 pelvisPos = GetPelvisWorldPosition();
             float sway = Mathf.Sin(proceduralStridePhase) * 0.022f;
 
-            // 기본 대기 자세: 오른팔을 자연스럽게 앞으로 뻗어 야구방망이 끝(+Y)이 플레이어 쪽을 겨누도록 포즈 구성
+            // 기본 대기 자세: 오른팔을 몸 우측 앞쪽으로 자연스럽게 뻗어 얼굴을 가리지 않으면서
+            // 야구방망이 끝(+Y)이 플레이어 쪽을 겨누도록 포즈 구성
             Vector3 readyPalmGoal = shoulderAnchor
-                + transform.right * 0.09f
-                + transform.forward * 0.44f
-                + Vector3.up * (-0.14f + sway);
-            Quaternion readyBatRot = transform.rotation * Quaternion.Euler(58f, -8f, 0f);
+                + transform.right * 0.17f
+                + transform.forward * 0.43f
+                + Vector3.up * (-0.18f + sway);
+            Quaternion readyBatRot = transform.rotation * Quaternion.Euler(62f, -4f, 0f);
 
             Vector3 rightPalmGoal;
             Quaternion batRot;
@@ -1148,7 +1149,7 @@ namespace DeliveryService.Woong.Ch4
             {
                 // Blender 휴머노이드(Transaction contact / Park Jinwoong):
                 // Hand.R: +Z = 엄지, +Y = 손가락 뻗는 방향(전완 연장), +X = 손바닥 안쪽(그립 감싸기)
-                // 손목이 과도하게 꺾이지 않도록 배트 축(+Y)에서 약 22도 사선 파지(자연스러운 겨누기 그립)로 정렬한다.
+                // 말린 손가락(Finger.R) 안쪽 오목한 파지 홈 중심에 배트 손잡이가 정확히 들어가도록 오프셋 정밀 정렬
                 Vector3 batUp = (batRot * Vector3.up).normalized;
                 Vector3 batFwd = (batRot * Vector3.forward).normalized;
                 Vector3 thumbDir = (batUp * 0.92f - batFwd * 0.39f).normalized;
@@ -1156,8 +1157,8 @@ namespace DeliveryService.Woong.Ch4
                 Vector3 palmDir = Vector3.Cross(fingerDir, thumbDir).normalized;
 
                 float handLen = Vector3.Distance(rHand.position, rightSingleFinger.position);
-                float palmAlongFinger = Mathf.Clamp(handLen * 1.15f, 0.082f, 0.125f);
-                Vector3 rightPalmOffset = fingerDir * palmAlongFinger + palmDir * 0.032f + thumbDir * 0.010f;
+                float palmAlongFinger = Mathf.Clamp(handLen * 1.66f, 0.130f, 0.175f);
+                Vector3 rightPalmOffset = fingerDir * palmAlongFinger + palmDir * 0.056f - thumbDir * 0.024f;
 
                 SolveTwoBoneIK(rUpper, rLower, rHand, rightPalmGoal - rightPalmOffset, rightElbowBend);
                 rHand.rotation = Quaternion.LookRotation(thumbDir, fingerDir);
