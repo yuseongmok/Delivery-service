@@ -58,13 +58,14 @@ public sealed class SiegeCoverActor : MonoBehaviour {
  }
  public bool AtCover=>cover&&Vector3.ProjectOnPlane(transform.position-cover.position,Vector3.up).magnitude<.65f;
  public bool CanFire{get;private set;}
+ public bool DialoguePaused {get;set;}
  CitizenCombat combat;NavMeshAgent agent;Animator animator;GangFirearm gun;
  Transform hips,leftThigh,leftShin,leftFoot,rightThigh,rightShin,rightFoot;
  Vector3 hipRest;Quaternion[] rotations;Transform[] legs;bool posed;float crouch;bool activePose;
  NavMeshPath path;int corner;float nextPath;bool requested,allow;PlayerCombat playerTarget;
  void Awake(){combat=GetComponent<CitizenCombat>();agent=GetComponent<NavMeshAgent>();animator=GetComponentInChildren<Animator>();path=new NavMeshPath();
   if(animator&&animator.isHuman){hips=animator.GetBoneTransform(HumanBodyBones.Hips);leftThigh=animator.GetBoneTransform(HumanBodyBones.LeftUpperLeg);leftShin=animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg);leftFoot=animator.GetBoneTransform(HumanBodyBones.LeftFoot);rightThigh=animator.GetBoneTransform(HumanBodyBones.RightUpperLeg);rightShin=animator.GetBoneTransform(HumanBodyBones.RightLowerLeg);rightFoot=animator.GetBoneTransform(HumanBodyBones.RightFoot);legs=new[]{leftThigh,leftShin,leftFoot,rightThigh,rightShin,rightFoot};rotations=new Quaternion[6];}}
- void Update(){RestorePose();if(requested&&Time.timeScale>0)Step(allow,playerTarget);}
+ void Update(){RestorePose();if(DialoguePaused){Stop();return;}if(requested&&Time.timeScale>0)Step(allow,playerTarget);}
  public void Tick(bool allowFire,PlayerCombat player){requested=true;allow=allowFire;playerTarget=player;}
  void Step(bool allowFire,PlayerCombat player){
   activePose=true;CanFire=false;if(combat){combat.ExternalAttackControl=true;gun=GetComponent<GangFirearm>();if(gun)gun.LowerWeapon();if(combat.Health<=0||combat.Npc.IsDead||combat.Npc.IsKnockedDown){crouch=0;return;}}

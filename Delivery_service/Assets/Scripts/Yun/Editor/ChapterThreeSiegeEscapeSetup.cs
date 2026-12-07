@@ -155,7 +155,15 @@ namespace DeliveryService.Yun.Editor
             typeof(ChapterThreeSiege).GetField("<DefenseRemaining>k__BackingField",BindingFlags.NonPublic|BindingFlags.Instance).SetValue(m,1f);
             bool captured=false,fightCaptured=false,musicChecked=false;int parkShots=0,otherShots=0;
             bool commandCaptured=false;var parkPosition=m.arrivalPark.transform.position;var chaPosition=m.arrivalCha.transform.position;
+            bool heldDialogueChecked=false;
             for(int i=0;i<180 && m.State!=ChapterThreeSiege.Phase.RearEscape;i++){
+                if(!heldDialogueChecked&&!SessionState.GetBool("Yun.Siege.EscapeSkip",false)&&m.subtitle.text.Contains("박진웅:")&&(bool)typeof(ChapterThreeSiege).GetField("arrivalDialoguePaused",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(m)){
+                    yield return .1f;
+                    var bodies=m.GetComponentsInChildren<SiegeCoverActor>().Select(a=>a.transform).Concat(m.pursuitGuards.Where(g=>g.gameObject.activeInHierarchy).Select(g=>g.transform)).Distinct().ToArray();
+                    var positions=bodies.Select(t=>t.position).ToArray();
+                    yield return .25f;
+                    Require(bodies.Select((t,n)=>Vector3.Distance(t.position,positions[n])<.025f).All(v=>v),"Gang members remain stationary during boss dialogue");heldDialogueChecked=true;
+                }
                 if(m.State==ChapterThreeSiege.Phase.Arrival && SessionState.GetBool("Yun.Siege.EscapeSkip",false))
                     ((StoryCutscene.LineSkip)typeof(ChapterThreeSiege).GetField("skip",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(m)).Skipping=true;
                 if(m.subtitle.text.Contains("박진웅:") && !captured){Require(m.DialogueCameraClear && m.dialogueHint.enabled,"Arrival speaker camera clear with subtitle hint");ScreenCapture.CaptureScreenshot("Logs/siege-arrival-park.png");captured=true;}

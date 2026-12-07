@@ -23,6 +23,15 @@ namespace DeliveryService.Yun
         public int PursuersDispatched {get;private set;}
         Coroutine pursuitRoutine;
         bool framingPursuitOrder;
+        bool arrivalDialoguePaused;
+        void SetArrivalDialoguePaused(bool paused){
+            arrivalDialoguePaused=paused;
+            foreach(var actor in GetComponentsInChildren<SiegeCoverActor>(true)){
+                actor.DialoguePaused=paused;
+                if(paused)actor.Stop();
+            }
+            if(paused)foreach(var guard in pursuitGuards)if(guard)guard.walkSpeed=0;
+        }
         readonly System.Collections.Generic.HashSet<EnemyLocationMarker> hiddenFightMarkers=new System.Collections.Generic.HashSet<EnemyLocationMarker>();
         void RefreshFightMarkers(){
             if(dialogueRoot.activeSelf && (State==Phase.Arrival||alleyFilm)){foreach(var marker in FindObjectsByType<EnemyLocationMarker>(FindObjectsSortMode.None))if(marker.enabled){hiddenFightMarkers.Add(marker);marker.enabled=false;}}
@@ -90,6 +99,9 @@ namespace DeliveryService.Yun
             for(int i=0;i<2;i++){
                 var guard=pursuitGuards[i];var route=i==0?pursuitRouteA:pursuitRouteB;
                 guard.gameObject.SetActive(true);guard.transform.position=route[0].position;guard.walkSpeed=0;
+                foreach(var behaviour in guard.GetComponentsInChildren<MonoBehaviour>(true))if(behaviour!=guard)behaviour.enabled=false;
+                foreach(var agent in guard.GetComponentsInChildren<NavMeshAgent>(true))agent.enabled=false;
+                guard.animator.applyRootMotion=false;
                 guard.transform.rotation=Quaternion.LookRotation(Vector3.ProjectOnPlane(arrivalPark.transform.position-guard.transform.position,Vector3.up));
                 guard.lookTarget=arrivalPark.transform;guard.lookWeight=1;
             }
@@ -116,6 +128,7 @@ namespace DeliveryService.Yun
             PursuersDispatched=2;
             int[] next={1,1};
             while(next[0]<pursuitRouteA.Length || next[1]<pursuitRouteB.Length){
+                if(arrivalDialoguePaused){foreach(var guard in pursuitGuards)guard.walkSpeed=0;yield return null;continue;}
                 for(int i=0;i<2;i++){
                     var actor=pursuitGuards[i];var route=i==0?pursuitRouteA:pursuitRouteB;
                     if(next[i]>=route.Length){actor.walkSpeed=0;continue;}
@@ -154,6 +167,7 @@ namespace DeliveryService.Yun
         }
         void TickFactionFight()
         {
+            if(arrivalDialoguePaused)return;
             if(!FactionFightActive || Time.timeScale<=0)return;
             if(Time.time>=nextPopulationCheck){HideCivilians();nextPopulationCheck=Time.time+.5f;}
             var yamajaki=coverActors.Keys.Where(e=>e && e.Health>0 && !e.Npc.IsDead).ToArray();
@@ -225,6 +239,7 @@ namespace DeliveryService.Yun
         }
         void StopRearEscape()
         {
+            SetArrivalDialoguePaused(false);
             if(pursuitRoutine!=null){StopCoroutine(pursuitRoutine);pursuitRoutine=null;}
             ShowingPursuitOrder=false;framingPursuitOrder=false;
             foreach(var guard in pursuitGuards??new AftermathActor[0])if(guard){guard.walkSpeed=0;guard.gameObject.SetActive(false);}

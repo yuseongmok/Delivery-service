@@ -576,6 +576,8 @@ namespace DeliveryService.Yun
         }
         IEnumerator Dialogue(string[] lines, bool release = true, bool resetSkip = true)
         {
+            bool holdArrival=State==Phase.Arrival;
+            if(holdArrival)SetArrivalDialoguePaused(true);
             Lock(); if(resetSkip) skip.Skipping = false; dialogueRoot.SetActive(true); objective.gameObject.SetActive(false); prompt.text = "";
             BeginDialogueCamera();
             foreach (var line in lines)
@@ -596,6 +598,7 @@ namespace DeliveryService.Yun
                     yield return null;
                 }
             }
+            if(holdArrival)SetArrivalDialoguePaused(false);
             if(release) {EndDialogueCamera(); subtitle.text = ""; dialogueRoot.SetActive(false); objective.gameObject.SetActive(true); yield return Release();}
         }
         void SetObjective(string text) { objective.gameObject.SetActive(true); objective.text = text; }
