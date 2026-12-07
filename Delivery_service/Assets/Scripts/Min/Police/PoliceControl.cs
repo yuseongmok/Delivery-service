@@ -233,6 +233,7 @@ public class PoliceControl : MonoBehaviour
     {
         if (isArresting) yield break;
         isArresting = true;
+        DeliveryService.Mok.ArrestCleanup.Run();
         FindFirstObjectByType<PoliceManager>()?.CancelReplacements();
         ownsArrest = true;
         DeliveryService.Mok.ShopReputation.Instance.Penalize(true);

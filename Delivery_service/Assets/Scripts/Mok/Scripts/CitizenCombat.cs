@@ -19,7 +19,7 @@ public sealed class CitizenCombat : MonoBehaviour {
     DayNightCycle clock;
     public float GameMinute => clock!=null?Time.time*Mathf.Max(1,clock.timeMultiplier)/60f:0;
     public bool WasRobbed => clock!=null&&GameMinute<RobberyReadyAt;
-    public bool CanBePickpocketed => GetComponent<RacerNPCInteraction>()==null&&!missionEnemy&&GetComponent<SlumRobberCombat>()==null&&clock!=null&&!StoryTutorial.Active&&!WasRobbed&&Health>0&&!npc.IsDead&&!npc.IsKnockedDown;
+    public bool CanBePickpocketed => GameModeSession.IsChallenge&&GetComponent<RacerNPCInteraction>()==null&&!missionEnemy&&GetComponent<SlumRobberCombat>()==null&&clock!=null&&!StoryTutorial.Active&&!WasRobbed&&Health>0&&!npc.IsDead&&!npc.IsKnockedDown;
     public bool IsAggressive => target != null && Health > 0 && !npc.IsDead;
     public bool IsPunching => punching;
     public NPCControl Npc => npc;
@@ -97,6 +97,8 @@ public sealed class CitizenCombat : MonoBehaviour {
         while(!npc.IsDead && !(prisonBrawler?prisonBrawler.RecoverOnSameFloor():npc.RecoverFromKnockDown()))yield return new WaitForSeconds(.5f);
         if(!npc.IsDead){nextPunch=Time.time+1f;repath=0;}
     }
+    // 경찰 체포 뒤 시비가 붙은 시민을 평소 상태로 되돌린다.
+    public void ResetAfterArrest() { if(missionEnemy||npc.IsDead)return; EndFight(); Health=maximumHealth; }
     public void EndFight() {
         target=null;punching=false;npc.ExternalControl=false;
         if(agent!=null){agent.speed=oldSpeed;agent.stoppingDistance=oldStopping;agent.areaMask=oldMask;if(agent.enabled&&agent.isOnNavMesh){agent.isStopped=false;agent.ResetPath();}}

@@ -330,7 +330,7 @@ public class RaceManager : MonoBehaviour
     }
 
     // 둘 다 끝까지 왔을 때 바이크 하차 후 서로 마주보며 결과 대화 출력
-    private void CompleteRaceAndShowResult()
+    private void CompleteRaceAndShowResult(string[] forcedLines = null)
     {
         // 1. 오토바이 내리기
         MotorcycleController bike = FindFirstObjectByType<MotorcycleController>();
@@ -392,6 +392,8 @@ public class RaceManager : MonoBehaviour
         {
             linesToShow = mission.GetRacerResultDialogue(isPlayerWinner);
         }
+
+        if (forcedLines != null && forcedLines.Length > 0) linesToShow = forcedLines;
 
         if (linesToShow == null || linesToShow.Length == 0)
         {
@@ -550,6 +552,24 @@ public class RaceManager : MonoBehaviour
 
         // 정비사 미션에 승패 결과 전달
         DeliveryService.Mok.MechanicMission.Current?.OnRaceFinished(isPlayerWinner);
+    }
+
+    // 기름이 떨어지는 등 레이스를 이어갈 수 없으면 플레이어 패배로 즉시 끝낸다.
+    public void ForfeitRace(string line)
+    {
+        if (!isRaceActive || isWaitingForResultConfirm) return;
+        playerFinished = npcFinished = winnerDetermined = true;
+        isPlayerWinner = false;
+        CompleteRaceAndShowResult(new[] { line });
+    }
+
+    // 오토바이가 망가졌을 때처럼 진행 중인 레이스를 출발선부터 다시 시작한다.
+    public void RestartRace()
+    {
+        if (!isRaceActive) return;
+        Transform racer = savedRacerNpcTransform;
+        EndRace();
+        StartRace(racer);
     }
 
     public void EndRace()

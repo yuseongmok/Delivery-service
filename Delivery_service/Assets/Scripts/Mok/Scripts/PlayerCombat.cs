@@ -54,7 +54,7 @@ namespace DeliveryService.Mok
         public bool TryPickpocket()
         {
             if (!CanAct || IsKicking) return false; var npc = FocusCitizen(); if (npc == null || npc.GetComponent<PrisonMissionPoint>() || npc.GetComponent<RacerNPCInteraction>()) return false;
-            npc.Pickpocket(this); return true;
+            return npc.Pickpocket(this); // 소매치기가 안 되는 상황(스토리 모드 등)에선 F 입력을 다른 상호작용에 넘긴다.
         }
         public bool TryKick() { if (!CanAct || IsKicking || Time.time < nextKick) return false; nextKick = Time.time + kickCooldown; var target = FocusCitizen(2); var guard = target ? target.GetComponent<VenuePatrolGuard>() : null; if (guard && guard.CanSilentStrike(this)) StartCoroutine(SilentTakedown(guard)); else StartCoroutine(Kick()); return true; }
         IEnumerator SilentTakedown(VenuePatrolGuard guard)

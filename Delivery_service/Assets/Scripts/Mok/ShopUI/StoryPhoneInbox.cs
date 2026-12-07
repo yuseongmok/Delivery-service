@@ -31,6 +31,8 @@ public sealed class StoryPhoneInbox : MonoBehaviour {
  public void Send(string title,string body,bool missionUpdate=false){
   SendMessage("민기",title,body,missionUpdate,IsMingiNearby);
  }
+ // 체포되면 떠 있는 새 문자 알림과 해당 제목의 문자를 함께 지운다.
+ public void Drop(string title){toast.SetActive(false);if(nearbyPanel)nearbyPanel.SetActive(false);nearbyUntil=0;Messages.RemoveAll(m=>m.title==title);var keep=pending.ToArray();pending.Clear();foreach(var m in keep)if(m.title!=title)pending.Enqueue(m);}
  public void SendFrom(string sender,string title,string body,bool missionUpdate=false){SendMessage(sender,title,body,missionUpdate,false);}
  // 납품 직후 도착한 차량 안내는 다른 대기 문자보다 먼저 보여 준다.
  public void SendVehicleReady(){SendFrom("정비사","차량 전달 완료","골목에 차와 열쇠를 두고 먼저 빠졌어. 들키면 표시한 차로 와. 직접 운전해서 수리점 인근 폐차 대기 지점에 버려. 가게까지 몰고 가면 추적당할 수 있어.");var latest=Messages[0];var older=pending.ToArray();pending.Clear();pending.Enqueue(latest);foreach(var item in older)if(item!=latest)pending.Enqueue(item);nearbyUntil=0;}

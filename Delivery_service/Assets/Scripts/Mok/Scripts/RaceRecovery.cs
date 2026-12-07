@@ -14,6 +14,7 @@ namespace DeliveryService.Mok
         CollisionDetectionMode originalCollision;
         bool tracking;
         float noticeUntil;
+        string notice = "안전한 코스로 복귀했습니다";
         public int Recoveries { get; private set; }
 
         void Awake() { race = GetComponent<RaceManager>(); }
@@ -21,6 +22,17 @@ namespace DeliveryService.Mok
         {
             if (!race.IsRaceActive || race.ShowingResult) { StopTracking(); return; }
             if (!bike) bike = FindFirstObjectByType<MotorcycleController>();
+            // 내구도가 바닥나면 오토바이가 움직이지 않으므로 수리 후 레이스를 처음부터 다시 시작한다.
+            var durability = bike ? bike.durabilitySystem : null;
+            if (bike && race.DrivingStarted && durability && durability.currentDurability <= 0)
+            {
+                durability.RepairFull(); StopTracking();
+                notice = "오토바이가 망가졌습니다 · 레이스를 처음부터 다시 시작합니다"; noticeUntil = Time.unscaledTime + 3;
+                race.RestartRace(); return;
+            }
+            // 레이스 중 기름이 바닥나면 더 달릴 수 없으므로 패배로 끝낸다.
+            var fuel = bike ? bike.GetComponent<MotorcycleFuel>() : null;
+            if (fuel && race.DrivingStarted && fuel.currentFuel <= 0) { StopTracking(); race.ForfeitRace("기름이 다 떨어져 패배했습니다."); return; }
             if (!bike || !bike.sphereRB || !bike.isDriven || !race.DrivingStarted) return;
             if (!tracking)
             {
@@ -59,7 +71,7 @@ namespace DeliveryService.Mok
             if (bike.Rider) bike.Rider.transform.position = anchor.position;
             Physics.SyncTransforms();
             bike.SetControllable(race.DrivingStarted);
-            Recoveries++; noticeUntil = Time.unscaledTime + 2;
+            Recoveries++; notice = "안전한 코스로 복귀했습니다"; noticeUntil = Time.unscaledTime + 2;
             return true;
         }
 
@@ -73,7 +85,7 @@ namespace DeliveryService.Mok
         {
             if (Time.unscaledTime >= noticeUntil) return;
             var style = new GUIStyle(GUI.skin.label) { font = MokUIFont.Font, fontSize = Mathf.RoundToInt(Screen.height * .025f), alignment = TextAnchor.MiddleCenter };
-            GUI.Label(new Rect(0, Screen.height * .23f, Screen.width, 50), "안전한 코스로 복귀했습니다", style);
+            GUI.Label(new Rect(0, Screen.height * .23f, Screen.width, 50), notice, style);
         }
     }
 }
