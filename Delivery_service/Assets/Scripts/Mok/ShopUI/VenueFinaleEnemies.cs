@@ -93,7 +93,7 @@ namespace DeliveryService.Mok
         }
 
         // 건물 안쪽까지 구워진 NavMesh 위에 생성되면 벽에 끼어 제자리에서 떨기 때문에 몸 공간이 막힌 자리는 제외한다.
-        static bool InsideGeometry(Vector3 feet)
+        internal static bool InsideGeometry(Vector3 feet)
         {
             foreach (var c in Physics.OverlapCapsule(feet + Vector3.up * .5f, feet + Vector3.up * 1.6f, .35f, ~0, QueryTriggerInteraction.Ignore))
             {
@@ -116,6 +116,12 @@ namespace DeliveryService.Mok
                 }
 
                 if (!NavMesh.SamplePosition(candidate, out var hit, 1.5f, NavMesh.AllAreas) || Mathf.Abs(hit.position.y - post.position.y) > 1.5f || Vector3.Distance(hit.position, mission.Player.transform.position) < 6 || !SpawnOutsideView(hit.position))
+                {
+                    continue;
+                }
+
+                // 문틀·담장 틈처럼 NavMesh가 좁게 파고든 자리는 몸이 끼어 못 나오므로 벽에서 충분히 떨어진 자리만 쓴다.
+                if (NavMesh.FindClosestEdge(hit.position, out var edge, NavMesh.AllAreas) && edge.distance < .6f)
                 {
                     continue;
                 }
@@ -169,6 +175,8 @@ namespace DeliveryService.Mok
                 VenueActorAudio.Attach(e);
                 HiddenSpawnCount++;
                 pendingSpawns.RemoveAt(i);
+                // 한 번에 한 명씩(.35초 간격) 나와야 대기 인원이 한꺼번에 튀어나오지 않는다.
+                break;
             }
         }
     }

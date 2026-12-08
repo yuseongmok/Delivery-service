@@ -1,4 +1,4 @@
-﻿using System.Collections;
+﻿﻿using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.AI;
@@ -47,6 +47,8 @@ namespace DeliveryService.Mok
         AudioSource engine;
         float age, nextTap, fade, subtitleUntil, shake, filmNear;
         bool warned, gatePassed;
+        // 차 밑에 매달린 순간부터 조준점(Player/AimdotCanvas)을 숨기고, 탈옥 후 시네마틱 씬으로 넘어갈 때는 되돌리지 않는다.
+        GameObject aimDot; bool leavingScene;
         void Awake()
         {
             leftClosed=gateLeft.rotation;rightClosed=gateRight.rotation;
@@ -163,7 +165,7 @@ namespace DeliveryService.Mok
             playerActor.gameObject.SetActive(false);friendActor.gameObject.SetActive(false);if(hands)hands.gameObject.SetActive(false);
             // 차량에서 손을 놓은 직후 암전 상태로 기존 탈옥 후 시네마틱에 연결한다.
             if(!string.IsNullOrEmpty(aftermathScene)&&Application.CanStreamedLevelBeLoaded(aftermathScene)){
-                Unlock();State=Stage.Complete;
+                leavingScene=true;Unlock();State=Stage.Complete;
                 yield return UnityEngine.SceneManagement.SceneManager.LoadSceneAsync(aftermathScene);
                 yield break;
             }
@@ -187,6 +189,7 @@ namespace DeliveryService.Mok
             moveEnabled=move.isControllable;lookEnabled=look.isControllable;combatEnabled=Player.enabled;interactionEnabled=Player.GetComponent<PlayerInteraction>().enabled;
             move.isControllable=look.isControllable=false;Player.enabled=false;Player.GetComponent<PlayerInteraction>().enabled=false;
             viewEnabled=Player.View.enabled;filmEnabled=film.enabled;filmPosition=film.transform.position;filmRotation=film.transform.rotation;filmNear=film.nearClipPlane;
+            var aim=Player.transform.Find("AimdotCanvas");aimDot=aim&&aim.gameObject.activeSelf?aim.gameObject:null;if(aimDot)aimDot.SetActive(false);
             Player.View.enabled=false;film.enabled=true;film.nearClipPlane=.025f;
             var listener=Player.View.GetComponent<AudioListener>();playerListenerEnabled=listener&&listener.enabled;if(listener)listener.enabled=false;
             var other=film.GetComponent<AudioListener>();filmListenerEnabled=other&&other.enabled;if(!other)other=film.gameObject.AddComponent<AudioListener>();other.enabled=true;
@@ -198,6 +201,7 @@ namespace DeliveryService.Mok
         void Unlock()
         {
             if(!locked)return;locked=false;RestoreActors();
+            if(aimDot&&!leavingScene)aimDot.SetActive(true);aimDot=null;
             Player.View.enabled=viewEnabled;film.enabled=filmEnabled;film.nearClipPlane=filmNear;film.transform.SetPositionAndRotation(filmPosition,filmRotation);
             Player.GetComponent<PlayerMove>().isControllable=moveEnabled;var look=Player.GetComponentInChildren<CameraMove>();look.SyncViewFromTransform();look.isControllable=lookEnabled;
             Player.enabled=combatEnabled;Player.GetComponent<PlayerInteraction>().enabled=interactionEnabled;

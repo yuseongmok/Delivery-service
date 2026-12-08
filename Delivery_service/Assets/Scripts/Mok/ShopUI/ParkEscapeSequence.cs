@@ -51,8 +51,13 @@ namespace DeliveryService.Mok
         private bool engagementReady;
         private float combatStarted;
         [Header("포위 실패")]
-        [Tooltip("살아서 서 있는 조직원이 이 수 이상이면 포위당해 공원 총격전부터 다시 시작")] public int surroundLimit = 10;
-        [Tooltip("조직원 증원 간격(초)")] public float waveSeconds = 7;
+        [Tooltip("서 있는 조직원이 이 수 이상인 채 surroundSeconds 동안 아무도 쓰러지지 않으면 포위당해 공원 총격전부터 다시 시작")] [Min(1)] public int surroundCount = 6;
+        [Tooltip("포위까지 남은 시간(초). 화면에 빨갛게 카운트다운된다")] public float surroundSeconds = 10;
+        private float fullSince;
+        private int surroundFrame = -10;
+        [Tooltip("조직원 증원 간격(초)")] public float waveSeconds = 4;
+        [Tooltip("한 번에 증원되는 조직원 수")] [Min(1)] public int waveSize = 6;
+        [Tooltip("동시에 서 있는 조직원 최대 수. 쓰러뜨린 만큼만 증원이 채워진다")] [Min(1)] public int maxActive = 8;
         public string surroundedLine = "결국 포위당했다";
         private bool restarting;
         public float fightSeconds = 18;
@@ -516,6 +521,7 @@ namespace DeliveryService.Mok
                 {
                     engagementReady = true;
                     combatStarted = Time.time;
+                    fullSince = Time.time;
                     nextWave = Time.time + 8;
                 }
                 else if (!M.Enemies.Any(e => e && e.Health > 0) && M.PendingSpawnCount == 0)
@@ -542,7 +548,16 @@ namespace DeliveryService.Mok
                 combat.SpawnWave();
             }
 
-            if (M.Enemies.Count(e => e && e.Health > 0 && !e.Npc.IsKnockedDown) >= surroundLimit)
+            // 숨어만 있으면 서 있는 조직원이 꽉 찬 채로 유지된다. 한 명이라도 쓰러뜨려 자리가 비면 시간이 다시 잰다.
+            if (M.Enemies.Count(e => e && e.Health > 0 && !e.Npc.IsDead && !e.Npc.IsKnockedDown) < surroundCount)
+            {
+                fullSince = Time.time;
+            }
+            else if (Time.time - fullSince < surroundSeconds)
+            {
+                surroundFrame = Time.frameCount;
+            }
+            else
             {
                 StartCoroutine(SurroundedRestart());
                 return;
@@ -578,6 +593,34 @@ namespace DeliveryService.Mok
             }
 
             return;
+        }
+
+        // 포위 카운트다운: 전투 중 조직원이 surroundCount 이상 모여 있는 동안만 화면 위쪽에 빨갛게 깜빡인다.
+        private GUIStyle surroundStyle;
+        private void OnGUI()
+        {
+            if (restarting || Time.timeScale <= 0 || Time.frameCount - surroundFrame > 1)
+            {
+                return;
+            }
+
+            float left = Mathf.Max(0, surroundSeconds - (Time.time - fullSince));
+            if (surroundStyle == null)
+            {
+                surroundStyle = new GUIStyle(GUI.skin.label) { font = MokUIFont.Font, alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
+            }
+
+            float urgency = 1 - left / Mathf.Max(.01f, surroundSeconds);
+            surroundStyle.fontSize = Mathf.RoundToInt(Screen.height * (.045f + urgency * .015f));
+            float blink = .55f + .45f * Mathf.Abs(Mathf.Sin(Time.unscaledTime * Mathf.Lerp(4, 12, urgency)));
+            var text = $"포위 당하기까지 {Mathf.CeilToInt(left):00}초";
+            var rect = new Rect(0, Screen.height * .16f, Screen.width, Screen.height * .1f);
+            var old = GUI.color;
+            GUI.color = new Color(0, 0, 0, .7f * blink);
+            GUI.Label(new Rect(rect.x + 3, rect.y + 3, rect.width, rect.height), text, surroundStyle);
+            GUI.color = new Color(1, .12f, .1f, blink);
+            GUI.Label(rect, text, surroundStyle);
+            GUI.color = old;
         }
 
         private System.Collections.IEnumerator SurroundedRestart()
@@ -629,8 +672,10 @@ namespace DeliveryService.Mok
                 ReturnControl();
                 combat.UnfreezeEnemies();
                 Set(Beat.Defend);
-                combat.SpawnWave();
-                nextWave = Time.time + 10;
+                // 민기가 맞는 연출 동안 쌓인 증원은 버리고, 조작을 돌려준 뒤 평소 간격으로 다시 들어오게 한다.
+                M.StopStorySpawning();
+                nextWave = Time.time + waveSeconds;
+                fullSince = Time.time;
             }
 
             return;

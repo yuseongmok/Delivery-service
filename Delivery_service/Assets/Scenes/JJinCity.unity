@@ -267314,9 +267314,13 @@ MonoBehaviour:
   - {fileID: 1041645965}
   partnerCover: {fileID: 419281343}
   policeArrival: {fileID: 411776859}
+  surroundLimit: 24
+  waveSeconds: 3
+  waveSize: 5
+  surroundedLine: "\uACB0\uAD6D \uD3EC\uC704\uB2F9\uD588\uB2E4"
   fightSeconds: 18
   defendSeconds: 22
-  turnSeconds: 2.5
+  turnSeconds: 4
   arrivalSeconds: 7
   lineSeconds: 4.5
   pickupLine: "\uBBFC\uAE30: \uB188\uB4E4\uC774 \uACE7 \uC62C \uAC70\uC57C. \uBCBD\uC5D0
@@ -922715,6 +922719,7 @@ MonoBehaviour:
   forwardLean: 0
   lookTarget: {fileID: 0}
   lookWeight: 0
+  holdUpperBody: 0
 --- !u!136 &1420782462
 CapsuleCollider:
   m_ObjectHideFlags: 0

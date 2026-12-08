@@ -61,6 +61,7 @@ namespace DeliveryService.Mok
             SupportShots = 0;
             waves = 0;
             nextSupport = 0;
+            progress.Clear();
         }
 
         public void ApplyPartnerPose()
@@ -74,7 +75,11 @@ namespace DeliveryService.Mok
         public void SpawnWave()
         {
             var points = waves == 0 ? sequence.enemyPosts : sequence.backupPosts;
-            M.SpawnStreetPursuers(points, Mathf.Min(3, points.Length), 4);
+            // 거점 수보다 많이 부를 때는 같은 거점 주변에 겹치지 않게 나눠 생성된다.
+            // 아직 나오지 못한 대기 인원까지 합쳐 한 웨이브 이상 쌓이지 않게 한다. (연출 뒤 한꺼번에 몰려나오는 것 방지)
+            int standing = M.Enemies.Count(e => e && e.Health > 0 && !e.Npc.IsDead && !e.Npc.IsKnockedDown);
+            for (int left = Mathf.Min(sequence.waveSize, sequence.maxActive - standing) - M.PendingSpawnCount; left > 0 && points.Length > 0; left -= points.Length)
+                M.SpawnStreetPursuers(points, Mathf.Min(left, points.Length), 4);
             waves++;
         }
 
@@ -117,8 +122,14 @@ namespace DeliveryService.Mok
 
             var origin = sequence.enemyCover[coverIndex % sequence.enemyCover.Length];
             int n = extraCover.Count;
-            var spot = origin.position + origin.right * ((n % 2 == 0 ? 1 : -1) * 1.3f * (n / 2 + 1));
-            if (NavMesh.SamplePosition(spot, out var hit, 1.5f, NavMesh.AllAreas)) spot = hit.position;
+            // 엄폐물 옆으로 넓혀 가며 NavMesh 위이면서 벽·기둥에 몸이 끼지 않는 자리만 쓴다.
+            var spot = origin.position;
+            for (int k = 0; k < 12; k++)
+            {
+                int step = n + k;
+                var candidate = origin.position + origin.right * ((step % 2 == 0 ? 1 : -1) * 1.3f * (step / 2 + 1));
+                if (NavMesh.SamplePosition(candidate, out var hit, 1.5f, NavMesh.AllAreas) && !VenueFinaleEnemies.InsideGeometry(hit.position)) { spot = hit.position; break; }
+            }
             var slot = new GameObject("추가 엄폐 자리 " + (n + 1)).transform;
             slot.SetPositionAndRotation(spot, origin.rotation);
             slot.SetParent(origin.parent, true);
@@ -136,13 +147,49 @@ namespace DeliveryService.Mok
                 }
 
                 PrepareParkEnemy(e);
-                e.GetComponent<ParkCoverActor>()?.Tick(allow, Player);
+                var actor = e.GetComponent<ParkCoverActor>();
+                actor?.Tick(allow, Player);
+                Unstick(e, actor);
             }
 
             if (!sequence.Injured && partnerCoverActor)
             {
                 partnerCoverActor.Tick(allow, Player);
             }
+        }
+
+        // 엄폐 자리로 가다 벽에 걸려 제자리에서 떠는 조직원은 엄폐 자리로 옮긴다. 남겨 두면 전투 개시 조건을 영영 못 채운다.
+        private readonly Dictionary<CitizenCombat, (Vector3 position, float since)> progress = new Dictionary<CitizenCombat, (Vector3, float)>();
+        private void Unstick(CitizenCombat e, ParkCoverActor actor)
+        {
+            if (!actor || !actor.cover || e.Health <= 0 || e.Npc.IsDead || e.Npc.IsKnockedDown || actor.AtCover)
+            {
+                progress.Remove(e);
+                return;
+            }
+
+            if (!progress.TryGetValue(e, out var last) || Vector3.Distance(last.position, e.transform.position) > .6f)
+            {
+                progress[e] = (e.transform.position, Time.time);
+                return;
+            }
+
+            if (Time.time - last.since < 3f)
+            {
+                return;
+            }
+
+            var agent = e.GetComponent<NavMeshAgent>();
+            if (agent && agent.enabled && NavMesh.SamplePosition(actor.cover.position, out var hit, 1.5f, NavMesh.AllAreas))
+            {
+                agent.Warp(hit.position);
+            }
+            else
+            {
+                e.transform.position = actor.cover.position;
+            }
+
+            progress.Remove(e);
         }
 
         public void StopCover()

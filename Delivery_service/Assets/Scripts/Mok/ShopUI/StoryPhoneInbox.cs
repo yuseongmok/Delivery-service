@@ -61,7 +61,8 @@ public sealed class StoryPhoneInbox : MonoBehaviour {
   if(GameModeSession.IsChallenge||Time.timeScale<=0)return;
   PresentPending();
   if(toast.activeSelf&&Time.unscaledTime>=until)toast.SetActive(false);
-  if(StoryTutorial.Active||!mission||(VenueFinale.Active&&VenueFinale.Current.State==VenueFinale.Phase.Aftermath))return;
+  // 3챕터 무기상 방문 중에는 1챕터 미션 안내 문자를 보내지 않는다.
+  if(StoryTutorial.Active||ChapterThreeCityVisit.Active||!mission||(VenueFinale.Active&&VenueFinale.Current.State==VenueFinale.Phase.Aftermath))return;
   if(!introduced)IntroduceBroker();
   if(cycle.IsNightPreparation&&!nightSent&&!mission.Completed){nightSent=true;Send("실장을 만나러 가자",nightMessage,true);}
   {

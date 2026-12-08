@@ -28,9 +28,18 @@ public class PhoneController : MonoBehaviour
     private bool isPhoneOpen = false;
     private MotorcycleController[] bikes;
 
+    // 일부 씬의 Player에는 PhoneHoldPoint가 두 개 있다. 한쪽만 열리면 전투·상호작용 판정과 보이는 폰이 어긋나므로 상태를 함께 맞춘다.
+    private PhoneController[] group;
+    private static int toggledFrame = -1;
+    private void SetOpen(bool open)
+    {
+        if (group == null) group = transform.root.GetComponentsInChildren<PhoneController>(true);
+        foreach (var phone in group) if (phone != null) phone.isPhoneOpen = open;
+    }
+
     public void ClosePhone()
     {
-        isPhoneOpen = false;
+        SetOpen(false);
 
         if (phoneTransform != null)
         {
@@ -81,8 +90,9 @@ public class PhoneController : MonoBehaviour
         bool riding = false;
         if (bikes != null) foreach (var bike in bikes) if (bike != null && bike.isDriven) { riding = true; break; }
         if (riding && isPhoneOpen) ClosePhone();
-        if (!riding && Time.timeScale > 0 && Cursor.lockState == CursorLockMode.Locked && Input.GetKeyDown(KeyCode.M))
+        if (!riding && Time.timeScale > 0 && Cursor.lockState == CursorLockMode.Locked && Input.GetKeyDown(KeyCode.M) && toggledFrame != Time.frameCount)
         {
+            toggledFrame = Time.frameCount;
             TogglePhone();
         }
 
@@ -111,10 +121,10 @@ public class PhoneController : MonoBehaviour
     public void TogglePhone()
     {
         if (DeliveryService.Mok.PrisonFeaturePolicy.Active || IsBlockedInCurrentScene) { ClosePhone(); return; }
-        isPhoneOpen = !isPhoneOpen;
+        SetOpen(!isPhoneOpen);
     }
 
-    public void OpenPhone(){if(DeliveryService.Mok.PrisonFeaturePolicy.Active||IsBlockedInCurrentScene){ClosePhone();return;}isPhoneOpen=true;}
+    public void OpenPhone(){if(DeliveryService.Mok.PrisonFeaturePolicy.Active||IsBlockedInCurrentScene){ClosePhone();return;}SetOpen(true);}
 
 
     public bool IsPhoneOpen()
