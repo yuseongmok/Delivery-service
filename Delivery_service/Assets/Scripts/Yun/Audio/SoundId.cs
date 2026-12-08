@@ -188,6 +188,38 @@ namespace DeliveryService.Yun.Audio
         [InspectorName("챕터 3/철창 구동")]
         AlleyGateMotor = 935,
         [InspectorName("챕터 3/철창 잠금")]
-        AlleyLatch = 936
+        AlleyLatch = 936,
+        [InspectorName("챕터 3/빈 권총 방아쇠")]
+        FarewellDryFire = 937,
+        [InspectorName("챕터 3/민기 최후 긴장음")]
+        FarewellRise = 938,
+        [InspectorName("챕터 3/조직원 쓰러짐")]
+        FarewellFall = 939,
+        FarewellPistolStrike = 940,
+        [InspectorName("챕터 3/부축과 이별 음악")]
+        FarewellLoop = 941,
+        [InspectorName("챕터 3/민기의 한계 심장음")]
+        FarewellMingiHeartbeat = 942,
+        [InspectorName("챕터 3/박진웅 대치 음악")]
+        FarewellStandoff = 943,
+        [InspectorName("챕터 3/권총 겨눔")]
+        FarewellAim = 944,
+        [InspectorName("챕터 3/최후의 총성")]
+        FarewellFinalShot = 945,
+        [InspectorName("챕터 3/남겨진 플레이어 음악")]
+        FarewellAfterMusic = 946,
+        [InspectorName("챕터 3/남겨진 플레이어 심장음")]
+        FarewellAfterHeartbeat = 947,
+        [InspectorName("챕터 3/플레이어 착지 충격")]
+        FarewellLanding = 948,
+        [InspectorName("챕터 3/민기 쓰러짐 이명")]
+        FarewellTinnitus = 949,
+        [InspectorName("챕터 3/부축하며 걷는 발소리")]
+        FarewellFootstep = 950,
+        [InspectorName("챕터 3/박진웅 발걸음")]
+        FarewellParkFootstep = 951,
+        SafehouseMusic = 952,
+        SafehouseRoom = 953,
+        SafehouseDrip = 954
     }
 }

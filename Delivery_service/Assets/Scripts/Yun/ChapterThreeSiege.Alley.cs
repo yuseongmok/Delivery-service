@@ -94,8 +94,8 @@ namespace DeliveryService.Yun
         }
         void HideAlleyPlayer()
         {
-            foreach(var renderer in player.GetComponentsInChildren<Renderer>(true)){alleyHiddenPlayer[renderer]=renderer.enabled;renderer.enabled=false;}
-            foreach(var canvas in player.GetComponentsInChildren<Canvas>(true)){alleyHiddenCanvas[canvas]=canvas.enabled;canvas.enabled=false;}
+            foreach(var renderer in player.GetComponentsInChildren<Renderer>(true)){if(!alleyHiddenPlayer.ContainsKey(renderer))alleyHiddenPlayer[renderer]=renderer.enabled;renderer.enabled=false;}
+            foreach(var canvas in player.GetComponentsInChildren<Canvas>(true)){if(!alleyHiddenCanvas.ContainsKey(canvas))alleyHiddenCanvas[canvas]=canvas.enabled;canvas.enabled=false;}
             if(mingiPhone)mingiPhone.SetActive(false);
         }
         // 부축 손 위치: 두 관절 IK는 몸을 돌아 감을 수 없어, 반대쪽 어깨·등 뒤를 잡으면 팔이 목과 몸통을 뚫는다.
@@ -130,7 +130,7 @@ namespace DeliveryService.Yun
             actor.transform.rotation=Quaternion.LookRotation(Vector3.forward);actor.transform.position=shopSupportStand?shopSupportStand.position:shopInjuryStand?shopInjuryStand.position:injuryPoint.position;
             alleyPlayer.transform.SetPositionAndRotation(actor.transform.position+Vector3.right*.62f,actor.transform.rotation);
             WarpAlleyPlayer(alleyPlayer.transform.position,alleyPlayer.transform.rotation);
-            yield return null;
+            BeginSupportView();yield return null;
             for(float t=0;t<.15f&&!skip.Skipping;t+=Time.deltaTime){if(liftFade)liftFade.color=Color.Lerp(Color.black,liftColor,t/.15f);yield return null;}
             if(liftFade)liftFade.color=liftColor;stagingFade=false;
             PlaceSupportGrips(actor);
@@ -152,7 +152,7 @@ namespace DeliveryService.Yun
             actor.transform.SetPositionAndRotation(injuryPoint.position,Quaternion.LookRotation(Vector3.forward));
             alleyPlayer.transform.SetPositionAndRotation(actor.transform.position+Vector3.right*.62f,actor.transform.rotation);
             WarpAlleyPlayer(alleyPlayer.transform.position,alleyPlayer.transform.rotation);
-            alleyActiveShot=supportShot;Shot(supportShot);
+            BeginSupportView();
             yield return null;
             for(float t=0;t<.2f&&!skip.Skipping;t+=Time.deltaTime){if(indoorFade)indoorFade.color=Color.Lerp(Color.black,indoorColor,t/.2f);yield return null;}
             if(indoorFade)indoorFade.color=indoorColor;stagingFade=false;
@@ -166,47 +166,13 @@ namespace DeliveryService.Yun
             StopAlleyPursuers();
             actor.transform.SetPositionAndRotation(gateInsideStand.position+Vector3.right*1.7f,Quaternion.LookRotation(Vector3.left));
             alleyPlayer.transform.SetPositionAndRotation(actor.transform.position+actor.transform.right*.62f,actor.transform.rotation);
-            alleyActiveShot=gatePushShot;Shot(gatePushShot);yield return null;
+            BeginSupportView();yield return null;
             for(float t=0;t<.15f&&!skip.Skipping;t+=Time.deltaTime){if(fade)fade.color=Color.Lerp(Color.black,fadeColor,t/.15f);yield return null;}
             if(fade)fade.color=fadeColor;
             stagingFade=false;
             yield return WalkSupported(gateInsideStand.position);
-            State=Phase.GateSeparation;
-            actor.reach=0;actor.rightContact=null;alleyPlayer.reach=0;alleyPlayer.leftContact=null;actor.holdUpperBody=alleyPlayer.holdUpperBody=false;
-            alleyActiveShot=gatePushShot;Shot(gatePushShot);
-            // Face-to-face contact before pushing; the player crosses while the gate is still open.
-            actor.transform.SetPositionAndRotation(gateInsideStand.position,Quaternion.LookRotation(Vector3.left));
-            alleyPlayer.transform.SetPositionAndRotation(gateInsideStand.position+Vector3.left*.65f,Quaternion.LookRotation(Vector3.right));
-            actor.rightContact=alleyPlayer.animator.GetBoneTransform(HumanBodyBones.Chest);actor.reach=1;
-            var pushStart=alleyPlayer.transform.position;
-            var upright=Quaternion.LookRotation(Vector3.right);
-            var fallen=upright*Quaternion.Euler(-78,0,0);
-            var landing=gatePlayerSafeStand.position+Vector3.up*.12f;
-            for(float t=0;t<pushFallSeconds&&!SkipAction();t+=Time.deltaTime){
-                float f=Mathf.Clamp01(t/pushFallSeconds);
-                alleyPlayer.transform.position=Vector3.Lerp(pushStart,landing,1-(1-f)*(1-f))+Vector3.up*(Mathf.Sin(f*Mathf.PI)*.18f);
-                alleyPlayer.transform.rotation=Quaternion.Slerp(upright,fallen,Mathf.SmoothStep(0,1,Mathf.InverseLerp(.2f,.85f,f)));
-                alleyPlayer.walkSpeed=0;actor.reach=1-Mathf.Clamp01(f*3);yield return null;
-            }
-            alleyPlayer.transform.SetPositionAndRotation(landing,fallen);alleyPlayer.forwardLean=0;alleyPlayer.walkSpeed=0;PlayerPushedDown=true;actor.reach=0;actor.rightContact=null;
-            WarpAlleyPlayer(gatePlayerSafeStand.position,upright);
-            yield return WalkAlleyActor(actor,gateSwitchStand.position,1.35f);
-            alleyActiveShot=gateSwitchShot;Shot(gateSwitchShot);
-            actor.transform.rotation=Quaternion.LookRotation(Vector3.ProjectOnPlane(gateButton.position-actor.transform.position,Vector3.up));
-            actor.rightContact=gateButton;
-            for(float t=0;t<.45f&&!SkipAction();t+=Time.deltaTime){actor.reach=t/.45f;yield return null;}
-            actor.reach=1;Audio.GameplayAudio.AlleyLatch(gateButton.position);
-            for(float t=0;t<.25f&&!SkipAction();t+=Time.deltaTime)yield return null;
-            yield return CloseAlleyGate();
-            // Remain on the ground until the gate is shut; no walking out of its sweep.
-            for(float t=0;t<1&&!SkipAction();t+=Time.deltaTime){alleyPlayer.transform.rotation=Quaternion.Slerp(fallen,upright,Mathf.SmoothStep(0,1,t));alleyPlayer.transform.position=Vector3.Lerp(landing,gatePlayerSafeStand.position,t);yield return null;}
-            alleyPlayer.transform.SetPositionAndRotation(gatePlayerSafeStand.position,upright);
-            actor.reach=0;actor.rightContact=null;
-            yield return WalkAlleyActor(actor,gateInsideStand.position,1.15f);
-            actor.transform.rotation=Quaternion.LookRotation(Vector3.left);actor.forwardLean=18;
-            alleyActiveShot=gateFarewellShot;Shot(gateFarewellShot);
-            if(mingiPistol)mingiPistol.SetActive(true);
-            yield return Dialogue(gateLines,false,false);
+            yield return GateFarewell();
+            if (farewellRoot) yield return LastStand();
             alleyFilm=false;alleyActiveShot=null;RestoreAlleyPlayer();
             player.View.transform.localRotation=Quaternion.identity;
             player.GetComponentInChildren<CameraMove>(true)?.SyncViewFromTransform();
@@ -215,18 +181,28 @@ namespace DeliveryService.Yun
             if(escapeMarker)escapeMarker.gameObject.SetActive(false);
             yield return Release();busy=false;onRearEscapeComplete?.Invoke();onGateSeparationComplete?.Invoke();
         }
+        IEnumerator GateFarewell(){yield return FirstPersonGateFarewell();}
         IEnumerator WalkSupported(Vector3 goal)
         {
             var actor=previous.chapter.mingiActor;
+            float walked=0;
             while(Vector3.Distance(actor.transform.position,goal)>.05f&&!SkipAction()){
                 var heading=Vector3.ProjectOnPlane(goal-actor.transform.position,Vector3.up);
                 actor.transform.rotation=Quaternion.RotateTowards(actor.transform.rotation,Quaternion.LookRotation(heading),120*Time.deltaTime);
+                var before=actor.transform.position;
                 actor.transform.position=Vector3.MoveTowards(actor.transform.position,goal,woundedWalkSpeed*Time.deltaTime);
+                float moved=Vector3.Distance(before,actor.transform.position);walked+=moved;
+                if(moved>0){
+                    if(!farewellFootstep.IsPlaying)farewellFootstep=Audio.GameplayAudio.FarewellTrack(Audio.SoundId.FarewellFootstep);
+                    farewellFootstep.SetVolume(Mathf.Clamp01(walked/.15f)*Mathf.Clamp01(Vector3.Distance(actor.transform.position,goal)/.35f));
+                }
+                else farewellFootstep.SetVolume(0);
                 actor.walkSpeed=woundedWalkSpeed;alleyPlayer.walkSpeed=woundedWalkSpeed;
                 alleyPlayer.transform.SetPositionAndRotation(actor.transform.position+actor.transform.right*.62f,actor.transform.rotation);
                 WarpAlleyPlayer(alleyPlayer.transform.position,alleyPlayer.transform.rotation);yield return null;
             }
             actor.transform.position=goal;actor.walkSpeed=0;alleyPlayer.walkSpeed=0;
+            farewellFootstep.Stop();
             alleyPlayer.transform.SetPositionAndRotation(goal+actor.transform.right*.62f,actor.transform.rotation);
         }
         IEnumerator AdvanceAlleyPursuer(AftermathActor guard,int index)
@@ -251,16 +227,27 @@ namespace DeliveryService.Yun
         }
         IEnumerator WalkAlleyActor(AftermathActor actor,Vector3 goal,float speed)
         {
+            float stepDistance=.65f;
             while(Vector3.ProjectOnPlane(actor.transform.position-goal,Vector3.up).sqrMagnitude>.04f*.04f&&!SkipAction()){
                 actor.transform.rotation=Quaternion.RotateTowards(actor.transform.rotation,Quaternion.LookRotation(Vector3.ProjectOnPlane(goal-actor.transform.position,Vector3.up)),180*Time.deltaTime);
-                actor.transform.position=Vector3.MoveTowards(actor.transform.position,goal,speed*Time.deltaTime);actor.walkSpeed=speed;yield return null;
+                var before=actor.transform.position;
+                actor.transform.position=Vector3.MoveTowards(actor.transform.position,goal,speed*Time.deltaTime);actor.walkSpeed=speed;
+                float moved=Vector3.Distance(before,actor.transform.position);
+                if(actor==farewellPark&&FarewellRunning&&moved>0){
+                    stepDistance+=moved;
+                    if(stepDistance>=.8f){stepDistance-=.8f;farewellParkFootstep.Stop();farewellParkFootstep=Audio.GameplayAudio.FarewellTrack(Audio.SoundId.FarewellParkFootstep);}
+                    float distance=Vector3.Distance(actor.transform.position,previous.chapter.mingiActor.transform.position);
+                    float proximity=1-Mathf.InverseLerp(1,12,distance);
+                    farewellParkFootstep.SetVolume(Mathf.Lerp(.06f,.5f,Mathf.SmoothStep(0,1,proximity)));
+                }
+                yield return null;
             }
             actor.transform.position=goal;actor.walkSpeed=0;
         }
         IEnumerator CloseAlleyGate()
         {
             var open=alleyGate.localRotation;gateMotor=Audio.GameplayAudio.AlleyGateMotor(gateButton.position);
-            alleyActiveShot=gatePushShot;Shot(gatePushShot);
+            alleyActiveShot=farewellMovingShot;Shot(farewellMovingShot);
             for(float t=0;t<gateClosingSeconds&&!SkipAction();t+=Time.deltaTime){alleyGate.localRotation=Quaternion.Slerp(open,Quaternion.identity,Mathf.SmoothStep(0,1,t/gateClosingSeconds));yield return null;}
             alleyGate.localRotation=Quaternion.identity;Physics.SyncTransforms();AlleyGateLocked=true;
             gateMotor.Stop();Audio.GameplayAudio.AlleyLatch(gateButton.position);
@@ -268,9 +255,10 @@ namespace DeliveryService.Yun
         void RestoreAlleyPlayer(){
             foreach(var pair in alleyHiddenPlayer)if(pair.Key)pair.Key.enabled=pair.Value;alleyHiddenPlayer.Clear();
             foreach(var pair in alleyHiddenCanvas)if(pair.Key)pair.Key.enabled=pair.Value;alleyHiddenCanvas.Clear();
-            if(alleyPlayer){alleyPlayer.walkSpeed=0;alleyPlayer.reach=0;alleyPlayer.holdUpperBody=false;alleyPlayer.gameObject.SetActive(false);}
+            if(alleyPlayer){alleyPlayer.walkSpeed=0;alleyPlayer.reach=0;alleyPlayer.seated=0;alleyPlayer.forwardLean=0;alleyPlayer.holdUpperBody=false;alleyPlayer.gameObject.SetActive(false);}
         }
         void StopAlleySequence(){
+            RestoreFirstPersonActors();
             StopAlleyPursuers();
             gateMotor.Stop();RestoreAlleyPlayer();alleyFilm=false;alleyActiveShot=null;if(injuryTracer)injuryTracer.gameObject.SetActive(false);
             if(previous&&previous.chapter&&previous.chapter.mingiActor){var actor=previous.chapter.mingiActor;actor.seated=0;actor.forwardLean=0;actor.leftContact=null;actor.rightContact=null;actor.holdUpperBody=false;}

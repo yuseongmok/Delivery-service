@@ -10,6 +10,10 @@ namespace DeliveryService.Yun.Audio
     [DisallowMultipleComponent]
     public sealed class GameplayAudio : MonoBehaviour
     {
+        public static SoundHandle SafehouseSound(SoundId id) => AudioManager.Instance ? AudioManager.Instance.Play(id) : SoundHandle.Invalid;
+        public static SoundHandle FarewellSound(SoundId id, Vector3 position) => AudioManager.Instance ? AudioManager.Instance.PlayAt(id, position) : SoundHandle.Invalid;
+        // Cinematic score and subjective heartbeat use the library's 2D placement.
+        public static SoundHandle FarewellTrack(SoundId id) => AudioManager.Instance ? AudioManager.Instance.Play(id) : SoundHandle.Invalid;
         public static SoundHandle StartShopDefenseMusic() => AudioManager.Instance ? AudioManager.Instance.Play(SoundId.ShopDefenseMusic) : SoundHandle.Invalid;
         public static SoundHandle StartShopArrivalMusic() => AudioManager.Instance ? AudioManager.Instance.Play(SoundId.ShopArrivalMusic) : SoundHandle.Invalid;
         public static void ShopDefenseWarning(){if(AudioManager.Instance)AudioManager.Instance.Play(SoundId.ShopDefenseWarning);}

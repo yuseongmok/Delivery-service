@@ -578,6 +578,7 @@ namespace DeliveryService.Yun
                 if(manager.enabled){suspendedPopulation.Add(manager);manager.enabled=false;}
             foreach(var npc in FindObjectsByType<NPCControl>(FindObjectsSortMode.None))
             {
+                if(farewellRoot && npc.transform.IsChildOf(farewellRoot.transform))continue;
                 var combat=npc.GetComponent<CitizenCombat>();
                 if(combat && combat.transform.IsChildOf(transform) || npc.GetComponent<AftermathActor>()==previous.chapter.mingiActor || npc.transform.IsChildOf(player.transform))continue;
                 hiddenCivilians.Add(npc.gameObject);npc.gameObject.SetActive(false);
@@ -664,18 +665,29 @@ namespace DeliveryService.Yun
             }
             if (dialogueSpeaker && conversationCamera && conversationCamera.enabled)
                 FrameSpeaker(framedDialogue);
+            if(alleyFilm && conversationCamera){
+                if(Time.time>=nextPopulationCheck){HideCivilians();nextPopulationCheck=Time.time+.5f;}
+                UpdateSupportView();if(alleyActiveShot)Shot(alleyActiveShot);
+            }
+            PoseFarewellEyeContact();PoseSafehouse();
+            if (FarewellRunning && alleyActiveShot && conversationCamera)
+            {
+                PoseFarewellWeapons();
+                Shot(alleyActiveShot);
+                WoundedFarewellCamera();
+            }
             // The shared white overlay already owns the hint during captivity.
             // Chapter-local hints must not be drawn over it.
             var legacyHint = previous ? previous.chapter.skipHint : null;
             if (legacyHint)
             {
                 if (!hintCaptured) { originalHintEnabled = legacyHint.enabled; hintCaptured = true; }
-                legacyHint.enabled = originalHintEnabled && !StoryCutscene.Active;
+                legacyHint.enabled = originalHintEnabled && !StoryCutscene.Active && !farewellHideControls;
                 legacyHint.color = Color.white;
             }
             if (dialogueHint)
             {
-                dialogueHint.enabled = dialogueRoot.activeSelf; dialogueHint.color = Color.white;
+                dialogueHint.enabled = dialogueRoot.activeSelf && !farewellHideControls; dialogueHint.color = Color.white;
                 if(dialogueRoot.activeSelf)
                 {
                     dialogueHint.gameObject.SetActive(true); dialogueHint.text=StoryCutscene.Hint;
@@ -734,6 +746,7 @@ namespace DeliveryService.Yun
         }
         void OnDisable()
         {
+            StopFarewell();
             StopAlleySequence();
             StopRearEscape();
             StopBattlePresentation();
