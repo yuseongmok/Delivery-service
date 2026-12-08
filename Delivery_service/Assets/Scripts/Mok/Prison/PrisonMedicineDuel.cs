@@ -93,7 +93,7 @@ namespace DeliveryService.Mok
             var keyboard=Keyboard.current;
             if(Current==Phase.Lost){if(keyboard!=null&&keyboard.enterKey.wasPressedThisFrame)retryRequested=true;return;}
             if(Current==Phase.Ready){if(Age>=2)NextAttack();return;}
-            bool q=keyboard!=null&&keyboard.qKey.wasPressedThisFrame,e=keyboard!=null&&keyboard.rKey.wasPressedThisFrame;
+            bool q=keyboard!=null&&keyboard.qKey.wasPressedThisFrame,e=keyboard!=null&&keyboard.eKey.wasPressedThisFrame;
             if(Current==Phase.Tell&&(q||e))TryDodge(q==e?0:q?-1:1);
             // 회피 성공 뒤 자동 반격. 마우스 연타로 판정을 건너뛸 수 없다.
             if(Current==Phase.Tell&&Age>=TellDuration){

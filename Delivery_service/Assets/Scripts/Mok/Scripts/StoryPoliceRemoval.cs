@@ -2,7 +2,7 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 namespace DeliveryService.Mok
 {
-    // 찐시티의 경찰·수배·숨기 시스템은 도전모드에서만 쓰고 스토리에서는 씬 로드 직후 제거한다.
+    // 찐시티의 경찰·수배·숨기·도둑 시스템은 도전모드에서만 쓰고 스토리에서는 씬 로드 직후 제거한다.
     static class StoryPoliceRemoval
     {
         const string CityScene = "JJinCity";
@@ -19,6 +19,7 @@ namespace DeliveryService.Mok
             {
                 // Start 전에 즉시 지워 경찰 생성·수배 UI가 한 프레임도 동작하지 않게 한다.
                 foreach (var m in root.GetComponentsInChildren<PoliceManager>(true)) if (m) Object.DestroyImmediate(m.gameObject);
+                foreach (var m in root.GetComponentsInChildren<RobberyManager>(true)) if (m) Object.DestroyImmediate(m.gameObject); // 도둑도 도전모드 전용
                 foreach (var c in root.GetComponentsInChildren<WantedHUD>(true)) Object.DestroyImmediate(c);
                 foreach (var c in root.GetComponentsInChildren<PlayerHiding>(true)) Object.DestroyImmediate(c);
                 foreach (var c in root.GetComponentsInChildren<HidingDumpster>(true)) Object.DestroyImmediate(c);

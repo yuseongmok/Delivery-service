@@ -452,7 +452,7 @@ namespace DeliveryService.Mok
         }
 
         // 화면 가운데보다 조금 위에 큰 글씨로 띄우고 암전보다 앞에 그린다.
-        private static Text FailureBanner(string message)
+        internal static Text FailureBanner(string message)
         {
             var go = new GameObject("미션 실패 표시");
             var canvas = go.AddComponent<Canvas>();

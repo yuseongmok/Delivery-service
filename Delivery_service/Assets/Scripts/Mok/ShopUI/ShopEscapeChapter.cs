@@ -257,6 +257,11 @@ namespace DeliveryService.Mok
             companion.StopGuide();
         }
 
+        public void RestoreInjury()
+        {
+            companion.RestoreInjury();
+        }
+
         public void StartInjury()
         {
             companion.StartInjury();

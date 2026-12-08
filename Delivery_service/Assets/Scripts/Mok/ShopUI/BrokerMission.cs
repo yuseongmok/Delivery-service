@@ -90,11 +90,17 @@ public sealed class BrokerMission : MonoBehaviour {
   UpdateMarker();
  }
  void FacePlayer(){Vector3 d=player.transform.position-broker.position;d.y=0;if(d.sqrMagnitude>.1f&&d.sqrMagnitude<144)broker.rotation=Quaternion.RotateTowards(broker.rotation,Quaternion.LookRotation(d),Time.deltaTime*180);}
+ bool passThrough;
  void Follow(){
   if(passenger&&passenger.IsRiding)return;
   if(passenger&&passenger.TryBoard(player.RiddenBike)){subtitle.text="실장: 탔어! 출발해!";messageUntil=Time.time+4;return;}
   if(!guide.enabled||!guide.isOnNavMesh){Fail("실장이 이동할 길을 잃었습니다.");return;}
+  // 좁은 구석에서 실장이 플레이어 앞을 막지 않게 몸끼리는 통과하고, 너무 가까우면 뒤로 비켜선다.
+  if(!passThrough){var body=player.GetComponent<CharacterController>();if(body)foreach(var c in broker.GetComponentsInChildren<Collider>())Physics.IgnoreCollision(body,c,true);passThrough=true;}
   float gap=Vector3.Distance(player.transform.position,broker.position);guide.speed=followSpeed;guide.stoppingDistance=2;
+  if(gap<1.5f&&!player.IsDown&&!player.RiddenBike){var away=broker.position-player.transform.position;away.y=0;if(away.sqrMagnitude<.01f)away=-player.transform.forward;
+   if(Time.time>=repath&&NavMesh.SamplePosition(broker.position+away.normalized*2.5f,out var aside,2,NavMesh.AllAreas)){repath=Time.time+.3f;guide.stoppingDistance=.2f;guide.isStopped=false;guide.SetDestination(aside.position);}
+   if(animator){animator.speed=1;animator.SetFloat("MoveSpeed",guide.velocity.magnitude,.12f,Time.deltaTime);}return;}
   guide.isStopped=gap<2.2f||player.IsDown;
   if(!guide.isStopped&&Time.time>=repath){repath=Time.time+.3f;if(player.RiddenBike)MountedTargetPath.Set(guide,player.transform.position);else if(NavMesh.SamplePosition(player.transform.position,out var hit,4,NavMesh.AllAreas))guide.SetDestination(hit.position);}
   if(animator){animator.speed=1;animator.SetFloat("MoveSpeed",guide.velocity.magnitude,.12f,Time.deltaTime);}

@@ -83,7 +83,8 @@ public sealed class CitizenCombat : MonoBehaviour {
     }
     float protectedRecoveryUntil;
     bool ReceiveProtectedHit(Vector3 direction){if(npc.IsDead||npc.IsKnockedDown||Time.time<protectedRecoveryUntil)return false;punching=false;GetComponent<ParkCoverActor>().Stop();if(!GetComponent<StunStars>())gameObject.AddComponent<StunStars>();npc.KnockDown(direction,4);StartCoroutine(ProtectedGetUp());return true;}
-    IEnumerator ProtectedGetUp(){yield return new WaitForSeconds(2f);while(!npc.IsDead&&!npc.RecoverFromKnockDown())yield return new WaitForSeconds(.3f);protectedRecoveryUntil=Time.time+1.5f;nextPunch=Time.time+1;repath=0;}
+    // 공원 총격전에서 맞은 조직원은 쓰러진 뒤 사라진다(숨어만 있으면 포위되도록 수를 줄일 수단).
+    IEnumerator ProtectedGetUp(){yield return new WaitForSeconds(2f);if(missionEnemy&&ParkEscapeSequence.Protects(this)){Destroy(gameObject);yield break;}while(!npc.IsDead&&!npc.RecoverFromKnockDown())yield return new WaitForSeconds(.3f);protectedRecoveryUntil=Time.time+1.5f;nextPunch=Time.time+1;repath=0;}
     // 탈출 차량에 부딪힌 임무 조직원만 체력을 차감한다. 시민 사고에는 적용하지 않는다.
     public void ReceiveEscapeImpact(int damage,Vector3 direction){
         if(!missionEnemy||Health<=0||npc.IsDead)return;

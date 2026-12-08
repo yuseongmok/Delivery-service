@@ -23,7 +23,8 @@ public sealed class StockAlerts : MonoBehaviour {
         emergencies.Add($"{StockCatalog.Names[article.company]} {(article.priceChange>0?"급등":"급락")} {article.priceChange*100:+0.0;-0.0;0.0}%");
     }
     void Round(){
-        if(PrisonFeaturePolicy.Active){emergencies.Clear();remaining=0;return;}
+        // 스토리 모드에서는 뉴스 팝업을 띄우지 않는다(뉴스 자체는 핸드폰·PC에서 볼 수 있다).
+        if(PrisonFeaturePolicy.Active||!GameModeSession.IsChallenge){emergencies.Clear();remaining=0;return;}
         emergency=emergencies.Count>0;
         message=emergency?"긴급 시세 알림\n"+string.Join(" · ",emergencies):"새 기업 뉴스가 도착했습니다\n핸드폰 · 매장 PC에서 확인";
         emergencies.Clear();remaining=emergency?7:4;

@@ -9,6 +9,8 @@ public class NPCControl : MonoBehaviour
     [SerializeField] private float minSpeed = 0.2f;
     [SerializeField] private float maxSpeed = 0.3f;
     [SerializeField] private float baseSpeedForAnim = 1.5f;
+    // 씬에 저장된 배회 속도(0.8~1m/s)가 걷기 애니메이션 보폭보다 느려 발이 미끄러졌다. 이동과 애니메이션 기준을 같은 비율로 올린다.
+    private const float WalkScale = 1.5f;
 
     [Header("이동 설정")]
     [SerializeField] private float wanderRadius = 15f;
@@ -31,6 +33,9 @@ public class NPCControl : MonoBehaviour
     private Rigidbody[] ragdollRig;
     private Collider[] ragdollCol;
     private float timer;
+    // 실제로 움직인 속도. 막혀서 제자리걸음하거나 위치 보정으로 튀는 경우를 애니메이션·경로에 반영한다.
+    private Vector3 lastFramePosition;
+    private float actualSpeed, stuckTime;
     private float currentWaitTime;
     private bool isDead = false;
 
@@ -106,6 +111,8 @@ public class NPCControl : MonoBehaviour
     {
         agent = GetComponent<NavMeshAgent>();
         anim = GetComponent<Animator>();
+        // 프리팹 다수가 Root Motion이 켜져 있어 NavMeshAgent와 이동을 다투며 제자리걸음·순간이동이 생긴다. 이동은 에이전트만 담당한다.
+        if (anim != null) anim.applyRootMotion = false;
         mainCollider = GetComponent<Collider>();
         ragdollRig = GetComponentsInChildren<Rigidbody>();
         ragdollCol = GetComponentsInChildren<Collider>();
@@ -134,10 +141,14 @@ public class NPCControl : MonoBehaviour
         if (ExternalControl && areaMaskCaptured && agent != null && agent.areaMask != defaultAreaMask) agent.areaMask = defaultAreaMask;
         if (isDead || IsKnockedDown || ExternalControl) return;
 
+        TrackActualSpeed();
         UpdateAnimation();
 
         if (agent != null && agent.isActiveAndEnabled && agent.isOnNavMesh)
         {
+            // 목적지가 남았는데 2초 넘게 거의 못 움직이면(다른 NPC·장애물에 막힘) 새 목적지를 잡는다.
+            if (!agent.pathPending && agent.remainingDistance > agent.stoppingDistance + .5f && actualSpeed < .15f) stuckTime += Time.deltaTime; else stuckTime = 0f;
+            if (stuckTime > 2f) { stuckTime = 0f; agent.ResetPath(); SetNewRandomDestination(); return; }
             if (!agent.pathPending)
             {
                 if (agent.pathStatus == NavMeshPathStatus.PathInvalid || agent.pathStatus == NavMeshPathStatus.PathPartial)
@@ -216,6 +227,16 @@ public class NPCControl : MonoBehaviour
         }
     }
 
+    private void TrackActualSpeed()
+    {
+        Vector3 position = transform.position;
+        float dt = Mathf.Max(Time.deltaTime, 0.0001f);
+        // 순간 보정(Warp)으로 생긴 큰 이동은 걷기 속도로 치지 않는다.
+        float measured = Mathf.Min((position - lastFramePosition).magnitude / dt, agent != null ? agent.speed * 1.5f : 3f);
+        lastFramePosition = position;
+        actualSpeed = Mathf.Lerp(actualSpeed, measured, 1f - Mathf.Exp(-dt * 8f));
+    }
+
     private void UpdateAnimation()
     {
         if (anim == null) return;
@@ -223,8 +244,9 @@ public class NPCControl : MonoBehaviour
         bool isMoving = false;
         if (agent != null && agent.isActiveAndEnabled && agent.isOnNavMesh)
         {
-            isMoving = agent.velocity.sqrMagnitude > 0.05f && agent.remainingDistance > agent.stoppingDistance;
-            anim.speed = isMoving ? agent.speed / baseSpeedForAnim : 1f;
+            // 에이전트 속도가 아니라 실제 이동 속도로 걷기를 판단해야 막혔을 때 제자리걸음하지 않는다.
+            isMoving = actualSpeed > 0.25f && agent.remainingDistance > agent.stoppingDistance;
+            anim.speed = isMoving ? Mathf.Clamp(actualSpeed, 0.5f, agent.speed) / (baseSpeedForAnim * WalkScale) : 1f;
         }
         else
         {
@@ -318,7 +340,7 @@ public class NPCControl : MonoBehaviour
         if (foundValidPoint)
         {
             float randomSpeed = UnityEngine.Random.Range(minSpeed, maxSpeed);
-            agent.speed = randomSpeed;
+            agent.speed = randomSpeed * WalkScale;
             agent.areaMask = offRoadFound ? offRoadMask : baseMask;
             if (!offRoadFound || !agent.SetPath(offRoadPath)) { agent.areaMask = baseMask; agent.SetDestination(targetPoint); }
         }

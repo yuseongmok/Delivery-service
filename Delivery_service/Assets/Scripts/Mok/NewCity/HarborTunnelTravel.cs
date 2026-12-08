@@ -25,11 +25,15 @@ namespace DeliveryService.Mok.NewCity
         [SerializeField] Vector3 bikeFallbackPosition;
         [SerializeField] Vector3 bikeFallbackEulerAngles;
 
-        bool loading;
+        bool loading, missionLooked;
+        MissionManager mission;
 
-        void OnTriggerEnter(Collider other)
+        // 스토리 미션이 터널 마커(서안골목으로 이동)를 띄우기 전에는 넘어가지 않는다. Stay라 마커가 뜰 때 이미 안에 있어도 이동한다.
+        void OnTriggerStay(Collider other)
         {
             if (loading) return;
+            if (!missionLooked) { mission = FindFirstObjectByType<MissionManager>(); missionLooked = true; }
+            if (mission && mission.isActiveAndEnabled && mission.State < MissionManager.MissionState.GoToDestination) return;
 
             var hitBike = other.GetComponentInParent<MotorcycleController>();
             bool isDrivenBike = hitBike != null && hitBike.isDriven;
@@ -48,6 +52,15 @@ namespace DeliveryService.Mok.NewCity
 
             loading = true;
             StartCoroutine(Travel(activeBike, hasBike));
+        }
+
+        // 발표용 치트: 터널을 지나지 않아도 바로 다음 도시로 이동한다.
+        public void DeveloperTravel()
+        {
+            if (loading || !Application.CanStreamedLevelBeLoaded(destinationScene)) return;
+            var bike = FindActiveOrNearbyBike();
+            loading = true;
+            StartCoroutine(Travel(bike, bike != null));
         }
 
         MotorcycleController FindActiveOrNearbyBike()

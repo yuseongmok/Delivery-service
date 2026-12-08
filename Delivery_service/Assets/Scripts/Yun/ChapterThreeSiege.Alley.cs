@@ -30,9 +30,17 @@ namespace DeliveryService.Yun
         public bool PlayerPushedDown {get;private set;}
         [Min(.5f)] public float pushFallSeconds=1.25f;
         [Min(.5f)] public float supportTravelSeconds=3.5f;
+        [Header("부축 손 위치 (민기 몸 기준 X=오른쪽, Y=위, Z=앞 · 미터) · 플레이 중 바꾸면 바로 반영")]
+        [Tooltip("민기 오른손: 플레이어 왼쪽 위팔 뼈에서 얼마나 떨어진 곳을 잡을지")]
+        public Vector3 mingiHandOffset=new Vector3(-.02f,.11f,-.06f);
+        [Tooltip("플레이어 왼손: 민기 척추(Spine, 허리 바로 위) 뼈에서 얼마나 떨어진 곳을 잡을지")]
+        public Vector3 playerHandOffset=new Vector3(.17f,0,-.09f);
         bool alleyFilm;
         Transform alleyActiveShot;
         readonly Dictionary<Renderer,bool> alleyHiddenPlayer=new Dictionary<Renderer,bool>();
+        // 플레이어 휴대폰 화면은 Renderer가 아닌 Canvas라 따로 숨긴다.
+        readonly Dictionary<Canvas,bool> alleyHiddenCanvas=new Dictionary<Canvas,bool>();
+        Transform supportShoulderGrip,supportWaistGrip;
         Audio.SoundHandle gateMotor=Audio.SoundHandle.Invalid;
 
         IEnumerator MingiInjury()
@@ -87,6 +95,24 @@ namespace DeliveryService.Yun
         void HideAlleyPlayer()
         {
             foreach(var renderer in player.GetComponentsInChildren<Renderer>(true)){alleyHiddenPlayer[renderer]=renderer.enabled;renderer.enabled=false;}
+            foreach(var canvas in player.GetComponentsInChildren<Canvas>(true)){alleyHiddenCanvas[canvas]=canvas.enabled;canvas.enabled=false;}
+            if(mingiPhone)mingiPhone.SetActive(false);
+        }
+        // 부축 손 위치: 두 관절 IK는 몸을 돌아 감을 수 없어, 반대쪽 어깨·등 뒤를 잡으면 팔이 목과 몸통을 뚫는다.
+        // 그래서 서로 가까운 쪽만 잡는다. 민기 오른손은 플레이어 왼어깨 위(조금 뒤), 플레이어 왼손은 민기 오른쪽 옆구리 뒤.
+        void PlaceSupportGrips(AftermathActor actor)
+        {
+            Transform Grip(ref Transform grip,string name,Transform bone,Vector3 world)
+            {
+                if(!grip)grip=new GameObject(name).transform;
+                grip.SetParent(bone,false);grip.position=world;return grip;
+            }
+            var pa=alleyPlayer.animator;var ma=actor.animator;
+            var shoulder=pa.GetBoneTransform(HumanBodyBones.LeftUpperArm);var hips=ma.GetBoneTransform(HumanBodyBones.Spine);
+            if(!shoulder||!hips){supportShoulderGrip=pa.GetBoneTransform(HumanBodyBones.LeftShoulder);supportWaistGrip=ma.GetBoneTransform(HumanBodyBones.Spine);return;}
+            var body=actor.transform;
+            Grip(ref supportShoulderGrip,"Mingi support shoulder grip",shoulder,shoulder.position+body.TransformVector(mingiHandOffset));
+            Grip(ref supportWaistGrip,"Player support waist grip",hips,hips.position+body.TransformVector(playerHandOffset)); // 척추는 상체 고정 대상이라 걸을 때 흔들리지 않는다.
         }
         IEnumerator SupportAndSeparate()
         {
@@ -107,8 +133,11 @@ namespace DeliveryService.Yun
             yield return null;
             for(float t=0;t<.15f&&!skip.Skipping;t+=Time.deltaTime){if(liftFade)liftFade.color=Color.Lerp(Color.black,liftColor,t/.15f);yield return null;}
             if(liftFade)liftFade.color=liftColor;stagingFade=false;
-            actor.rightContact=alleyPlayer.animator.GetBoneTransform(HumanBodyBones.LeftShoulder);
-            alleyPlayer.leftContact=actor.animator.GetBoneTransform(HumanBodyBones.Spine);alleyPlayer.reach=1;
+            PlaceSupportGrips(actor);
+            // 부축 자세(손 위치)가 걷기 애니메이션에 흔들리지 않도록 두 사람의 상체를 지금 자세로 고정한다.
+            actor.holdUpperBody=alleyPlayer.holdUpperBody=true;
+            actor.rightContact=supportShoulderGrip;
+            alleyPlayer.leftContact=supportWaistGrip;alleyPlayer.reach=1;
             for(float t=0;t<1&&!SkipAction();t+=Time.deltaTime){actor.seated=1-t;actor.reach=t;actor.forwardLean=Mathf.Lerp(32,22,t);yield return null;}
             actor.seated=0;actor.reach=1;actor.forwardLean=22;
             // The attacker sees the pair from the front entrance, never appearing at the rear door.
@@ -143,7 +172,7 @@ namespace DeliveryService.Yun
             stagingFade=false;
             yield return WalkSupported(gateInsideStand.position);
             State=Phase.GateSeparation;
-            actor.reach=0;actor.rightContact=null;alleyPlayer.reach=0;alleyPlayer.leftContact=null;
+            actor.reach=0;actor.rightContact=null;alleyPlayer.reach=0;alleyPlayer.leftContact=null;actor.holdUpperBody=alleyPlayer.holdUpperBody=false;
             alleyActiveShot=gatePushShot;Shot(gatePushShot);
             // Face-to-face contact before pushing; the player crosses while the gate is still open.
             actor.transform.SetPositionAndRotation(gateInsideStand.position,Quaternion.LookRotation(Vector3.left));
@@ -238,12 +267,13 @@ namespace DeliveryService.Yun
         }
         void RestoreAlleyPlayer(){
             foreach(var pair in alleyHiddenPlayer)if(pair.Key)pair.Key.enabled=pair.Value;alleyHiddenPlayer.Clear();
-            if(alleyPlayer){alleyPlayer.walkSpeed=0;alleyPlayer.reach=0;alleyPlayer.gameObject.SetActive(false);}
+            foreach(var pair in alleyHiddenCanvas)if(pair.Key)pair.Key.enabled=pair.Value;alleyHiddenCanvas.Clear();
+            if(alleyPlayer){alleyPlayer.walkSpeed=0;alleyPlayer.reach=0;alleyPlayer.holdUpperBody=false;alleyPlayer.gameObject.SetActive(false);}
         }
         void StopAlleySequence(){
             StopAlleyPursuers();
             gateMotor.Stop();RestoreAlleyPlayer();alleyFilm=false;alleyActiveShot=null;if(injuryTracer)injuryTracer.gameObject.SetActive(false);
-            if(previous&&previous.chapter&&previous.chapter.mingiActor){var actor=previous.chapter.mingiActor;actor.seated=0;actor.forwardLean=0;actor.leftContact=null;actor.rightContact=null;}
+            if(previous&&previous.chapter&&previous.chapter.mingiActor){var actor=previous.chapter.mingiActor;actor.seated=0;actor.forwardLean=0;actor.leftContact=null;actor.rightContact=null;actor.holdUpperBody=false;}
         }
     }
 }

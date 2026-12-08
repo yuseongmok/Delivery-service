@@ -67,7 +67,7 @@ namespace DeliveryService.Mok
         [Min(1)] public float viewDistance = 26f;
         [Range(10, 90)] public float viewHalfAngle = 55f;
         [Tooltip("무전 받는 동안 등을 돌리고 있는 시간(최소~최대)")]
-        public Vector2 radioAwaySeconds = new Vector2(4.5f, 6.5f);
+        public Vector2 radioAwaySeconds = new Vector2(2.5f, 4f);
         [Tooltip("중간에 돌아보는 시간")]
         [Min(.3f)] public float glanceSeconds = 1.8f;
         [Tooltip("보이고 있을 때 발각까지 걸리는 시간")]
@@ -218,7 +218,7 @@ namespace DeliveryService.Mok
             loop = gameObject.AddComponent<AudioSource>(); loop.playOnAwake = false; loop.loop = true; loop.spatialBlend = 0;
             ring = Tone("무전 호출음", new[] { 1250f, 0f, 1250f, 0f, 1250f }, .09f, .25f);
             radioChirp = Noise("무전 잡음", .35f, .5f, 2400f);
-            metal = Metal("셔터 쇳소리", 2.6f);
+            metal = Impact("철창 닫힘", 70f, .35f, .9f, 1); // 닫히는 순간 한 번만 둔탁하게 울린다
             knockClip = Impact("노크", 120f, .12f, .7f, 3);
             tire = Tire("타이어 마찰음", 1.6f);
             ropeDrop = Impact("밧줄 풀림", 260f, .08f, .35f, 1);
@@ -394,8 +394,27 @@ namespace DeliveryService.Mok
             yield break;
         }
 
+        // 시민 NPC가 철창 안쪽 골목으로 들어오지 못하게 닫힌 철창 자리를 길찾기에서 막는다.
+        // 추격 중 철창이 열려 있을 때만 풀어 부하의 길과 뒷문 거리 계산을 그대로 둔다.
+        UnityEngine.AI.NavMeshObstacle gateBlocker; bool gateBlockerTried;
+        void SyncGateBlocker()
+        {
+            if (!gateBlocker)
+            {
+                if (gateBlockerTried) return; gateBlockerTried = true;
+                if (!Gate || !Gate.parent) return;
+                var g = new GameObject("철창 NPC 출입 차단");
+                g.transform.SetParent(Gate.parent, false); g.transform.localPosition = Gate.localPosition; g.transform.localRotation = Quaternion.identity;
+                gateBlocker = g.AddComponent<UnityEngine.AI.NavMeshObstacle>();
+                gateBlocker.shape = UnityEngine.AI.NavMeshObstacleShape.Box; gateBlocker.carving = true;
+                gateBlocker.center = new Vector3(0, 1, 1.9f); gateBlocker.size = new Vector3(.4f, 2, 3.8f);
+            }
+            gateBlocker.enabled = State != Phase.Chase || gateClosed;
+        }
+
         void Update()
         {
+            SyncGateBlocker();
             // 납치 컷신이 카메라를 옮기기 전, 평소 조작 중의 카메라 위치를 계속 기억해 둔다.
             // (전술 자세 피벗이 실행 중에 카메라 위에 끼어들므로 씬 시작 값은 쓰지 않는다.)
             if (State == Phase.Idle && chapter && player && player.gameObject.activeInHierarchy && View
@@ -623,10 +642,10 @@ namespace DeliveryService.Mok
             gateClosing = true;
             // 부하가 아직 철창 앞쪽이면 막힌다. 이미 지나왔으면 닫아도 소용없다.
             guardBlocked = !guardReleased || !guard || !PastGate(guard.transform.position);
-            if (sfx && metal) sfx.PlayOneShot(metal, .5f * SuppliedAudio.Volume);
             var from = Gate.localRotation;
             for (float t = 0; t < gateCloseSeconds; t += Time.deltaTime) { Gate.localRotation = Quaternion.Slerp(from, Quaternion.identity, Mathf.SmoothStep(0, 1, t / gateCloseSeconds)); yield return null; }
             Gate.localRotation = Quaternion.identity; Physics.SyncTransforms();
+            if (sfx && metal) sfx.PlayOneShot(metal, SuppliedAudio.Volume);
             gateClosed = true; gateClosing = false;
             if (guardBlocked && State == Phase.Chase) Speak(gateBlockedLine);
             yield return new WaitForSeconds(2.5f);
@@ -801,6 +820,14 @@ namespace DeliveryService.Mok
             SetObjective(onSiege != null && onSiege.GetPersistentEventCount() > 0 ? "" : "포위된 매장 · 민기와 함께 버티기 (다음 장면 연결 예정)");
             SetGameplay(true, true);
             yield return Fade(1, 0, .8f);
+        }
+
+        // 발표용 치트: 잠입은 스위치를 누른 장면으로, 추격은 뒷문 장면으로 넘긴다. 연출 중에는 쓰지 않는다.
+        public bool DeveloperComplete()
+        {
+            if (State == Phase.Stealth && !pressing) { StartCoroutine(PressSwitch()); return true; }
+            if (State == Phase.Chase) { if (gateRoutine != null) { StopCoroutine(gateRoutine); gateRoutine = null; } StartCoroutine(BackDoor()); return true; }
+            return false;
         }
 
         // ───────── 공통 ─────────
@@ -1074,19 +1101,6 @@ namespace DeliveryService.Mok
         {
             int rate = 22050, n = Mathf.RoundToInt(seconds * rate); var data = new float[n]; var rnd = new System.Random(7); float lp = 0;
             for (int i = 0; i < n; i++) { float x = (float)(rnd.NextDouble() * 2 - 1); lp += (x - lp) * Mathf.Clamp01(band / rate * 6); float env = Mathf.Min(1, i / (rate * .02f)) * Mathf.Clamp01((n - i) / (rate * .08f)); data[i] = (x - lp) * env * volume * .5f; }
-            var clip = AudioClip.Create(name, n, 1, rate, false); clip.SetData(data, 0); return clip;
-        }
-        static AudioClip Metal(string name, float seconds)
-        {
-            int rate = 22050, n = Mathf.RoundToInt(seconds * rate); var data = new float[n]; var rnd = new System.Random(11);
-            for (int i = 0; i < n; i++)
-            {
-                float t = i / (float)rate;
-                float clank = Mathf.Exp(-((t * 9f) % 1f) * 9f); // 슬랫이 감기며 덜컹거린다
-                float ring = Mathf.Sin(2 * Mathf.PI * 410 * t) * .4f + Mathf.Sin(2 * Mathf.PI * 1230 * t) * .2f + Mathf.Sin(2 * Mathf.PI * 2710 * t) * .1f;
-                float grit = (float)(rnd.NextDouble() * 2 - 1) * .35f;
-                data[i] = (ring + grit) * (.25f + clank * .75f) * .35f;
-            }
             var clip = AudioClip.Create(name, n, 1, rate, false); clip.SetData(data, 0); return clip;
         }
         static AudioClip Impact(string name, float freq, float seconds, float volume, int count)

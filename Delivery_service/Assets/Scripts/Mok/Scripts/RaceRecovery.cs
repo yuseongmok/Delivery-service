@@ -22,6 +22,8 @@ namespace DeliveryService.Mok
         {
             if (!race.IsRaceActive || race.ShowingResult) { StopTracking(); return; }
             if (!bike) bike = FindFirstObjectByType<MotorcycleController>();
+            // 결승 체크포인트를 밟으면 바로 내리게 하고, 결과가 나올 때까지 다시 타면 즉시 내리게 한다.
+            if (bike && race.DrivingStarted && race.PlayerFinished && bike.isDriven) { StopTracking(); bike.ExitBike(); return; }
             // 내구도가 바닥나면 오토바이가 움직이지 않으므로 수리 후 레이스를 처음부터 다시 시작한다.
             var durability = bike ? bike.durabilitySystem : null;
             if (bike && race.DrivingStarted && durability && durability.currentDurability <= 0)

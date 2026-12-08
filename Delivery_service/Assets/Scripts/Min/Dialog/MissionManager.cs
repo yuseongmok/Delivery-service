@@ -480,6 +480,28 @@ namespace DeliveryService.Mok
             UpdateMarkerUI();
         }
 
+        // 발표용 치트: 지금 단계를 끝내고 다음 단계로 넘긴다. 컷신 중이면 컷신을 끝낸다.
+        public bool DeveloperComplete()
+        {
+            if (IsInCutscene) { FinishActiveCutscene(); return true; }
+            if (currentState == MissionState.DeliverPizza)
+            {
+                ResolvePlayerReferences();
+                if (playerInventory != null)
+                {
+                    if (playerInventory.HasPackagedPizzas()) playerInventory.ClearPackagedPizzas();
+                    else if (playerInventory.HasPizza()) { GameObject pizzaObj = playerInventory.RemovePizza(); if (pizzaObj != null) Destroy(pizzaObj); }
+                }
+                currentState = MissionState.ReturnToMingi;
+            }
+            else if (currentState == MissionState.ReturnToMingi) currentState = nextTarget != null ? MissionState.GoToDestination : MissionState.Completed;
+            else if (currentState == MissionState.GoToDestination) currentState = MissionState.Completed;
+            else return false;
+            UpdateObjectiveUI();
+            UpdateMarkerUI();
+            return true;
+        }
+
         private void CompleteMission()
         {
             currentState = MissionState.Completed;

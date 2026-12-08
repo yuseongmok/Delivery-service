@@ -335,7 +335,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 325cd338fe50d58418fcbd7b8aec17ba, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::RacerCarAI
-  moveSpeed: 13
+  moveSpeed: 17
   rotateSpeed: 6
   waypointReachDistance: 4
 --- !u!1 &166256

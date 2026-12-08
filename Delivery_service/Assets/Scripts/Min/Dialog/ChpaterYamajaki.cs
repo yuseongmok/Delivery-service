@@ -299,6 +299,16 @@ public class ChpaterYamajaki : MonoBehaviour
     Coroutine missionRoutine;
     bool messageSent;
 
+    // 발표용 치트: 진행 중인 배달(마지막 주문은 문자 확인까지)을 완료 처리한다. 다음 미션은 평소처럼 이어진다.
+    bool developerSkip;
+    public bool DeveloperComplete()
+    {
+        if (currentMission < 0 || StateOf(currentMission) != MissionState.Running) return false;
+        if (stage != Stage.Deliver && stage != Stage.WaitMessage && stage != Stage.ReadMessage && stage != Stage.GoToFinal) return false;
+        developerSkip = true;
+        return true;
+    }
+
     MissionState StateOf(int i)
     {
         if (missionStates == null || missionStates.Length != MissionCount) missionStates = new MissionState[MissionCount];
@@ -635,7 +645,7 @@ public class ChpaterYamajaki : MonoBehaviour
 
         // 피자를 챙기지 않았으면(손·배달통이 비었고 카운터에 피자가 있으면) 먼저 카운터의 피자를 가리킨다.
         int guiding = -1;
-        while (!target.Delivered)
+        while (!target.Delivered && !developerSkip)
         {
             bool pickUp = pizzaPickup && pizzaPickup.PackedCount > 0 && !inventory.HasPackagedPizzas() && !inventory.HasPizza() && (!bikeStorage || bikeStorage.StoredCount == 0);
             if (guiding != (pickUp ? 0 : 1))
@@ -655,6 +665,7 @@ public class ChpaterYamajaki : MonoBehaviour
             }
             yield return null;
         }
+        developerSkip = false;
         target.Accepting = false;
         SetStopActive(stop, false);
         ClearGuide();
@@ -666,7 +677,7 @@ public class ChpaterYamajaki : MonoBehaviour
     IEnumerator MingiMessage()
     {
         stage = Stage.WaitMessage;
-        yield return WaitScaled(messageDelay);
+        for (float t = 0; t < messageDelay && !developerSkip; t += Time.deltaTime) yield return null;
 
         stage = Stage.ReadMessage;
         SetActive(dinnerSlices, true);
@@ -678,8 +689,8 @@ public class ChpaterYamajaki : MonoBehaviour
         SetObjective($"{messageSender}의 문자 · 휴대폰으로 확인하기");
 
         // 연락함에서 읽을 때까지 기다리고, 다 읽은 화면이 바로 지도에 덮이지 않게 휴대폰을 닫을 때까지 다음 안내를 미룬다.
-        while (message != null && !message.read) yield return null;
-        while (phone && phone.IsPhoneOpen() && !IsRiding()) yield return null;
+        while (message != null && !message.read && !developerSkip) yield return null;
+        while (phone && phone.IsPhoneOpen() && !IsRiding() && !developerSkip) yield return null;
     }
 
     // ───────── 4·5. 마지막 주문: 카운터에서 피자 → 오토바이 → 골목 ─────────
@@ -726,6 +737,8 @@ public class ChpaterYamajaki : MonoBehaviour
     IEnumerator Abduction()
     {
         stage = Stage.Abducted;
+        // 뒤통수를 맞는 순간 플레이어에게 시비가 붙은 시민을 평소 상태로 되돌린다.
+        foreach (var citizen in FindObjectsByType<DeliveryService.Mok.CitizenCombat>(FindObjectsSortMode.None)) citizen.ResetAfterArrest();
         var cam = player ? player.GetComponentInChildren<Camera>(true) : null;
         if (!cam) { onFinalArrived?.Invoke(); yield break; }
 

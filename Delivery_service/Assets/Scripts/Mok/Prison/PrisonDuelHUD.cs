@@ -20,7 +20,7 @@ public sealed class PrisonDuelHUD : MonoBehaviour {
  float bottom=Screen.height-82*s;Label(new Rect(38*s,bottom-29*s,180*s,25*s),"버틸 수 있는 체력",14,cream);
  int count=Mathf.CeilToInt((float)duel.settings.playerHealth/duel.settings.enemyDamage);count=Mathf.Clamp(count,1,12);
  for(int i=0;i<count;i++){float remaining=Mathf.Clamp01((float)duel.PlayerHealth/duel.settings.enemyDamage-i);Fill(new Rect((38+i*32)*s,bottom,26*s,12*s),ink,true);if(remaining>0)Fill(new Rect((40+i*32)*s,bottom+2*s,22*s*remaining,8*s),new Color(.77f,.86f,.73f),true);}
- if(duel.Current==PrisonMedicineDuel.Phase.Ready){float alpha=Mathf.Clamp01((2-duel.Age)*2);Label(new Rect(Screen.width*.23f,Screen.height*.76f,Screen.width*.54f,50*s),"← Q       회피       R →",25,new Color(cream.r,cream.g,cream.b,alpha),TextAnchor.MiddleCenter);}
+ if(duel.Current==PrisonMedicineDuel.Phase.Ready){float alpha=Mathf.Clamp01((2-duel.Age)*2);Label(new Rect(Screen.width*.23f,Screen.height*.76f,Screen.width*.54f,50*s),"← Q       회피       E →",25,new Color(cream.r,cream.g,cream.b,alpha),TextAnchor.MiddleCenter);}
  string message="";Color highlight=cream;
  if(duel.SlowRemaining>0)DrawPerfect(s);
  else if(duel.Current==PrisonMedicineDuel.Phase.Won)message="김정민 제압";

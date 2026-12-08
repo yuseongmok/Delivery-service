@@ -594,6 +594,22 @@ namespace DeliveryService.Yun
             credit -= pistolPrice; granted = true; progress = Stage.Complete;
             Talk(settlement, () => { Close(); StorySceneFade.FadeOutAndLoad("YamajakiChapter"); });
         }
+        // 발표용 치트: 고른 의뢰의 보상 무기를 주고 다음 장면(YamajakiChapter)으로 넘어간다.
+        // 아직 고르지 않았으면 권총 의뢰로 처리한다.
+        public bool DeveloperComplete()
+        {
+            if (handoffOnly || !Available || progress == Stage.Complete || progress == Stage.GatlingComplete) return false;
+            bool gatling = progress >= Stage.GatlingTravel;
+            StopAllCoroutines(); RestoreShake(); RestoreCarried(); movingBlocker = false; handingOver = false;
+            if (previewStage) previewStage.SetActive(false); if (chaseCamera) chaseCamera.enabled = false;
+            ui.SetActive(false); if (dialoguePanel) dialoguePanel.SetActive(false); screen = ScreenKind.None; Unlock();
+            var kind = gatling ? WeaponKind.Gatling : WeaponKind.Pistol;
+            var weapon = player ? player.GetComponent<PlayerWeapon>() : null;
+            if (weapon && WeaponCatalog.Model(kind)) weapon.Equip(kind);
+            purchasedWeapon = kind; granted = !gatling; progress = gatling ? Stage.GatlingComplete : Stage.Complete;
+            StorySceneFade.FadeOutAndLoad("YamajakiChapter");
+            return true;
+        }
         void Talk(string[] dialogue, Action completed)
         {
             lines = dialogue; line = 0; afterDialogue = completed;

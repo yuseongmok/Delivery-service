@@ -571,13 +571,16 @@ public class RacerNPCInteraction : MonoBehaviour
     private IEnumerator RotateDialogueLook()
     {
         Transform mainCamTransform = Camera.main != null ? Camera.main.transform : null;
+        // 대화 시작 위치를 고정해 두고 바라본다. 매 프레임 미세하게 보정되는 NPC 위치를 따라가면 화면이 떨린다.
+        Vector3 npcAnchor = transform.position;
+        Vector3 playerAnchor = playerTransform != null ? playerTransform.position : npcAnchor;
 
         while (isDialogueActive && playerTransform != null && !PoliceControl.IsArrestInProgress)
         {
             if (npcControl != null && (npcControl.IsDead || npcControl.IsKnockedDown)) yield break;
             if (playerCombat != null && playerCombat.IsDown) yield break;
 
-            Vector3 npcToPlayerDir = (playerTransform.position - transform.position).normalized;
+            Vector3 npcToPlayerDir = playerAnchor - npcAnchor;
             npcToPlayerDir.y = 0f;
             if (npcToPlayerDir.sqrMagnitude > 0.001f)
             {
@@ -585,7 +588,7 @@ public class RacerNPCInteraction : MonoBehaviour
                 transform.rotation = Quaternion.Slerp(transform.rotation, npcTargetRot, Time.deltaTime * rotateSpeed);
             }
 
-            Vector3 playerToNpcDir = (transform.position - playerTransform.position).normalized;
+            Vector3 playerToNpcDir = npcAnchor - playerAnchor;
             playerToNpcDir.y = 0f;
             if (playerToNpcDir.sqrMagnitude > 0.001f)
             {
@@ -595,7 +598,7 @@ public class RacerNPCInteraction : MonoBehaviour
 
             if (mainCamTransform != null)
             {
-                Vector3 npcEyePos = transform.position + Vector3.up * 1.5f;
+                Vector3 npcEyePos = npcAnchor + Vector3.up * 1.5f;
                 Vector3 camToNpcDir = (npcEyePos - mainCamTransform.position).normalized;
                 if (camToNpcDir.sqrMagnitude > 0.001f)
                 {

@@ -14,6 +14,16 @@ namespace DeliveryService.Mok
         [Range(0, 35)] public float forwardLean;
         public Transform lookTarget;
         [Range(0, 1)] public float lookWeight;
+        [Tooltip("켜는 순간의 상체 자세를 고정한다. 걷기 애니메이션 중에도 상체·팔이 흔들리지 않는다(다리만 걷는다).")]
+        public bool holdUpperBody;
+        static readonly HumanBodyBones[] UpperBones = {
+            HumanBodyBones.Spine, HumanBodyBones.Chest, HumanBodyBones.UpperChest, HumanBodyBones.Neck, HumanBodyBones.Head,
+            HumanBodyBones.LeftShoulder, HumanBodyBones.RightShoulder, HumanBodyBones.LeftUpperArm, HumanBodyBones.RightUpperArm,
+            HumanBodyBones.LeftLowerArm, HumanBodyBones.RightLowerArm, HumanBodyBones.LeftHand, HumanBodyBones.RightHand };
+        Transform[] heldBones; Quaternion[] heldPose; int heldFrame = -1;
+        // 서로의 뼈를 IK 목표로 잡는 배우들이 있어, 누구의 IK든 돌기 전에 고정 중인 모든 배우의 상체를 먼저 되돌린다.
+        static readonly System.Collections.Generic.List<AftermathActor> Holding = new System.Collections.Generic.List<AftermathActor>();
+        void OnDisable() { Holding.Remove(this); heldBones = null; }
 
         void Update()
         {
@@ -24,6 +34,8 @@ namespace DeliveryService.Mok
         void LateUpdate()
         {
             if (!animator || !animator.isHuman) return;
+            for (int i = Holding.Count - 1; i >= 0; i--) if (i < Holding.Count && Holding[i]) Holding[i].HoldUpperBody();
+            HoldUpperBody();
             if (forwardLean > 0)
             {
                 var spine = animator.GetBoneTransform(HumanBodyBones.Spine);
@@ -54,6 +66,25 @@ namespace DeliveryService.Mok
                     if (hand && lower) hand.rotation = Quaternion.AngleAxis(rightHandRoll * reach, (hand.position - lower.position).normalized) * hand.rotation;
                 }
             }
+        }
+
+        // 기울기·시선·IK보다 먼저 애니메이션이 만든 상체 회전을 고정 자세로 되돌린다.
+        // 골반 기준이 아니라 캐릭터 루트 기준으로 저장해야 걷기의 골반 비틀림·흔들림이 상체로 전해지지 않는다.
+        void HoldUpperBody()
+        {
+            if (!holdUpperBody) { if (heldBones != null) { heldBones = null; Holding.Remove(this); } return; }
+            if (heldFrame == Time.frameCount || !animator || !animator.isHuman) return;
+            heldFrame = Time.frameCount;
+            var root = Quaternion.Inverse(transform.rotation);
+            if (heldBones == null)
+            {
+                heldBones = new Transform[UpperBones.Length]; heldPose = new Quaternion[UpperBones.Length];
+                for (int i = 0; i < UpperBones.Length; i++) { heldBones[i] = animator.GetBoneTransform(UpperBones[i]); if (heldBones[i]) heldPose[i] = root * heldBones[i].rotation; }
+                Holding.Add(this);
+                return;
+            }
+            // 부모(척추)부터 차례로 되돌린다.
+            for (int i = 0; i < heldBones.Length; i++) if (heldBones[i]) heldBones[i].rotation = transform.rotation * heldPose[i];
         }
 
         void Turn(HumanBodyBones bone, Vector3 angles, float weight)

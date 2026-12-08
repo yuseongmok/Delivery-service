@@ -68,7 +68,15 @@ public sealed class StoryCutsceneOverlay : MonoBehaviour {
   var image=new GameObject(name,typeof(RectTransform),typeof(Image)).GetComponent<Image>();image.transform.SetParent(parent,false);image.color=Color.black;image.raycastTarget=false;
   var r=image.rectTransform;r.anchorMin=new Vector2(0,y);r.anchorMax=new Vector2(1,y);r.pivot=new Vector2(.5f,y);r.sizeDelta=new Vector2(0,86);r.anchoredPosition=Vector2.zero;return r;
  }
+ GameObject aimDot;bool hidAim;
+ // 컷신 동안 화면 가운데 조준점(Player/AimdotCanvas)을 숨기고, 숨겼던 경우에만 되돌린다.
+ void HideAimDot(bool cutscene){
+  if(cutscene&&!hidAim){if(!aimDot){var player=GameObject.FindGameObjectWithTag("Player");var t=player?player.transform.Find("AimdotCanvas"):null;aimDot=t?t.gameObject:null;}
+   if(aimDot&&aimDot.activeSelf){aimDot.SetActive(false);hidAim=true;}}
+  else if(!cutscene&&hidAim){if(aimDot)aimDot.SetActive(true);hidAim=false;}
+ }
  void LateUpdate(){
+  HideAimDot(StoryCutscene.Active);
   float target=StoryCutscene.Active?1:0;
   group.alpha=Mathf.MoveTowards(group.alpha,target,Time.unscaledDeltaTime*4);
  }

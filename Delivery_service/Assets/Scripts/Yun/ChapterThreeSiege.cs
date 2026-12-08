@@ -95,6 +95,8 @@ namespace DeliveryService.Yun
         [TextArea] public string[] openingLines = {
             "플레이어: 앞도 뒤도 막혔어.. 지금 나가면 바로 보여.",
             "민기: 셔터 내려. 준비한 것부터 꺼내자." };
+        [Tooltip("callLines 중 이 번호(0부터) 대사부터 민기가 휴대폰을 내린다. 기본은 \"서로 쏘게 만들고...\"")]
+        public int phoneDownLine = 6;
         [TextArea] public string[] callLines = {
             "민기: 좋은생각이 있어! 적은 적으로 막아야지..",
             "민기: 우린 아직 살아있다.",
@@ -330,6 +332,9 @@ namespace DeliveryService.Yun
         }
         void Update()
         {
+            // 부축 중에는 Inspector의 손 위치 값을 매 프레임 다시 적용해 플레이 중 조절할 수 있게 한다.
+            var supported = previous && previous.chapter ? previous.chapter.mingiActor : null;
+            if (supportShoulderGrip && supported && supported.rightContact == supportShoulderGrip) PlaceSupportGrips(supported);
             if (State == Phase.Idle || Time.timeScale <= 0) return;
             prompt.text = "";
             if (busy) return;
@@ -349,6 +354,7 @@ namespace DeliveryService.Yun
             }
             if (State == Phase.Defending)
             {
+                KeepPlayerInside();
                 TickBattle();
                 if(State!=Phase.Defending)return;
                 if(Time.time>=nextPopulationCheck) {HideCivilians();nextPopulationCheck=Time.time+.5f;}
@@ -366,6 +372,21 @@ namespace DeliveryService.Yun
                 else FillAttackers();
             }
         }
+        // 방어전 중에는 열린 정문 선을 넘어 밖으로 나가지 못하게 안쪽으로 되밀어 낸다.
+        // 충돌체를 쓰지 않으므로 총알(레이캐스트)은 그대로 정문을 통과한다.
+        [Tooltip("방어전 중 정문 선에서 안쪽으로 유지할 최소 거리(m)")]
+        public float defenseExitMargin = .4f;
+        void KeepPlayerInside()
+        {
+            if (!entranceShutter || !weaponPoint || !player || player.IsDown) return;
+            var inward = Vector3.ProjectOnPlane(entranceShutter.forward, Vector3.up).normalized;
+            if (Vector3.Dot(weaponPoint.position - entranceShutter.position, inward) < 0) inward = -inward;
+            float depth = Vector3.Dot(player.transform.position - entranceShutter.position, inward);
+            if (depth >= defenseExitMargin) return;
+            var push = inward * (defenseExitMargin - depth);
+            var controller = player.GetComponent<CharacterController>();
+            if (controller && controller.enabled) controller.Move(push); else player.transform.position += push;
+        }
         bool Near(Transform target)
         {
             if (!player.CanAct || Vector3.Distance(player.transform.position, target.position) > interactionReach) return false;
@@ -373,6 +394,20 @@ namespace DeliveryService.Yun
             if (Vector3.Dot(player.View.transform.forward, direction.normalized) < .5f) return false;
             return !Physics.Raycast(player.View.transform.position, direction.normalized, out var hit,
                 Mathf.Max(0, direction.magnitude - .15f), ~0, QueryTriggerInteraction.Ignore) || hit.transform.IsChildOf(target);
+        }
+        // 발표용 치트(Ctrl+Shift+F12 미션 완료): 지금 단계만 끝내고 다음 단계로 넘긴다. 연출 중(busy)에는 쓰지 않는다.
+        public bool DeveloperComplete()
+        {
+            if (busy || Time.timeScale <= 0) return false;
+            switch (State)
+            {
+                case Phase.Shutter: StartCoroutine(CloseShutters()); return true;
+                case Phase.Weapon: StartCoroutine(PrepareDefense()); return true;
+                case Phase.Defending: DefenseRemaining = 0; return true; // 다음 Update에서 도착 컷신으로 넘어간다.
+                case Phase.RearEscape: if (MingiWasShot) return false; busy = true; StartCoroutine(MingiInjury()); return true;
+                case Phase.MingiWounded: busy = true; StartCoroutine(SupportAndSeparate()); return true;
+                default: return false;
+            }
         }
         public void InteractCurrent()
         {
@@ -398,6 +433,18 @@ namespace DeliveryService.Yun
             State = Phase.Weapon; SetObjective("매장 방어 · 보관함에서 " + WeaponCatalog.Names[(int)selected] + " 꺼내기");
             yield return Release(); busy = false;
         }
+        // 통화 자세: 휴대폰을 귀 옆 뺨에 세워 화면이 얼굴을 향하게 하고(아래쪽 끝은 입 쪽), 오른손은 그 바깥에서 쥔다.
+        // 머리 뼈 축은 리그마다 달라 몸 방향 기준으로 잡고, 머리를 따라 움직이도록 머리 아래 접점에 둔다.
+        void PhoneAtEar(AftermathActor mingi)
+        {
+            var head = mingi.animator ? mingi.animator.GetBoneTransform(HumanBodyBones.Head) : null;
+            if (!head || !phoneContact || !mingiPhone) return;
+            var body = mingi.transform;
+            float ear = body.InverseTransformPoint(head.position).y + .06f;
+            var phone = body.TransformPoint(new Vector3(.13f, ear - .03f, .06f));
+            phoneContact.position = phone + body.right * .05f - body.up * .02f;
+            mingiPhone.transform.SetPositionAndRotation(phone, Quaternion.LookRotation(body.forward * .8f - body.up * .6f, -body.right));
+        }
         IEnumerator PrepareDefense()
         {
             busy = true; Lock();
@@ -409,12 +456,14 @@ namespace DeliveryService.Yun
             var weapon = player.GetComponent<PlayerWeapon>(); weapon.Equip(selected); weapon.GrantMissionAmmo(90);
             var mingi = previous.chapter.mingiActor;
             if (mingiPistol) mingiPistol.SetActive(false);
-            if (mingiPhone) mingiPhone.transform.localRotation = Quaternion.Euler(90, 0, 0);
             if (mingiPhone) mingiPhone.SetActive(true);
-            if (mingi) { mingi.rightContact = phoneContact; mingi.leftContact = null; mingi.reach = 1; }
-            State = Phase.Call; yield return Dialogue(callLines, false);
+            if (mingi) { PhoneAtEar(mingi); mingi.rightContact = phoneContact; mingi.leftContact = null; mingi.reach = 1; }
+            // 통화가 끝나는 대사부터는 휴대폰을 내리고 평소 자세로 말한다.
+            int hangUp = Mathf.Clamp(phoneDownLine, 0, callLines.Length);
+            State = Phase.Call; yield return Dialogue(callLines.Take(hangUp).ToArray(), false);
             if (mingiPhone) mingiPhone.SetActive(false);
             if (mingi) mingi.reach = 0;
+            yield return Dialogue(callLines.Skip(hangUp).ToArray(), false, false);
             yield return Dialogue(reopenLines, false, false);
             HideCivilians();
             SetBattleCoverVisible(true);

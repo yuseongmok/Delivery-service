@@ -50,6 +50,11 @@ namespace DeliveryService.Mok
         public ParkPoliceArrivalBehaviour policeArrival;
         private bool engagementReady;
         private float combatStarted;
+        [Header("포위 실패")]
+        [Tooltip("살아서 서 있는 조직원이 이 수 이상이면 포위당해 공원 총격전부터 다시 시작")] public int surroundLimit = 10;
+        [Tooltip("조직원 증원 간격(초)")] public float waveSeconds = 7;
+        public string surroundedLine = "결국 포위당했다";
+        private bool restarting;
         public float fightSeconds = 18;
         public float defendSeconds = 22;
         public float turnSeconds = 2.5f;
@@ -201,6 +206,11 @@ namespace DeliveryService.Mok
             if (Current == Beat.None || Current == Beat.Done)
             {
                 return false;
+            }
+
+            if (restarting)
+            {
+                return true;
             }
 
             if (ownsTraffic && Time.time >= nextTraffic)
@@ -420,6 +430,7 @@ namespace DeliveryService.Mok
             }
 
             injured = false;
+            restarting = false;
             GangReleased = false;
             nextAmmo = 0;
             parkRoute.Reset();
@@ -524,10 +535,17 @@ namespace DeliveryService.Mok
                 Mark(park, "민기에게 돌아가기");
             }
 
-            if (Time.time >= nextWave && combat.Waves < 3)
+            // 숨어만 있으면 조직원이 계속 불어나 포위된다. 쏴서 쓰러뜨린 조직원은 사라진다.
+            if (Time.time >= nextWave)
             {
-                nextWave = Time.time + 10;
+                nextWave = Time.time + waveSeconds;
                 combat.SpawnWave();
+            }
+
+            if (M.Enemies.Count(e => e && e.Health > 0 && !e.Npc.IsKnockedDown) >= surroundLimit)
+            {
+                StartCoroutine(SurroundedRestart());
+                return;
             }
 
             if (Current == Beat.Fight)
@@ -560,6 +578,47 @@ namespace DeliveryService.Mok
             }
 
             return;
+        }
+
+        private System.Collections.IEnumerator SurroundedRestart()
+        {
+            restarting = true;
+            combat.FreezeEnemies();
+            M.StoryControl(true);
+            M.cinema.transform.SetPositionAndRotation(Player.View.transform.position, Player.View.transform.rotation);
+            M.objective.text = "";
+            M.subtitle.text = "";
+            var label = VenueFinale.FailureBanner(surroundedLine);
+            M.fade.gameObject.SetActive(true);
+            for (float t = 0; t < 1.6f; t += Time.unscaledDeltaTime)
+            {
+                M.fade.color = new Color(0, 0, 0, Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.5f, 1.6f, t)));
+                yield return null;
+            }
+
+            M.fade.color = Color.black;
+            M.ClearStoryEnemies();
+            combat.Reset();
+            chapter.RestoreInjury();
+            injured = false;
+            engagementReady = false;
+            skippingCutscene = false;
+            M.PlacePlayer(park);
+            BeginLookBack();
+            yield return new WaitForSecondsRealtime(.6f);
+            if (label)
+            {
+                Destroy(label.transform.root.gameObject);
+            }
+
+            for (float t = 0; t < 1; t += Time.unscaledDeltaTime)
+            {
+                M.fade.color = new Color(0, 0, 0, 1 - t);
+                yield return null;
+            }
+
+            M.fade.gameObject.SetActive(false);
+            restarting = false;
         }
 
         private void TickWounded()
