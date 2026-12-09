@@ -106,14 +106,16 @@ namespace DeliveryService.Woong.Ch4
             canvasGo.transform.SetParent(transform, false);
             overlayCanvas = canvasGo.AddComponent<Canvas>();
             overlayCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            overlayCanvas.sortingOrder = 5200;
+            // GameSettingsPanel(400)과 SaveDialog(32000) 아래에 위치해 ESC 설정창과 Alt+F4 저장 팝업을 가리지 않는다.
+            overlayCanvas.sortingOrder = 220;
 
             var scaler = canvasGo.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920f, 1080f);
             scaler.matchWidthOrHeight = 0.5f;
 
-            Font font = Ch4SharedAssets.UIFont;
+            Font titleFont = Ch4SharedAssets.UIFont;
+            Font subtitleFont = Ch4SharedAssets.SubtitleFont;
 
             // 상단 검은 레터박스 바
             topBar = CreateRect(canvasGo.transform, "TopLetterbox", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f));
@@ -149,7 +151,7 @@ namespace DeliveryService.Woong.Ch4
             locTextRect.offsetMin = new Vector2(24f, 4f);
             locTextRect.offsetMax = new Vector2(-16f, -4f);
             locationHeaderText = locTextRect.gameObject.AddComponent<Text>();
-            locationHeaderText.font = font;
+            locationHeaderText.font = titleFont;
             locationHeaderText.fontStyle = FontStyle.Normal;
             locationHeaderText.fontSize = 25;
             locationHeaderText.alignment = TextAnchor.MiddleLeft;
@@ -158,35 +160,37 @@ namespace DeliveryService.Woong.Ch4
             locationBadgeRoot = locRect.gameObject;
             locationBadgeRoot.SetActive(false);
 
-            // 하단 자막 영역
-            var subRect = CreateRect(canvasGo.transform, "SubtitleArea", new Vector2(0.12f, 0f), new Vector2(0.88f, 0f), new Vector2(0.5f, 0f));
-            subRect.anchoredPosition = new Vector2(0f, 18f);
-            subRect.sizeDelta = new Vector2(0f, 134f);
+            // 하단 자막 영역 (JJinCity 스토리 자막과 동일한 NanumGothic 타이포그래피)
+            var subRect = CreateRect(canvasGo.transform, "SubtitleArea", new Vector2(0.10f, 0f), new Vector2(0.90f, 0f), new Vector2(0.5f, 0f));
+            subRect.anchoredPosition = new Vector2(0f, 16f);
+            subRect.sizeDelta = new Vector2(0f, 138f);
             subtitleRoot = subRect.gameObject;
 
             var spkRect = CreateRect(subRect, "Speaker", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f));
             spkRect.anchoredPosition = new Vector2(0f, -2f);
-            spkRect.sizeDelta = new Vector2(0f, 36f);
+            spkRect.sizeDelta = new Vector2(0f, 34f);
             speakerText = spkRect.gameObject.AddComponent<Text>();
-            speakerText.font = font;
+            speakerText.font = subtitleFont;
             speakerText.fontStyle = FontStyle.Normal;
-            speakerText.fontSize = 26;
+            speakerText.fontSize = 24;
+            speakerText.lineSpacing = 1.15f;
             speakerText.alignment = TextAnchor.MiddleCenter;
             speakerText.color = new Color(0.95f, 0.57f, 0.25f);
             speakerText.raycastTarget = false;
             AddShadow(spkRect.gameObject);
 
             var bodyRect = CreateRect(subRect, "Body", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(0.5f, 0.5f));
-            bodyRect.offsetMin = new Vector2(20f, 8f);
-            bodyRect.offsetMax = new Vector2(-20f, -38f);
+            bodyRect.offsetMin = new Vector2(20f, 6f);
+            bodyRect.offsetMax = new Vector2(-20f, -36f);
             bodyText = bodyRect.gameObject.AddComponent<Text>();
-            bodyText.font = font;
+            bodyText.font = subtitleFont;
             bodyText.fontStyle = FontStyle.Normal;
-            bodyText.fontSize = 30;
+            bodyText.fontSize = 32;
+            bodyText.lineSpacing = 1.15f;
             bodyText.alignment = TextAnchor.UpperCenter;
             bodyText.horizontalOverflow = HorizontalWrapMode.Wrap;
             bodyText.verticalOverflow = VerticalWrapMode.Overflow;
-            bodyText.color = new Color(0.98f, 0.95f, 0.86f);
+            bodyText.color = new Color(1f, 0.97f, 0.90f);
             bodyText.raycastTarget = false;
             AddShadow(bodyRect.gameObject);
 
@@ -197,9 +201,10 @@ namespace DeliveryService.Woong.Ch4
             hintRect.anchoredPosition = new Vector2(-36f, 16f);
             hintRect.sizeDelta = new Vector2(460f, 36f);
             controlsHintText = hintRect.gameObject.AddComponent<Text>();
-            controlsHintText.font = font;
+            controlsHintText.font = subtitleFont;
             controlsHintText.fontStyle = FontStyle.Normal;
-            controlsHintText.fontSize = 22;
+            controlsHintText.fontSize = 20;
+            controlsHintText.lineSpacing = 1.15f;
             controlsHintText.alignment = TextAnchor.MiddleRight;
             controlsHintText.color = new Color(0.92f, 0.92f, 0.88f, 0.92f);
             controlsHintText.text = "F [다음 대사] / Space [건너뛰기]";
@@ -232,8 +237,8 @@ namespace DeliveryService.Woong.Ch4
         private static void AddShadow(GameObject go)
         {
             var shadow = go.AddComponent<Shadow>();
-            shadow.effectColor = new Color(0f, 0f, 0f, 0.85f);
-            shadow.effectDistance = new Vector2(2f, -2f);
+            shadow.effectColor = new Color(0f, 0f, 0f, 0.95f);
+            shadow.effectDistance = new Vector2(1.5f, -1.5f);
         }
 
         public void SetLetterbox(bool active, bool immediate = false)
@@ -412,7 +417,7 @@ namespace DeliveryService.Woong.Ch4
 
                 while (true)
                 {
-                    if (Time.timeScale <= 0f)
+                    if (Time.timeScale <= 0f || Ch4SharedAssets.IsBlockingOverlayOpen())
                     {
                         yield return null;
                         continue;

@@ -64,7 +64,7 @@ namespace DeliveryService.Mok
         public float aimAssistAngle = 18f;
         public float aimAssistRange = 290f;
         public float bulletMagnetismRate = 22f;
-        public float firingCameraShake = 0.14f;
+        public float firingCameraShake = 0.022f;
         public float gatlingBaseSpread = 2.4f;
         public float gatlingMaxBloom = 3.2f;
         public float bloomPerShot = 0.18f;
@@ -80,11 +80,27 @@ namespace DeliveryService.Mok
         [Header("추격 / 체력 / 미사일 방어 플레어")]
         public float maxHealth = 500f;
         public EnemyHelicopterAI enemyHelicopter;
-        public float maxChaseDistance = 220f;
+        public float maxChaseDistance = 240f;
         public float escapeFailTime = 10f;
-        public float flareCooldown = 5.0f;
-        public float flareDivertRadius = 180f;
+        public float flareCooldown = 4.6f;
+        public float flareDivertRadius = 230f;
         public UnityEvent onChaseFailed;
+
+        [Header("우클릭 락온 유도 미사일 (유도 미사일 2연발)")]
+        public GameObject playerMissilePrefab;
+        public float missileLockDuration = 1.25f;
+        public float missileLockConeAngle = 26f;
+        public float missileLockRange = 320f;
+        public float missileSalvoCooldown = 4.2f;
+        public int missileSalvoCount = 2;
+        public float playerMissileDamage = 75f;
+        public float playerMissileSpeed = 112f;
+        public float playerMissileTurnRate = 135f;
+
+        [Header("터보 부스터 회피 ([C] 키)")]
+        public float boostCooldown = 3.8f;
+        public float boostDuration = 0.95f;
+        public float boostExtraSpeed = 20f;
 
         [Header("미션 연동 (외부 디렉터 제어용)")]
         public bool autoStartEnemyOnBoard = true;
@@ -106,6 +122,7 @@ namespace DeliveryService.Mok
         public float MissileWarningTimer => missileWarningTimer;
         public string MissileWarningLabel => missileWarningLabel;
         public float HitMarkerTimer => hitMarkerTimer;
+        public bool LastHitWasMissile => lastHitWasMissile;
         public float DamageFlashTimer => damageFlashTimer;
         public bool IsOutOfRange => isOutOfRange;
         public float EscapeCountdown => escapeCountdown;
@@ -116,11 +133,27 @@ namespace DeliveryService.Mok
         public float FlareCooldownRemaining => Mathf.Max(0f, nextFlareReadyTime - Time.time);
         public bool IsFlareReady => FlareCooldownRemaining <= 0.01f;
         public float FlareReadyRatio => flareCooldown <= 0.01f ? 1f : Mathf.Clamp01(1f - FlareCooldownRemaining / flareCooldown);
+        public float FlareCounterBoostTimer => flareCounterBoostTimer;
+
+        // 우클릭 락온 유도 미사일 상태 프로퍼티
+        public float MissileLockProgress => missileLockProgress;
+        public bool IsLockingMissile => isLockingMissile;
+        public bool IsMissileLocked => isMissileLocked;
+        public bool IsHoldingRightClickLock => isHoldingRightClickLock;
+        public float MissileSalvoCooldownRemaining => Mathf.Max(0f, nextMissileSalvoTime - Time.time);
+        public bool IsMissileSalvoReady => MissileSalvoCooldownRemaining <= 0.01f;
+        public float MissileSalvoReadyRatio => missileSalvoCooldown <= 0.01f ? 1f : Mathf.Clamp01(1f - MissileSalvoCooldownRemaining / missileSalvoCooldown);
+
+        // 터보 부스터 상태 프로퍼티
+        public float BoostCooldownRemaining => Mathf.Max(0f, nextBoostReadyTime - Time.time);
+        public bool IsBoostActive => boostActiveTimer > 0f;
+        public bool IsBoostReady => BoostCooldownRemaining <= 0.01f;
 
         public event System.Action OnGatlingFired;
         public event System.Action OnPlayerDestroyed;
         public event System.Action OnMissileIntercepted;
         public event System.Action<int> OnFlareDeployed;
+        public event System.Action<int> OnPlayerMissileSalvoFired;
 
         private Rigidbody rb;
         private Transform boardedPlayer;
@@ -163,7 +196,26 @@ namespace DeliveryService.Mok
         private bool isOutOfRange;
         private float currentEnemyDist;
         private float nextFlareReadyTime = -100f;
+        private float flareCounterBoostTimer;
         private Transform currentLockedTarget;
+        private bool lastHitWasMissile;
+
+        // 우클릭 락온 유도 미사일 내부 상태
+        private float missileLockProgress;
+        private bool isLockingMissile;
+        private bool isMissileLocked;
+        private bool isHoldingRightClickLock;
+        private float missileLockGraceTimer;
+        private float nextMissileSalvoTime = -100f;
+        private float nextLockBeepTime;
+        private float baseCameraFov = 66f;
+        private float currentCameraFov = 66f;
+        private float nextRadarWarnBeepTime;
+
+        // 터보 부스터 내부 상태
+        private float boostActiveTimer;
+        private float nextBoostReadyTime = -100f;
+        private AudioSource sfxAudio;
 
         private Texture2D redArrowTex;
         private GUIStyle styleHud, styleWarn, styleSub, styleArrowDist, styleSmall;
@@ -178,6 +230,7 @@ namespace DeliveryService.Mok
             rb.constraints = RigidbodyConstraints.FreezeRotation;
 
             if (maxHealth < 450f) maxHealth = 500f;
+            if (firingCameraShake >= 0.08f) firingCameraShake = 0.022f;
             CurrentHealth = maxHealth;
             IsDestroyed = false;
             currentYaw = transform.eulerAngles.y;
@@ -383,6 +436,7 @@ namespace DeliveryService.Mok
         public void ResetForBossFight(Vector3? skyPosition = null, Quaternion? skyRotation = null)
         {
             if (maxHealth < 450f) maxHealth = 500f;
+            if (firingCameraShake >= 0.08f) firingCameraShake = 0.022f;
             CurrentHealth = maxHealth;
             IsDestroyed = false;
             currentHeat = 0f;
@@ -395,6 +449,15 @@ namespace DeliveryService.Mok
             missileWarningTimer = 0f;
             damageFlashTimer = 0f;
             nextFlareReadyTime = -100f;
+            flareCounterBoostTimer = 0f;
+            missileLockProgress = 0f;
+            isLockingMissile = false;
+            isMissileLocked = false;
+            isHoldingRightClickLock = false;
+            missileLockGraceTimer = 0f;
+            nextMissileSalvoTime = -100f;
+            boostActiveTimer = 0f;
+            nextBoostReadyTime = -100f;
             CurrentRpm = 1f;
 
             if (skyPosition.HasValue)
@@ -445,9 +508,15 @@ namespace DeliveryService.Mok
             missileWarningTimer = 3.0f;
         }
 
-        public void NotifyHitConfirmed()
+        public void NotifyHitConfirmed(bool fromMissile = false)
         {
-            hitMarkerTimer = 0.16f;
+            hitMarkerTimer = fromMissile ? 0.34f : 0.16f;
+            lastHitWasMissile = fromMissile;
+        }
+
+        public void AddCameraShake(float amount)
+        {
+            cameraShakePower = Mathf.Max(cameraShakePower, Mathf.Clamp(amount, 0f, 1.5f));
         }
 
         public void NotifyMissileIntercepted()
@@ -479,24 +548,28 @@ namespace DeliveryService.Mok
         {
             SpinRotors();
 
-            if (!IsPiloting || Time.timeScale <= 0) return;
+            if (!IsPiloting || Time.timeScale <= 0 || DeliveryService.Woong.Ch4.Ch4SharedAssets.IsBlockingOverlayOpen()) return;
 
             if (damageFlashTimer > 0f) damageFlashTimer -= Time.deltaTime;
             if (missileWarningTimer > 0f) missileWarningTimer -= Time.deltaTime;
             if (hitMarkerTimer > 0f) hitMarkerTimer -= Time.deltaTime;
             if (activeCoolSuccessTimer > 0f) activeCoolSuccessTimer -= Time.deltaTime;
-            cameraShakePower = Mathf.Lerp(cameraShakePower, 0f, Time.deltaTime * 7f);
+            if (flareCounterBoostTimer > 0f) flareCounterBoostTimer -= Time.deltaTime;
+            if (boostActiveTimer > 0f) boostActiveTimer -= Time.deltaTime;
+            cameraShakePower = Mathf.Lerp(cameraShakePower, 0f, Time.deltaTime * 6.5f);
 
             if (ControlsLocked)
             {
                 currentVelocity = Vector3.Lerp(currentVelocity, Vector3.zero, Time.deltaTime * 3.5f);
                 currentYawVelocity = Mathf.Lerp(currentYawVelocity, 0f, Time.deltaTime * 3.5f);
+                ResetMissileLockState();
                 UpdateSpringVisualTilt(0f, 0f, 0f, Time.deltaTime);
                 return;
             }
 
             if (Cursor.lockState != CursorLockMode.Locked && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame
-                && (DeveloperCheats.Current == null || !DeveloperCheats.Current.IsOpen))
+                && (DeveloperCheats.Current == null || !DeveloperCheats.Current.IsOpen)
+                && !DeliveryService.Woong.Ch4.Ch4SharedAssets.IsBlockingOverlayOpen())
             {
                 Cursor.lockState = CursorLockMode.Locked;
                 Cursor.visible = false;
@@ -509,22 +582,247 @@ namespace DeliveryService.Mok
 
             UpdateMouseFreeLook();
             UpdateSpoolAndFlightInputs();
+            UpdateTurboBoostInput();
             UpdateFlareCountermeasure();
+            UpdateIncomingRadarWarningBeep();
+            UpdateRightClickMissileLockAndFire();
             UpdateOverheatAndCooling();
             UpdateGatlingWeapons();
             UpdateChaseDistanceCheck();
+        }
+
+        private void ResetMissileLockState()
+        {
+            missileLockProgress = 0f;
+            isLockingMissile = false;
+            isMissileLocked = false;
+            isHoldingRightClickLock = false;
+            missileLockGraceTimer = 0f;
+        }
+
+        private void UpdateTurboBoostInput()
+        {
+            if (IsChaseFailed || IsDestroyed || !IsAirborne || !IsBoostReady) return;
+            var kb = Keyboard.current;
+            if (kb != null && kb.cKey.wasPressedThisFrame)
+            {
+                boostActiveTimer = boostDuration;
+                nextBoostReadyTime = Time.time + boostCooldown;
+                cameraShakePower = Mathf.Max(cameraShakePower, 0.34f);
+                Vector3 boostDir = Quaternion.Euler(0f, currentYaw, 0f) * Vector3.forward;
+                currentVelocity += boostDir * (boostExtraSpeed * 0.65f);
+                pitchVelocity += 28f;
+                DeliveryService.Woong.Ch4.Ch4SharedAssets.PlayOneShotAt(
+                    DeliveryService.Woong.Ch4.Ch4SharedAssets.WhooshClip, transform.position, 0.85f, 0.82f, false);
+            }
+        }
+
+        private void UpdateIncomingRadarWarningBeep()
+        {
+            if (IsDestroyed || IsChaseFailed) return;
+            bool threatActive = false;
+            for (int i = 0; i < HelicopterCombatProjectile.ActiveEnemyMissiles.Count; i++)
+            {
+                var m = HelicopterCombatProjectile.ActiveEnemyMissiles[i];
+                if (m != null && !m.IsDiverted)
+                {
+                    threatActive = true;
+                    break;
+                }
+            }
+            if (!threatActive) return;
+
+            if (Time.time >= nextRadarWarnBeepTime)
+            {
+                nextRadarWarnBeepTime = Time.time + 0.34f;
+                PlayLockTone(pitch: 1.55f, volume: 0.36f);
+            }
+        }
+
+        /// <summary>
+        /// 우클릭 락온 유도 미사일 시스템:
+        /// 1) 우클릭을 눌러 적 헬기를 일정 시간(약 1.25초, 플레어 교란 직후 0.65초) 조준하면 락온 게이지가 100%까지 충전된다.
+        /// 2) 락온 완료 후 우클릭을 떼거나(유지 중 락온 완료 시) 우클릭을 다시 누르면 유도 미사일 2연발이 즉시 발사된다!
+        /// </summary>
+        private void UpdateRightClickMissileLockAndFire()
+        {
+            var mouse = Mouse.current;
+            if (mouse == null || helicopterCamera == null || IsChaseFailed || IsDestroyed || !IsAirborne)
+            {
+                ResetMissileLockState();
+                return;
+            }
+
+            bool enemyValid = enemyHelicopter != null
+                              && enemyHelicopter.gameObject.activeInHierarchy
+                              && !enemyHelicopter.IsDead
+                              && enemyHelicopter.State != EnemyHelicopterAI.AIState.IdleWaiting;
+
+            if (!enemyValid)
+            {
+                ResetMissileLockState();
+                return;
+            }
+
+            bool rmbPressed = mouse.rightButton.wasPressedThisFrame;
+            bool rmbHeld = mouse.rightButton.isPressed;
+            bool rmbReleased = mouse.rightButton.wasReleasedThisFrame;
+
+            Vector3 camPos = helicopterCamera.transform.position;
+            Vector3 camFwd = helicopterCamera.transform.forward;
+            Vector3 toEnemy = enemyHelicopter.transform.position - camPos;
+            float enemyDist = toEnemy.magnitude;
+            float aimAngle = enemyDist > 0.1f ? Vector3.Angle(camFwd, toEnemy) : 0f;
+            bool inLockCone = enemyDist <= missileLockRange && aimAngle <= missileLockConeAngle;
+
+            // 이미 락온 완료(100%)된 상태에서 우클릭을 누르거나(재클릭 발사), 우클릭 유지로 락온을 마치고 떼면 즉시 발사!
+            if (isMissileLocked)
+            {
+                missileLockGraceTimer -= Time.deltaTime;
+                if (IsMissileSalvoReady && (rmbPressed || (isHoldingRightClickLock && rmbReleased)))
+                {
+                    FirePlayerHomingMissileSalvo();
+                    ResetMissileLockState();
+                    return;
+                }
+
+                if (missileLockGraceTimer <= 0f || enemyDist > missileLockRange * 1.15f)
+                {
+                    ResetMissileLockState();
+                }
+                else if (rmbHeld && inLockCone)
+                {
+                    missileLockGraceTimer = 3.2f;
+                }
+                return;
+            }
+
+            // 쿨타임 중에는 새 락온만 잠시 대기
+            if (!IsMissileSalvoReady)
+            {
+                isLockingMissile = false;
+                isHoldingRightClickLock = false;
+                missileLockProgress = Mathf.MoveTowards(missileLockProgress, 0f, Time.deltaTime * 2.5f);
+                return;
+            }
+
+            if (rmbHeld)
+            {
+                isHoldingRightClickLock = true;
+                if (inLockCone)
+                {
+                    isLockingMissile = true;
+                    float speedBoost = flareCounterBoostTimer > 0f ? 1.95f : 1.0f;
+                    float chargeRate = (1f / Mathf.Max(0.35f, missileLockDuration)) * speedBoost;
+                    missileLockProgress = Mathf.Clamp01(missileLockProgress + chargeRate * Time.deltaTime);
+
+                    if (Time.time >= nextLockBeepTime)
+                    {
+                        float beepInterval = Mathf.Lerp(0.24f, 0.08f, missileLockProgress);
+                        nextLockBeepTime = Time.time + beepInterval;
+                        PlayLockTone(Mathf.Lerp(0.95f, 1.48f, missileLockProgress), 0.32f);
+                    }
+
+                    if (missileLockProgress >= 1f)
+                    {
+                        isMissileLocked = true;
+                        isLockingMissile = false;
+                        missileLockGraceTimer = 3.5f;
+                        PlayLockTone(1.85f, 0.55f);
+                    }
+                }
+                else
+                {
+                    isLockingMissile = false;
+                    missileLockProgress = Mathf.MoveTowards(missileLockProgress, 0f, Time.deltaTime * 0.9f);
+                }
+            }
+            else
+            {
+                isHoldingRightClickLock = false;
+                isLockingMissile = false;
+                missileLockProgress = Mathf.MoveTowards(missileLockProgress, 0f, Time.deltaTime * 1.6f);
+            }
+        }
+
+        private void FirePlayerHomingMissileSalvo()
+        {
+            if (enemyHelicopter == null || enemyHelicopter.IsDead) return;
+
+            nextMissileSalvoTime = Time.time + missileSalvoCooldown;
+            int count = Mathf.Clamp(missileSalvoCount, 1, 4);
+            StartCoroutine(LaunchPlayerMissileSalvoRoutine(count));
+            OnPlayerMissileSalvoFired?.Invoke(count);
+        }
+
+        private System.Collections.IEnumerator LaunchPlayerMissileSalvoRoutine(int count)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                if (enemyHelicopter == null || enemyHelicopter.IsDead || IsDestroyed) yield break;
+
+                bool useLeft = (i % 2 == 0);
+                Transform pod = useLeft ? leftMuzzle : rightMuzzle;
+                Vector3 spawnPos = pod != null
+                    ? pod.position - Vector3.up * 0.35f + (useLeft ? -transform.right : transform.right) * 0.8f
+                    : transform.position + transform.forward * 2.8f + (useLeft ? -transform.right : transform.right) * 2.2f - Vector3.up * 0.7f;
+
+                Vector3 toEnemy = (enemyHelicopter.transform.position - spawnPos).normalized;
+                Vector3 arcDir = (toEnemy * 0.72f + (useLeft ? -transform.right : transform.right) * 0.52f + Vector3.up * 0.24f).normalized;
+
+                HelicopterCombatProjectile proj;
+                if (playerMissilePrefab != null)
+                {
+                    GameObject obj = Instantiate(playerMissilePrefab, spawnPos, Quaternion.LookRotation(arcDir));
+                    proj = obj.GetComponent<HelicopterCombatProjectile>() ?? obj.AddComponent<HelicopterCombatProjectile>();
+                    proj.Launch(arcDir, true, true, playerMissileDamage, playerMissileSpeed, enemyHelicopter.transform, playerMissileTurnRate, arcDir, 0.22f);
+                }
+                else
+                {
+                    proj = HelicopterCombatProjectile.SpawnFallback(
+                        spawnPos, arcDir, true, true, playerMissileDamage, playerMissileSpeed,
+                        enemyHelicopter.transform, playerMissileTurnRate, arcDir, 0.22f);
+                }
+
+                HelicopterCombatProjectile.SpawnMuzzleFlash(spawnPos, Quaternion.LookRotation(arcDir), new Color(0.35f, 0.95f, 1f), 1.85f);
+                DeliveryService.Woong.Ch4.Ch4SharedAssets.PlayOneShotAt(
+                    DeliveryService.Woong.Ch4.Ch4SharedAssets.WhooshClip, spawnPos, 0.95f, 0.88f + i * 0.08f, false);
+                DeliveryService.Woong.Ch4.Ch4SharedAssets.PlayOneShotAt(
+                    DeliveryService.Woong.Ch4.Ch4SharedAssets.ShotgunBlastClip, spawnPos, 0.55f, 0.92f, false);
+
+                cameraShakePower = Mathf.Max(cameraShakePower, 0.42f);
+                pitchVelocity -= 18f;
+                yield return new WaitForSeconds(0.14f);
+            }
+        }
+
+        private void PlayLockTone(float pitch, float volume)
+        {
+            if (sfxAudio == null)
+            {
+                sfxAudio = gameObject.AddComponent<AudioSource>();
+                sfxAudio.playOnAwake = false;
+                sfxAudio.loop = false;
+                sfxAudio.spatialBlend = 0f;
+                sfxAudio.priority = 48;
+            }
+            var clip = DeliveryService.Woong.Ch4.Ch4SharedAssets.RadioVoiceBlipClip
+                       ?? DeliveryService.Woong.Ch4.Ch4SharedAssets.VoiceBlipClip;
+            if (clip == null) return;
+            sfxAudio.pitch = Mathf.Clamp(pitch, 0.5f, 2.2f);
+            sfxAudio.PlayOneShot(clip, Mathf.Clamp01(volume * SuppliedAudio.Volume));
         }
 
         private void UpdateFlareCountermeasure()
         {
             if (IsChaseFailed || IsDestroyed || !IsAirborne || !IsFlareReady) return;
 
-            bool pressed = (Mouse.current != null && Mouse.current.rightButton.wasPressedThisFrame)
-                           || (Keyboard.current != null && Keyboard.current.fKey.wasPressedThisFrame);
+            // 플레어는 [F] 키 전용으로 깔끔하게 분리 (우클릭은 락온 유도 미사일 전용)
+            bool pressed = Keyboard.current != null && Keyboard.current.fKey.wasPressedThisFrame;
             if (!pressed) return;
 
             nextFlareReadyTime = Time.time + flareCooldown;
-            Vector3 decoyOrigin = transform.position - transform.forward * 4.5f - Vector3.up * 2.2f;
+            Vector3 decoyOrigin = transform.position - transform.forward * 4.5f - Vector3.up * 2.0f;
             int diverted = 0;
 
             for (int i = HelicopterCombatProjectile.ActiveEnemyMissiles.Count - 1; i >= 0; i--)
@@ -533,16 +831,32 @@ namespace DeliveryService.Mok
                 if (missile == null || missile.IsDiverted) continue;
                 if (Vector3.Distance(missile.transform.position, transform.position) <= flareDivertRadius)
                 {
-                    Vector3 decoyPos = decoyOrigin + Random.insideUnitSphere * 6f;
+                    Vector3 decoyPos = decoyOrigin + Random.insideUnitSphere * 8f;
                     missile.DivertByFlare(decoyPos);
                     diverted++;
                 }
             }
 
-            if (diverted > 0) missileWarningTimer = 0f;
+            if (diverted > 0)
+            {
+                missileWarningTimer = 0f;
+                // 플레어 교란 성공 보너스: 총열 냉각 + 4.5초간 유도 미사일 락온 속도 2배 가속!
+                currentHeat = Mathf.Max(0f, currentHeat - 0.55f);
+                if (isOverheated)
+                {
+                    isOverheated = false;
+                    activeCoolLocked = false;
+                    activeCoolSuccessTimer = 0.85f;
+                }
+                flareCounterBoostTimer = 4.5f;
+                cameraShakePower = Mathf.Max(cameraShakePower, 0.28f);
+            }
+
             SpawnFlareDecoyVisuals(decoyOrigin);
             DeliveryService.Woong.Ch4.Ch4SharedAssets.PlayOneShotAt(
-                DeliveryService.Woong.Ch4.Ch4SharedAssets.WhooshClip, transform.position, 0.75f, 1.15f, false);
+                DeliveryService.Woong.Ch4.Ch4SharedAssets.ShotgunBlastClip, transform.position, 0.62f, 1.42f, false);
+            DeliveryService.Woong.Ch4.Ch4SharedAssets.PlayOneShotAt(
+                DeliveryService.Woong.Ch4.Ch4SharedAssets.WhooshClip, transform.position, 0.85f, 1.15f, false);
             OnFlareDeployed?.Invoke(diverted);
         }
 
@@ -568,13 +882,16 @@ namespace DeliveryService.Mok
                 sharedFlareTrailMat = DeliveryService.Woong.Ch4.Ch4SharedAssets.CreateSafeTrailMaterial("Heli_FlareTrailMat");
             }
 
-            for (int i = 0; i < 4; i++)
+            // 화려하고 웅장한 10발 부채꼴 플레어 디코이 커튼 전개
+            for (int i = 0; i < 10; i++)
             {
                 var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
                 go.name = "Heli_DecoyFlare_" + i;
                 Destroy(go.GetComponent<Collider>());
-                go.transform.position = origin + transform.right * ((i - 1.5f) * 1.4f);
-                go.transform.localScale = Vector3.one * 0.55f;
+                float side = (i % 2 == 0) ? -1f : 1f;
+                float fanStep = (i / 2) * 0.16f;
+                go.transform.position = origin + transform.right * (side * (1.2f + fanStep * 4.5f)) - transform.forward * (fanStep * 3f);
+                go.transform.localScale = Vector3.one * 0.72f;
 
                 var mr = go.GetComponent<MeshRenderer>();
                 if (mr != null)
@@ -585,18 +902,18 @@ namespace DeliveryService.Mok
                 }
 
                 var trail = go.AddComponent<TrailRenderer>();
-                trail.time = 1.1f;
-                trail.startWidth = 0.48f;
-                trail.endWidth = 0.05f;
+                trail.time = 1.65f;
+                trail.startWidth = 0.72f;
+                trail.endWidth = 0.08f;
                 trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 trail.receiveShadows = false;
                 if (sharedFlareTrailMat != null) trail.sharedMaterial = sharedFlareTrailMat;
-                trail.startColor = new Color(1f, 0.78f, 0.28f, 0.95f);
+                trail.startColor = new Color(1f, 0.90f, 0.42f, 0.98f);
                 trail.endColor = new Color(0.95f, 0.95f, 0.95f, 0f);
 
                 var mover = go.AddComponent<FlareDecoyMover>();
-                Vector3 ejectDir = (-transform.forward * 0.55f + transform.right * ((i % 2 == 0 ? -1f : 1f) * 0.75f) + Vector3.down * 0.65f).normalized;
-                mover.velocity = currentVelocity * 0.35f + ejectDir * Random.Range(14f, 20f);
+                Vector3 ejectDir = (-transform.forward * (0.45f + fanStep * 0.4f) + transform.right * (side * (0.85f + fanStep * 0.35f)) + Vector3.down * (0.35f + fanStep * 0.35f)).normalized;
+                mover.velocity = currentVelocity * 0.32f + ejectDir * Random.Range(18f, 28f);
             }
         }
 
@@ -635,16 +952,30 @@ namespace DeliveryService.Mok
             float speedPullBack = Mathf.Clamp(currentVelocity.magnitude * 0.08f, 0f, 2.2f);
             Vector3 desiredCamPos = pivot - (orbitRot * Vector3.forward) * (cameraDistance + speedPullBack) + Vector3.up * (cameraHeight - 2.2f);
 
-            helicopterCamera.transform.position = Vector3.Lerp(helicopterCamera.transform.position, desiredCamPos, Time.deltaTime * 7.5f);
-
-            if (cameraShakePower > 0.005f)
-            {
-                helicopterCamera.transform.position += Random.insideUnitSphere * cameraShakePower;
-            }
+            Vector3 smoothCamPos = Vector3.Lerp(helicopterCamera.transform.position, desiredCamPos, Time.deltaTime * 7.5f);
 
             Vector3 lookTarget = pivot + (orbitRot * Vector3.forward) * 40f;
-            Quaternion desiredLookRot = Quaternion.LookRotation((lookTarget - helicopterCamera.transform.position).normalized, Vector3.up);
+            Quaternion desiredLookRot = Quaternion.LookRotation((lookTarget - smoothCamPos).normalized, Vector3.up);
             helicopterCamera.transform.rotation = Quaternion.Slerp(helicopterCamera.transform.rotation, desiredLookRot, Time.deltaTime * 11f);
+
+            Vector3 finalCamPos = smoothCamPos;
+            if (cameraShakePower > 0.004f)
+            {
+                float st = Time.time;
+                Vector3 gentleShake = new Vector3(
+                    Mathf.Sin(st * 47f) * 0.65f + Mathf.Cos(st * 29f) * 0.35f,
+                    Mathf.Cos(st * 53f) * 0.65f + Mathf.Sin(st * 31f) * 0.35f,
+                    0f);
+                finalCamPos += helicopterCamera.transform.TransformDirection(gentleShake) * (cameraShakePower * 0.72f);
+            }
+            helicopterCamera.transform.position = finalCamPos;
+
+            // 동적 FOV 연출: 우클릭 락온 시 집중 줌인 / 터보 부스터 시 속도감 FOV 확장
+            float targetFov = baseCameraFov;
+            if (IsBoostActive) targetFov = baseCameraFov + 10f;
+            else if (isHoldingRightClickLock && (isLockingMissile || isMissileLocked)) targetFov = baseCameraFov - 9f;
+            currentCameraFov = Mathf.Lerp(currentCameraFov, targetFov, Time.deltaTime * 8f);
+            helicopterCamera.fieldOfView = currentCameraFov;
         }
 
         private void UpdateMouseFreeLook()
@@ -736,6 +1067,11 @@ namespace DeliveryService.Mok
             horizVel *= Mathf.Exp(-horizontalAirDrag * dt);
 
             float maxAllowedHoriz = forwardInput < -0.1f ? maxReverseSpeed : maxForwardSpeed;
+            if (IsBoostActive)
+            {
+                maxAllowedHoriz += boostExtraSpeed;
+                horizVel += flatForward * (boostExtraSpeed * 2.2f * dt);
+            }
             if (horizVel.magnitude > maxAllowedHoriz)
             {
                 horizVel = Vector3.Lerp(horizVel, horizVel.normalized * maxAllowedHoriz, dt * 3.5f);
@@ -932,7 +1268,7 @@ namespace DeliveryService.Mok
                 }
 
                 cameraShakePower = Mathf.Max(cameraShakePower, firingCameraShake);
-                pitchVelocity -= 4.2f;
+                pitchVelocity -= 0.75f;
             }
         }
 
@@ -1017,6 +1353,7 @@ namespace DeliveryService.Mok
             {
                 HelicopterCombatProjectile.SpawnFallback(spawnPos, fireDir, true, false, gatlingDamage, bulletSpeed, homingTarget, homingRate);
             }
+            HelicopterCombatProjectile.SpawnMuzzleFlash(spawnPos, Quaternion.LookRotation(fireDir), new Color(1f, 0.88f, 0.36f), 0.72f);
         }
 
         private static Texture2D CreateRedArrowTexture()

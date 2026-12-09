@@ -48,12 +48,12 @@ namespace DeliveryService.Mok
         public float minDistanceFromPlayer = 34f;
 
         [Header("전투")]
-        public float maxHealth = 1000f;
-        public float phase2HealthRatio = 0.40f;
+        public float maxHealth = 1800f;
+        public float phase2HealthRatio = 0.42f;
         public GameObject enemyBulletPrefab;
         public GameObject enemyMissilePrefab;
-        public float minigunAttackCooldown = 4.4f;
-        public float missileAttackCooldown = 6.8f;
+        public float minigunAttackCooldown = 3.6f;
+        public float missileAttackCooldown = 5.4f;
 
         [Header("추락")]
         public float waterLevelY = 0f;
@@ -85,10 +85,27 @@ namespace DeliveryService.Mok
         private float rotorRpm;
         private bool isFiringPattern;
         private bool keepHoverRpmWhileIdle;
+        private float nextDamageSmokeTime;
+        private float nextCrashExplosionTime;
+        private float hitStaggerRollTimer;
+
+        private static Material sharedSmokeMat;
+        private static Material sharedFireMat;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetEnemyHeliMats()
+        {
+            if (sharedSmokeMat != null) { Destroy(sharedSmokeMat); sharedSmokeMat = null; }
+            if (sharedFireMat != null) { Destroy(sharedFireMat); sharedFireMat = null; }
+        }
 
         private void Awake()
         {
             Current = this;
+            // 씬에 구버전 체력(1000)이 직렬화돼 있어도 유도 미사일 전투 밸런스에 맞춰 1800으로 보정
+            if (maxHealth <= 1050f) maxHealth = 1800f;
+            if (missileAttackCooldown >= 6.5f) missileAttackCooldown = 5.4f;
+            if (minigunAttackCooldown >= 4.2f) minigunAttackCooldown = 3.6f;
             CurrentHealth = maxHealth;
             previousYaw = transform.eulerAngles.y;
             if (phase2SmokeEffect != null) phase2SmokeEffect.SetActive(false);
@@ -141,35 +158,42 @@ namespace DeliveryService.Mok
             StartEscapeSequence(player);
         }
 
-        public void TakeDamage(float amount, Vector3 hitWorldPos)
+        public void TakeDamage(float amount, Vector3 hitWorldPos, bool fromMissile = false)
         {
             if (State == AIState.IdleWaiting || IsDead) return;
 
             CurrentHealth = Mathf.Max(0f, CurrentHealth - amount);
 
             Vector3 localHitDir = transform.InverseTransformPoint(hitWorldPos);
-            rollVel += (localHitDir.x >= 0f ? 1f : -1f) * 42f;
-            pitchVel += Random.Range(-25f, 25f);
+            float impulseScale = fromMissile ? 2.6f : 1.0f;
+            rollVel += (localHitDir.x >= 0f ? 1f : -1f) * 44f * impulseScale;
+            pitchVel += Random.Range(-24f, 24f) * impulseScale;
+            if (fromMissile) hitStaggerRollTimer = 0.45f;
 
-            if (Time.time >= nextEvadeCooldown && State != AIState.Phase2_RetreatToOcean)
+            if ((fromMissile || Time.time >= nextEvadeCooldown) && State != AIState.Phase2_RetreatToOcean)
             {
-                nextEvadeCooldown = Time.time + 2.0f;
-                evadeTimer = 1.1f;
+                nextEvadeCooldown = Time.time + (State == AIState.Phase2_OceanBoss ? 1.55f : 2.1f);
+                evadeTimer = fromMissile ? 1.35f : 1.05f;
                 float sideSign = Random.value > 0.5f ? 1f : -1f;
-                evadeOffsetVel = transform.right * (sideSign * 11f) + Vector3.up * Random.Range(-3.5f, 4.5f);
+                float evadeSpd = fromMissile ? 16.5f : 12.0f;
+                evadeOffsetVel = transform.right * (sideSign * evadeSpd) + Vector3.up * Random.Range(-4.5f, 5.5f);
             }
 
             if (State == AIState.Phase1_Combat && HealthRatio <= phase2HealthRatio)
             {
                 State = AIState.Phase2_RetreatToOcean;
                 if (phase2SmokeEffect != null) phase2SmokeEffect.SetActive(true);
+                HelicopterCombatProjectile.SpawnExplosionVfx(transform.position - transform.forward * 2.5f, 2.2f, playAudio: true);
             }
 
             if (CurrentHealth <= 0f)
             {
                 State = AIState.Crashing;
+                nextCrashExplosionTime = Time.time;
                 StopAllCoroutines();
+                isFiringPattern = false;
                 if (phase2SmokeEffect != null) phase2SmokeEffect.SetActive(true);
+                HelicopterCombatProjectile.SpawnExplosionVfx(transform.position, 2.8f, playAudio: true);
             }
         }
 
@@ -189,6 +213,9 @@ namespace DeliveryService.Mok
 
             if (evadeTimer > 0f) evadeTimer -= Time.deltaTime;
             else evadeOffsetVel = Vector3.Lerp(evadeOffsetVel, Vector3.zero, Time.deltaTime * 2.0f);
+            if (hitStaggerRollTimer > 0f) hitStaggerRollTimer -= Time.deltaTime;
+
+            UpdateProgressiveDamageSmoke();
 
             switch (State)
             {
@@ -376,7 +403,7 @@ namespace DeliveryService.Mok
             float normSide = Mathf.Clamp(localVel.x / Mathf.Max(1f, baseFlySpeed), -1f, 1f);
 
             float hoverPitch = Mathf.Sin(Time.time * 1.9f) * 1.8f;
-            float hoverRoll = Mathf.Cos(Time.time * 1.6f) * 2.2f;
+            float hoverRoll = Mathf.Cos(Time.time * 1.6f) * 2.2f + (hitStaggerRollTimer > 0f ? Mathf.Sin(Time.time * 28f) * 10f * hitStaggerRollTimer : 0f);
 
             float targetPitch = Mathf.Clamp(normFwd * 24f + localAccel.z * 0.85f + hoverPitch, -34f, 34f);
             float targetRoll = Mathf.Clamp(-normSide * 30f - yawRate * 0.55f - localAccel.x * 0.9f + hoverRoll, -46f, 46f);
@@ -424,20 +451,23 @@ namespace DeliveryService.Mok
 
             string warningText = pattern switch
             {
-                0 => isPhase2 ? "4연발 교차 유도 미사일 발사!" : "3연발 교차 유도 미사일 발사!",
-                1 => isPhase2 ? "5발 부채꼴 일제 미사일 발사!" : "3발 부채꼴 확산 미사일 발사!",
-                2 => isPhase2 ? "상공 곡사 낙하 미사일 3발 접근!" : "상공 곡사 낙하 미사일 접근!",
-                _ => "좌우 포위 협공 미사일 4발 접근!"
+                0 => isPhase2 ? "고속 추적 유도 미사일 4발 락온!" : "고속 추적 유도 미사일 3발 락온!",
+                1 => isPhase2 ? "7발 부채꼴 로켓 포화!" : "5발 부채꼴 로켓 포화!",
+                2 => isPhase2 ? "상공 급강하 유도 미사일 3발 접근!" : "상공 급강하 유도 미사일 2발 접근!",
+                _ => "좌우 포위 협공 유도 미사일 4발 접근!"
             };
 
             playerHeli?.NotifyMissileIncoming(warningText);
-            yield return new WaitForSeconds(0.65f);
+            yield return new WaitForSeconds(0.55f);
 
             if (IsDead || playerHeli == null) { isFiringPattern = false; yield break; }
 
+            float homingTurn = isPhase2 ? 86f : 68f;
+            float missileSpd = isPhase2 ? 72f : 63f;
+
             switch (pattern)
             {
-                case 0: // 교차 연사
+                case 0: // 고속 추적 유도 연사 (플레어 [F] 전개 핵심 패턴!)
                     {
                         int count = isPhase2 ? 4 : 3;
                         for (int i = 0; i < count; i++)
@@ -446,30 +476,30 @@ namespace DeliveryService.Mok
                             bool useLeft = (i % 2 == 0);
                             Vector3 podPos = GetMissilePodPosition(useLeft);
                             Vector3 toPlayer = (playerHeli.transform.position - podPos).normalized;
-                            Vector3 sideArc = (toPlayer + (useLeft ? -transform.right : transform.right) * 0.35f).normalized;
-                            SpawnMissile(podPos, sideArc, 30f, 54f, sideArc, 0.35f);
-                            yield return new WaitForSeconds(0.36f);
+                            Vector3 sideArc = (toPlayer + (useLeft ? -transform.right : transform.right) * 0.34f).normalized;
+                            SpawnMissile(podPos, sideArc, 34f, missileSpd, sideArc, 0.30f, homingTurn, 9f);
+                            yield return new WaitForSeconds(0.30f);
                         }
                         break;
                     }
-                case 1: // 부채꼴 확산
+                case 1: // 부채꼴 로켓 포화
                     {
-                        int count = isPhase2 ? 5 : 3;
+                        int count = isPhase2 ? 7 : 5;
                         Vector3 basePos = weaponMuzzle != null ? weaponMuzzle.position : (transform.position + transform.forward * 3.5f - Vector3.up);
                         Vector3 toPlayer = (playerHeli.transform.position - basePos).normalized;
-                        float spreadStep = 15f;
+                        float spreadStep = 11.5f;
                         float startAngle = -(count - 1) * 0.5f * spreadStep;
 
                         for (int i = 0; i < count; i++)
                         {
                             float yawOffset = startAngle + i * spreadStep;
                             Vector3 spreadDir = Quaternion.AngleAxis(yawOffset, Vector3.up) * toPlayer;
-                            SpawnMissile(basePos, spreadDir, 28f, 52f, spreadDir, 0.45f);
+                            SpawnMissile(basePos, spreadDir, 28f, missileSpd - 4f, spreadDir, 0.38f, homingTurn * 0.65f, 14f);
                         }
                         yield return new WaitForSeconds(0.45f);
                         break;
                     }
-                case 2: // 상공 곡사
+                case 2: // 상공 곡사 급강하 유도 미사일
                     {
                         int count = isPhase2 ? 3 : 2;
                         for (int i = 0; i < count; i++)
@@ -477,13 +507,13 @@ namespace DeliveryService.Mok
                             if (IsDead || playerHeli == null) break;
                             Vector3 podPos = GetMissilePodPosition(i % 2 == 0);
                             Vector3 toPlayer = (playerHeli.transform.position - podPos).normalized;
-                            Vector3 upArcDir = (toPlayer * 0.45f + Vector3.up * 0.9f).normalized;
-                            SpawnMissile(podPos, upArcDir, 34f, 56f, upArcDir, 0.85f);
-                            yield return new WaitForSeconds(0.42f);
+                            Vector3 upArcDir = (toPlayer * 0.42f + Vector3.up * 0.92f).normalized;
+                            SpawnMissile(podPos, upArcDir, 38f, missileSpd + 4f, upArcDir, 0.72f, homingTurn * 1.08f, 9f);
+                            yield return new WaitForSeconds(0.36f);
                         }
                         break;
                     }
-                case 3: // 포위 협공
+                case 3: // 포위 협공 유도 미사일 폭풍 (2페이즈 필살기!)
                     {
                         Vector3 leftPos = GetMissilePodPosition(true);
                         Vector3 rightPos = GetMissilePodPosition(false);
@@ -492,16 +522,16 @@ namespace DeliveryService.Mok
                         Vector3 leftWide = (toPlayer * 0.4f - transform.right * 0.85f + Vector3.up * 0.25f).normalized;
                         Vector3 rightWide = (toPlayer * 0.4f + transform.right * 0.85f + Vector3.up * 0.25f).normalized;
 
-                        SpawnMissile(leftPos, leftWide, 30f, 56f, leftWide, 0.75f);
-                        SpawnMissile(rightPos, rightWide, 30f, 56f, rightWide, 0.75f);
-                        yield return new WaitForSeconds(0.48f);
+                        SpawnMissile(leftPos, leftWide, 34f, missileSpd + 3f, leftWide, 0.62f, homingTurn * 1.12f, 8.5f);
+                        SpawnMissile(rightPos, rightWide, 34f, missileSpd + 3f, rightWide, 0.62f, homingTurn * 1.12f, 8.5f);
+                        yield return new WaitForSeconds(0.42f);
 
                         if (!IsDead && playerHeli != null)
                         {
                             Vector3 leftLow = (toPlayer * 0.5f - transform.right * 0.7f - Vector3.up * 0.25f).normalized;
                             Vector3 rightLow = (toPlayer * 0.5f + transform.right * 0.7f - Vector3.up * 0.25f).normalized;
-                            SpawnMissile(leftPos, leftLow, 30f, 56f, leftLow, 0.75f);
-                            SpawnMissile(rightPos, rightLow, 30f, 56f, rightLow, 0.75f);
+                            SpawnMissile(leftPos, leftLow, 34f, missileSpd + 3f, leftLow, 0.62f, homingTurn * 1.12f, 8.5f);
+                            SpawnMissile(rightPos, rightLow, 34f, missileSpd + 3f, rightLow, 0.62f, homingTurn * 1.12f, 8.5f);
                         }
                         break;
                     }
@@ -518,51 +548,135 @@ namespace DeliveryService.Mok
             return basePos + (left ? -transform.right : transform.right) * 2.2f;
         }
 
-        private void SpawnMissile(Vector3 pos, Vector3 launchDir, float dmg, float spd, Vector3 arcDir, float arcTime)
+        private void SpawnMissile(Vector3 pos, Vector3 launchDir, float dmg, float spd, Vector3 arcDir, float arcTime, float turnRate = 68f, float stopDist = 9f)
         {
+            HelicopterCombatProjectile proj;
             if (enemyMissilePrefab != null)
             {
                 GameObject obj = Instantiate(enemyMissilePrefab, pos, Quaternion.LookRotation(launchDir));
-                var proj = obj.GetComponent<HelicopterCombatProjectile>() ?? obj.AddComponent<HelicopterCombatProjectile>();
-                proj.Launch(launchDir, false, true, dmg, spd, playerHeli.transform, 0f, arcDir, arcTime);
+                proj = obj.GetComponent<HelicopterCombatProjectile>() ?? obj.AddComponent<HelicopterCombatProjectile>();
+                proj.Launch(launchDir, false, true, dmg, spd, playerHeli.transform, turnRate, arcDir, arcTime);
             }
             else
             {
-                HelicopterCombatProjectile.SpawnFallback(pos, launchDir, false, true, dmg, spd, playerHeli.transform, 0f, arcDir, arcTime);
+                proj = HelicopterCombatProjectile.SpawnFallback(pos, launchDir, false, true, dmg, spd, playerHeli.transform, turnRate, arcDir, arcTime);
             }
+            proj.ConfigureMissileHoming(turnRate, stopDist, 4.4f);
+            HelicopterCombatProjectile.SpawnMuzzleFlash(pos, Quaternion.LookRotation(launchDir), new Color(1f, 0.42f, 0.12f), 1.65f);
+            DeliveryService.Woong.Ch4.Ch4SharedAssets.PlayOneShotAt(
+                DeliveryService.Woong.Ch4.Ch4SharedAssets.WhooshClip, pos, 0.85f, Random.Range(0.82f, 0.98f), false);
         }
 
         private IEnumerator FireMinigunBurstRoutine(int shotCount)
         {
             isFiringPattern = true;
+            // 기총 소사 중 공격적인 측면 선회 기동 추가
+            float strafeSign = Random.value > 0.5f ? 1f : -1f;
+            evadeTimer = Mathf.Max(evadeTimer, shotCount * 0.095f);
+            evadeOffsetVel = transform.right * (strafeSign * 11.5f);
+
             for (int i = 0; i < shotCount; i++)
             {
                 if (IsDead || playerHeli == null) break;
 
                 Vector3 spawnPos = weaponMuzzle != null ? weaponMuzzle.position : (transform.position + transform.forward * 3f - Vector3.up * 0.8f);
-                Vector3 aimPos = playerHeli.transform.position + Random.insideUnitSphere * 4.2f;
+                Vector3 leadPos = playerHeli.transform.position + playerHeli.CurrentVelocity * 0.25f;
+                Vector3 aimPos = leadPos + Random.insideUnitSphere * 3.8f;
                 Vector3 dir = (aimPos - spawnPos).normalized;
 
                 if (enemyBulletPrefab != null)
                 {
                     GameObject obj = Instantiate(enemyBulletPrefab, spawnPos, Quaternion.LookRotation(dir));
                     var proj = obj.GetComponent<HelicopterCombatProjectile>() ?? obj.AddComponent<HelicopterCombatProjectile>();
-                    proj.Launch(dir, false, false, 8f, 115f);
+                    proj.Launch(dir, false, false, 9f, 132f);
                 }
                 else
                 {
-                    HelicopterCombatProjectile.SpawnFallback(spawnPos, dir, false, false, 8f, 115f);
+                    HelicopterCombatProjectile.SpawnFallback(spawnPos, dir, false, false, 9f, 132f);
                 }
 
-                yield return new WaitForSeconds(0.11f);
+                HelicopterCombatProjectile.SpawnMuzzleFlash(spawnPos, Quaternion.LookRotation(dir), new Color(1f, 0.52f, 0.16f), 0.95f);
+                if (i % 2 == 0)
+                {
+                    DeliveryService.Woong.Ch4.Ch4SharedAssets.PlayOneShotAt(
+                        DeliveryService.Woong.Ch4.Ch4SharedAssets.ShotgunBlastClip, spawnPos, 0.36f, Random.Range(1.22f, 1.38f), false);
+                }
+
+                yield return new WaitForSeconds(0.088f);
             }
             isFiringPattern = false;
         }
 
+        private void UpdateProgressiveDamageSmoke()
+        {
+            float hp = HealthRatio;
+            if (hp > 0.72f) return;
+
+            bool burning = hp <= phase2HealthRatio;
+            float interval = burning ? 0.085f : 0.18f;
+            if (Time.time < nextDamageSmokeTime) return;
+            nextDamageSmokeTime = Time.time + interval;
+
+            if (sharedSmokeMat == null)
+                sharedSmokeMat = DeliveryService.Woong.Ch4.Ch4SharedAssets.CreateSafeUnlitMaterial(new Color(0.16f, 0.16f, 0.18f, 0.82f), "Heli_DmgSmokeMat");
+            if (sharedFireMat == null)
+                sharedFireMat = DeliveryService.Woong.Ch4.Ch4SharedAssets.CreateSafeUnlitMaterial(new Color(1f, 0.44f, 0.08f, 0.96f), "Heli_DmgFireMat");
+
+            Vector3 tailOrigin = transform.position - transform.forward * 2.2f + Vector3.up * 0.6f + Random.insideUnitSphere * 0.9f;
+            SpawnDamagePuff(tailOrigin, sharedSmokeMat, burning ? 1.55f : 1.05f, burning ? 3.8f : 2.6f, 1.0f);
+            if (burning)
+            {
+                SpawnDamagePuff(tailOrigin + Random.insideUnitSphere * 0.5f, sharedFireMat, 0.85f, 1.65f, 0.32f);
+            }
+        }
+
+        private static void SpawnDamagePuff(Vector3 pos, Material mat, float startSize, float endSize, float life)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            go.name = "Heli_DamagePuff";
+            Destroy(go.GetComponent<Collider>());
+            go.transform.position = pos;
+            go.transform.localScale = Vector3.one * startSize;
+            var mr = go.GetComponent<MeshRenderer>();
+            if (mr != null)
+            {
+                if (mat != null) mr.sharedMaterial = mat;
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+            }
+            var puff = go.AddComponent<DamagePuffMover>();
+            puff.startScale = startSize;
+            puff.endScale = endSize;
+            puff.duration = life;
+        }
+
+        private sealed class DamagePuffMover : MonoBehaviour
+        {
+            public float startScale = 1f;
+            public float endScale = 3f;
+            public float duration = 0.8f;
+            private float age;
+
+            private void Update()
+            {
+                age += Time.deltaTime;
+                float t = Mathf.Clamp01(age / Mathf.Max(0.05f, duration));
+                transform.position += Vector3.up * (3.2f * Time.deltaTime);
+                transform.localScale = Vector3.one * Mathf.Lerp(startScale, endScale, t) * (1f - t * 0.45f);
+                if (age >= duration) Destroy(gameObject);
+            }
+        }
+
         private void UpdateCrashingIntoOcean()
         {
-            transform.Rotate(Vector3.up, 260f * Time.deltaTime, Space.World);
-            if (visualBody != null) visualBody.Rotate(new Vector3(40f, 0f, 95f) * Time.deltaTime, Space.Self);
+            transform.Rotate(Vector3.up, 285f * Time.deltaTime, Space.World);
+            if (visualBody != null) visualBody.Rotate(new Vector3(42f, 0f, 105f) * Time.deltaTime, Space.Self);
+
+            if (Time.time >= nextCrashExplosionTime)
+            {
+                nextCrashExplosionTime = Time.time + 0.42f;
+                HelicopterCombatProjectile.SpawnExplosionVfx(transform.position + Random.insideUnitSphere * 2.2f, 1.65f, playAudio: true);
+            }
 
             Vector3 crashTarget = oceanZoneCenter != null
                 ? new Vector3(oceanZoneCenter.position.x, waterLevelY, oceanZoneCenter.position.z)
@@ -575,6 +689,7 @@ namespace DeliveryService.Mok
 
             if (transform.position.y <= waterLevelY)
             {
+                HelicopterCombatProjectile.SpawnExplosionVfx(transform.position + Vector3.up * 2f, 3.8f, playAudio: true);
                 State = AIState.Destroyed;
                 onShotDownInOcean?.Invoke();
             }

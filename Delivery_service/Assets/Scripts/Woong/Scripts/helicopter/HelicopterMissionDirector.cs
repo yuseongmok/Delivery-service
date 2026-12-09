@@ -86,12 +86,15 @@ namespace DeliveryService.Woong.Helicopter
                 return;
             }
             Instance = this;
+            Ch4SharedAssets.EnsureEventSystem();
+            Ch4SettingsBridge.EnsureInstalled();
             hud = gameObject.AddComponent<HelicopterHudUI>();
             hud.SetBlackImmediate(1f);
 
-            // 첫 프레임 Start()가 실행되기 전에 지상 전화·문자·핸드폰 시스템을 즉시 차단한다.
+            // 첫 프레임 Start()가 실행되기 전에 지상 전화·문자·핸드폰 시스템을 즉시 차단하고 불필요한 지상 부하를 줄인다.
             SuppressCityGroundSystems();
             SuppressRuntimeCityHuds();
+            OptimizeSkylineRuntimePerformance();
         }
 
         private void OnDestroy()
@@ -101,6 +104,7 @@ namespace DeliveryService.Woong.Helicopter
                 playerHeli.OnGatlingFired -= HandlePlayerGatlingFired;
                 playerHeli.OnMissileIntercepted -= HandleMissileIntercepted;
                 playerHeli.OnFlareDeployed -= HandleFlareDeployed;
+                playerHeli.OnPlayerMissileSalvoFired -= HandlePlayerMissileSalvoFired;
             }
             if (Instance == this) Instance = null;
         }
@@ -160,6 +164,7 @@ namespace DeliveryService.Woong.Helicopter
             playerHeli.OnGatlingFired += HandlePlayerGatlingFired;
             playerHeli.OnMissileIntercepted += HandleMissileIntercepted;
             playerHeli.OnFlareDeployed += HandleFlareDeployed;
+            playerHeli.OnPlayerMissileSalvoFired += HandlePlayerMissileSalvoFired;
             hud.BindHelicopters(playerHeli, enemyHeli);
 
             Vector3 cityCenter = enemyHeli != null && enemyHeli.phase1Center != null
@@ -347,7 +352,7 @@ namespace DeliveryService.Woong.Helicopter
             Cursor.visible = false;
 
             enemyHeli.StartEscapeSequence(playerHeli);
-            hud.ShowCenterBanner("박진웅 헬기 격추전 시작!  ([우클릭/F] 플레어 · 기총 미사일 요격 가능)", 2.8f);
+            hud.ShowCenterBanner("박진웅 헬기 격추전 시작!  ([우클릭] 락온 유도 미사일 · [F] 플레어 · [C] 터보)", 3.2f);
         }
 
         private IEnumerator MonitorBossFightLoop()
@@ -377,13 +382,13 @@ namespace DeliveryService.Woong.Helicopter
                 {
                     case EnemyHelicopterAI.AIState.TakeoffEscape:
                     case EnemyHelicopterAI.AIState.Phase1_Combat:
-                        hud.SetObjective("1페이즈 · 도시 상공 추격전", "도주하는 박진웅 헬기를 격추하세요. 미사일은 [우클릭/F] 플레어 또는 기총 요격·급선회로 회피할 수 있습니다.");
+                        hud.SetObjective("1페이즈 · 도시 상공 추격전", "[우클릭] 적 헬기 락온 후 유도 미사일 발사 · 적 미사일은 [F] 플레어 교란(냉각+락온 2배) 또는 [C] 터보 회피!");
                         break;
                     case EnemyHelicopterAI.AIState.Phase2_RetreatToOcean:
-                        hud.SetObjective("2페이즈 전환 · 바다로 도주", "박진웅 헬기가 바다 상공으로 도주 중입니다! 거리를 놓치지 마세요!");
+                        hud.SetObjective("2페이즈 전환 · 바다로 도주", "박진웅 헬기가 바다 상공으로 도주 중입니다! [C] 터보 부스터로 거리를 좁히세요!");
                         break;
                     case EnemyHelicopterAI.AIState.Phase2_OceanBoss:
-                        hud.SetObjective("2페이즈 결전 · 바다 상공", "미사일을 플레어·요격·기동으로 회피하며 박진웅 헬기를 완전히 격추하세요!");
+                        hud.SetObjective("2페이즈 결전 · 바다 상공", "[F] 플레어로 포위 미사일을 교란하고 [우클릭] 락온 유도 미사일로 격추하세요!");
                         break;
                     case EnemyHelicopterAI.AIState.Crashing:
                         hud.SetObjective("격추 성공!", "박진웅의 헬기가 바다로 추락하고 있습니다!");
@@ -530,15 +535,42 @@ namespace DeliveryService.Woong.Helicopter
             hud?.ShowCenterBanner("미사일 공중 요격!", 1.25f);
         }
 
+        private void HandlePlayerMissileSalvoFired(int missileCount)
+        {
+            hud?.ShowCenterBanner($"락온 유도 미사일 {missileCount}연발 발사!", 1.35f);
+        }
+
         private void HandleFlareDeployed(int divertedCount)
         {
             if (divertedCount > 0)
             {
-                hud?.ShowCenterBanner($"플레어 전개! 적 미사일 {divertedCount}발 교란 성공!", 1.6f);
+                hud?.ShowCenterBanner($"플레어 교란 성공! ({divertedCount}발 무력화 · 총열 냉각 & 락온 2배!)", 1.9f);
             }
             else
             {
                 hud?.ShowCenterBanner("플레어 전개!", 1.1f);
+            }
+        }
+
+        /// <summary>
+        /// 헬리콥터 공중전 중 도시 지상의 불필요한 보행자/차량 AI·187개 실내/가로등 라이트·오토바이 물리를
+        /// 런타임에 즉시 정지시켜 프레임과 씬 전환 안정성을 끌어올린다.
+        /// </summary>
+        private static void OptimizeSkylineRuntimePerformance()
+        {
+            DisableAll<CarMov>();
+            DisableAll<NPCControl>();
+            DisableAll<CitizenCombat>();
+            DisableAll<MotorcycleController>();
+            DisableAll<PoliceControl>();
+
+            // 공중전에서는 Directional Light 외 180여 개의 지상 가로등·실내 포인트/스팟 라이트가 불필요하므로 비활성화
+            var allLights = FindObjectsByType<Light>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            for (int i = 0; i < allLights.Length; i++)
+            {
+                var l = allLights[i];
+                if (l == null || l.type == LightType.Directional) continue;
+                l.enabled = false;
             }
         }
 

@@ -276,7 +276,8 @@ namespace DeliveryService.Woong.Ch4
             go.transform.SetParent(transform, false);
             hudCanvas = go.AddComponent<Canvas>();
             hudCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            hudCanvas.sortingOrder = 4100;
+            // GameSettingsPanel(400)과 SaveDialog(32000) 아래에 배치해 ESC 설정창/Alt+F4 저장 팝업을 가리지 않는다.
+            hudCanvas.sortingOrder = 120;
 
             var scaler = go.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
@@ -288,6 +289,7 @@ namespace DeliveryService.Woong.Ch4
             gameplayHudGroup.interactable = false;
 
             Font font = Ch4SharedAssets.UIFont;
+            Font bodyFont = Ch4SharedAssets.SubtitleFont;
 
             // 피격 붉은 비네트
             var vigRect = MakeRect(go.transform, "DamageVignette", Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f));
@@ -329,7 +331,7 @@ namespace DeliveryService.Woong.Ch4
             mTextRect.anchoredPosition = new Vector2(0f, 2f);
             mTextRect.sizeDelta = new Vector2(320f, 34f);
             markerText = mTextRect.gameObject.AddComponent<Text>();
-            markerText.font = font;
+            markerText.font = bodyFont;
             markerText.fontStyle = FontStyle.Normal;
             markerText.fontSize = 22;
             markerText.alignment = TextAnchor.MiddleCenter;
@@ -345,7 +347,7 @@ namespace DeliveryService.Woong.Ch4
             slowMoTitleText = MakeText(smRect, "SlowMoTitle", new Vector2(0f, 28f), new Vector2(600f, 32f), font, 24, Orange, TextAnchor.MiddleCenter, true);
             slowMoTitleText.text = "지금이다! 뒤돌아선 경비원 3명을 모두 제압하라!";
 
-            slowMoCountText = MakeText(smRect, "SlowMoCount", new Vector2(0f, -2f), new Vector2(600f, 24f), font, 20, Cream, TextAnchor.MiddleCenter, true);
+            slowMoCountText = MakeText(smRect, "SlowMoCount", new Vector2(0f, -2f), new Vector2(600f, 24f), bodyFont, 20, Cream, TextAnchor.MiddleCenter, true);
 
             var smBarBg = MakeRect(smRect, "SlowMoBarBg", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f));
             smBarBg.anchoredPosition = new Vector2(0f, 16f);
@@ -371,7 +373,7 @@ namespace DeliveryService.Woong.Ch4
                 var gm = MakeRect(go.transform, "AmbushGuardMarker_" + i, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
                 gm.sizeDelta = new Vector2(140f, 44f);
                 var gText = gm.gameObject.AddComponent<Text>();
-                gText.font = font;
+                gText.font = bodyFont;
                 gText.fontStyle = FontStyle.Normal;
                 gText.fontSize = 22;
                 gText.alignment = TextAnchor.MiddleCenter;
@@ -388,8 +390,8 @@ namespace DeliveryService.Woong.Ch4
             var bossRect = MakeRoundedCard(go.transform, "MidBossBar", new Vector2(0.5f, 1f), new Vector2(0f, -28f), new Vector2(680f, 88f), CardBgDark);
             bossBarRoot = bossRect.gameObject;
 
-            bossNameText = MakeText(bossRect, "BossName", new Vector2(20f, -12f), new Vector2(300f, 28f), font, 23, Orange, TextAnchor.MiddleLeft);
-            bossPatternText = MakeText(bossRect, "BossPattern", new Vector2(300f, -13f), new Vector2(360f, 26f), font, 19, Cream, TextAnchor.MiddleRight);
+            bossNameText = MakeText(bossRect, "BossName", new Vector2(20f, -12f), new Vector2(360f, 28f), font, 23, Orange, TextAnchor.MiddleLeft);
+            bossPatternText = MakeText(bossRect, "BossPattern", new Vector2(380f, -13f), new Vector2(280f, 26f), bodyFont, 19, Cream, TextAnchor.MiddleRight);
 
             var hpBg = MakeRect(bossRect, "BossHpBg", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f));
             hpBg.anchoredPosition = new Vector2(0f, 24f);
@@ -438,10 +440,10 @@ namespace DeliveryService.Woong.Ch4
             bossBarRoot.SetActive(false);
 
             // 5) 좌측 하단 체력/슬라이드 카드 (2번째 사진 연료·내구도 UI 스타일)
-            BuildPlayerVitalityCard(go.transform, font);
+            BuildPlayerVitalityCard(go.transform, font, bodyFont);
 
             // 6) 우측 하단 무기/탄약·과열 카드 (좌측 하단과 대칭되는 2번째 사진 스타일)
-            BuildWeaponCard(go.transform, font);
+            BuildWeaponCard(go.transform, font, bodyFont);
 
             // 7) 중앙 조준점 & 히트마커
             var crossRect = MakeRect(go.transform, "Crosshair", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
@@ -480,7 +482,7 @@ namespace DeliveryService.Woong.Ch4
             combatProgressRoot = rt.gameObject;
 
             combatProgressTitleText = MakeText(rt, "Title", new Vector2(18f, -12f), new Vector2(260f, 26f), font, 20, Orange, TextAnchor.MiddleLeft);
-            combatProgressCountText = MakeText(rt, "Count", new Vector2(260f, -12f), new Vector2(262f, 26f), font, 19, Cream, TextAnchor.MiddleRight);
+            combatProgressCountText = MakeText(rt, "Count", new Vector2(260f, -12f), new Vector2(262f, 26f), Ch4SharedAssets.SubtitleFont, 18, Cream, TextAnchor.MiddleRight);
 
             var bgRt = MakeRect(rt, "ProgressBg", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f));
             bgRt.anchoredPosition = new Vector2(0f, 16f);
@@ -503,7 +505,7 @@ namespace DeliveryService.Woong.Ch4
             combatProgressRoot.SetActive(false);
         }
 
-        private void BuildPlayerVitalityCard(Transform parent, Font font)
+        private void BuildPlayerVitalityCard(Transform parent, Font font, Font bodyFont)
         {
             // JJinCity 2번째 사진 좌측 하단 '연료 / 내구도' 카드 스타일:
             // 둥근 다크 슬레이트 배경 + 좌측 오렌지 아이콘 + 상단 크림 라벨 + 슬림 오렌지 가로 바 2줄 구성
@@ -521,7 +523,7 @@ namespace DeliveryService.Woong.Ch4
             var hpLabel = MakeText(card, "HpLabel", new Vector2(52f, -11f), new Vector2(90f, 22f), font, 19, Cream, TextAnchor.MiddleLeft);
             hpLabel.text = "체력";
 
-            playerHpStatusText = MakeText(card, "HpStatus", new Vector2(132f, -11f), new Vector2(198f, 22f), font, 17, MutedCream, TextAnchor.MiddleRight);
+            playerHpStatusText = MakeText(card, "HpStatus", new Vector2(132f, -11f), new Vector2(198f, 22f), bodyFont, 16, MutedCream, TextAnchor.MiddleRight);
             playerHpStatusText.text = "120 / 120";
 
             var hpTrackRt = MakeRect(card, "HpTrack", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f));
@@ -563,7 +565,7 @@ namespace DeliveryService.Woong.Ch4
             var slideLabel = MakeText(card, "SlideLabel", new Vector2(52f, -57f), new Vector2(100f, 22f), font, 19, Cream, TextAnchor.MiddleLeft);
             slideLabel.text = "슬라이드";
 
-            slideStatusText = MakeText(card, "SlideStatus", new Vector2(150f, -57f), new Vector2(180f, 22f), font, 17, Orange, TextAnchor.MiddleRight);
+            slideStatusText = MakeText(card, "SlideStatus", new Vector2(150f, -57f), new Vector2(180f, 22f), bodyFont, 16, Orange, TextAnchor.MiddleRight);
             slideStatusText.text = "준비 완료";
 
             var slideTrackRt = MakeRect(card, "SlideTrack", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f));
@@ -585,12 +587,12 @@ namespace DeliveryService.Woong.Ch4
             slideCooldownFill.raycastTarget = false;
 
             // 하단 간결 조작 안내
-            playerActionHintText = MakeText(card, "ActionHints", new Vector2(16f, -104f), new Vector2(316f, 22f), font, 15, MutedCream, TextAnchor.MiddleLeft);
+            playerActionHintText = MakeText(card, "ActionHints", new Vector2(16f, -104f), new Vector2(316f, 22f), bodyFont, 14, MutedCream, TextAnchor.MiddleLeft);
             playerActionHintText.supportRichText = true;
             playerActionHintText.text = "[Shift+Z] 슬라이드  ·  [Q/E] 피킹  ·  [Ctrl] 앉기";
         }
 
-        private void BuildWeaponCard(Transform parent, Font font)
+        private void BuildWeaponCard(Transform parent, Font font, Font bodyFont)
         {
             // 좌측 하단 체력 카드와 완전히 대칭되는 JJinCity 스타일 우측 하단 총기 카드
             var card = MakeRoundedCard(parent, "WeaponCard", new Vector2(1f, 0f), new Vector2(-28f, 28f), new Vector2(348f, 134f), CardBg);
@@ -614,7 +616,7 @@ namespace DeliveryService.Woong.Ch4
             weaponGaugeLabelText = MakeText(card, "GaugeLabel", new Vector2(16f, -54f), new Vector2(170f, 22f), font, 18, Cream, TextAnchor.MiddleLeft);
             weaponGaugeLabelText.text = "총열 온도";
 
-            weaponGaugeValueText = MakeText(card, "GaugeValue", new Vector2(186f, -54f), new Vector2(146f, 22f), font, 17, MutedCream, TextAnchor.MiddleRight);
+            weaponGaugeValueText = MakeText(card, "GaugeValue", new Vector2(186f, -54f), new Vector2(146f, 22f), bodyFont, 16, MutedCream, TextAnchor.MiddleRight);
             weaponGaugeValueText.text = "0%";
 
             // 게틀링 과열 바 (슬림 9px 가로 바)
@@ -680,8 +682,8 @@ namespace DeliveryService.Woong.Ch4
             pistolMagRoot.SetActive(false);
 
             // 하단 간결 무기 특성 & [X] 키 안내
-            weaponBuffText = MakeText(card, "BuffText", new Vector2(16f, -104f), new Vector2(210f, 22f), font, 15, MutedCream, TextAnchor.MiddleLeft);
-            weaponHolsterHintText = MakeText(card, "HolsterHint", new Vector2(220f, -104f), new Vector2(112f, 22f), font, 15, Orange, TextAnchor.MiddleRight);
+            weaponBuffText = MakeText(card, "BuffText", new Vector2(16f, -104f), new Vector2(210f, 22f), bodyFont, 14, MutedCream, TextAnchor.MiddleLeft);
+            weaponHolsterHintText = MakeText(card, "HolsterHint", new Vector2(220f, -104f), new Vector2(112f, 22f), bodyFont, 14, Orange, TextAnchor.MiddleRight);
             weaponHolsterHintText.text = "[X] 무기 넣기";
         }
 
@@ -971,9 +973,8 @@ namespace DeliveryService.Woong.Ch4
             if (!show) return;
 
             bossNameText.text = trackedBoss.bossDisplayName + (trackedBoss.IsPhase2 ? "  [2페이즈]" : "");
-            string hpNum = $"{trackedBoss.CurrentHealth:N0} / {trackedBoss.maxHealth:N0}";
-            string pattern = string.IsNullOrWhiteSpace(trackedBoss.CurrentPatternLabel) ? "" : $"  ·  {trackedBoss.CurrentPatternLabel}";
-            bossPatternText.text = hpNum + pattern;
+            // 보스가 사용하는 스킬명은 체력바에 노출하지 않고, 자세와 선딜레이로 예측하도록 체력 수치만 표시한다.
+            bossPatternText.text = $"{trackedBoss.CurrentHealth:N0} / {trackedBoss.maxHealth:N0}";
 
             float hp = trackedBoss.HealthRatio;
             bossHpFill.fillAmount = hp;

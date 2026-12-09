@@ -41,9 +41,9 @@ namespace DeliveryService.Woong.Ch4
         public float gatlingRange = 85f;
         public float gatlingSpread = 0.022f;
         [Tooltip("게틀링건 1발당 상승하는 반동(도)")]
-        public float gatlingRecoilPitch = 0.42f;
-        [Tooltip("게틀링건 연사 시 화면 진동 세기")]
-        public float gatlingVibrationIntensity = 1.45f;
+        public float gatlingRecoilPitch = 0.11f;
+        [Tooltip("게틀링건 연사 시 화면 진동 세기 (어지러움 방지를 위해 절제된 값 권장)")]
+        public float gatlingVibrationIntensity = 0.30f;
         [Tooltip("1발당 과열 게이지 증가량 (0.0085 = 약 118발, 약 5.3초 연속 난사 후 과열)")]
         [Range(0.003f, 0.10f)] public float gatlingHeatPerShot = 0.0085f;
         [Tooltip("과열 도달 후 강제 냉각 시간(초)")]
@@ -96,6 +96,10 @@ namespace DeliveryService.Woong.Ch4
 
         private void Awake()
         {
+            // 기존 씬에 구버전 과도한 게틀링 화면 흔들림 수치가 저장되어 있으면 어지러움 방지 권장값으로 보정
+            if (gatlingRecoilPitch >= 0.30f) gatlingRecoilPitch = 0.11f;
+            if (gatlingVibrationIntensity >= 0.70f) gatlingVibrationIntensity = 0.30f;
+
             motor = GetComponent<Ch4PlayerMotor>();
             PistolAmmo = pistolMagazineSize;
         }
@@ -293,7 +297,7 @@ namespace DeliveryService.Woong.Ch4
 
         private void Update()
         {
-            if (Time.timeScale <= 0f) return;
+            if (Time.timeScale <= 0f || Ch4SharedAssets.IsBlockingOverlayOpen()) return;
 
             float dt = AllowUnscaledSlowMoFire ? Time.unscaledDeltaTime : Time.deltaTime;
             weaponClock += dt;
@@ -413,9 +417,9 @@ namespace DeliveryService.Woong.Ch4
             if (motor != null)
             {
                 motor.AddRecoil(
-                    gatlingRecoilPitch * UnityEngine.Random.Range(0.75f, 1.3f),
-                    UnityEngine.Random.Range(-0.42f, 0.42f),
-                    UnityEngine.Random.Range(-0.75f, 0.75f));
+                    gatlingRecoilPitch * UnityEngine.Random.Range(0.80f, 1.15f),
+                    UnityEngine.Random.Range(-0.08f, 0.08f),
+                    UnityEngine.Random.Range(-0.06f, 0.06f));
                 motor.AddVibrationShake(gatlingVibrationIntensity);
             }
 

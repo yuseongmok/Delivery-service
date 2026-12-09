@@ -1171,7 +1171,7 @@ namespace DeliveryService.Woong.Ch4
 
             if (verifiedClearToPlayer && (hitPlayer || (aimedOnPlayer && Vector3.Distance(targetPoint, currentPlayerAim) < 0.85f)))
             {
-                Ch4CombatCoordinator.Instance?.PlayerVitality?.ReceiveDamage(48, dir, false);
+                Ch4CombatCoordinator.Instance?.PlayerVitality?.ReceiveDamage(24, dir, false);
             }
         }
 
@@ -1197,23 +1197,23 @@ namespace DeliveryService.Woong.Ch4
             switch (weaponType)
             {
                 case Ch4EnemyWeaponType.Pistol:
-                    // 권총: 기본 대미지(10), 기본 발사속도, 하향된 적 명중률(0.22)
-                    FireProjectileTracer(fireAim, 10, 0.22f, 0.88f, new Color(1f, 0.72f, 0.25f), allowSuppressive);
+                    // 권총: 기본 대미지(5, 기존 10의 절반), 기본 발사속도, 하향된 적 명중률(0.22)
+                    FireProjectileTracer(fireAim, 5, 0.22f, 0.88f, new Color(1f, 0.72f, 0.25f), allowSuppressive);
                     GunshotSound.Play(gameObject, true);
                     rig.AddRecoilKick(0.85f);
                     nextShotTime = Time.time + (burstShotsLeft > 0 ? 0.38f : Random.Range(1.45f, 2.0f));
                     break;
 
                 case Ch4EnemyWeaponType.Rifle:
-                    // 라이플: 빠른 발사속도(0.13초 연사), 권총보다 살짝 높은 대미지(13), 하향된 적 명중률(0.17)
-                    FireProjectileTracer(fireAim, 13, 0.17f, 0.95f, new Color(1f, 0.62f, 0.18f), allowSuppressive);
+                    // 라이플: 빠른 발사속도(0.13초 연사), 권총보다 살짝 높은 대미지(7, 기존 13의 절반), 하향된 적 명중률(0.17)
+                    FireProjectileTracer(fireAim, 7, 0.17f, 0.95f, new Color(1f, 0.62f, 0.18f), allowSuppressive);
                     GunshotSound.Play(gameObject, true);
                     rig.AddRecoilKick(0.65f);
                     nextShotTime = Time.time + (burstShotsLeft > 0 ? 0.13f : Random.Range(1.10f, 1.55f));
                     break;
 
                 case Ch4EnemyWeaponType.Shotgun:
-                    // 샷건: 기본보다 살짝 느린 발사속도, 강한 대미지(26~30)
+                    // 샷건: 기본보다 살짝 느린 발사속도, 강한 대미지(13~15, 기존 26~30의 절반)
                     FireShotgunBlast(fireAim);
                     Ch4SharedAssets.PlayOneShotAt(Ch4SharedAssets.ShotgunBlastClip, transform.position, 0.8f, Random.Range(0.94f, 1.06f));
                     rig.AddRecoilKick(1.45f);
@@ -1282,7 +1282,7 @@ namespace DeliveryService.Woong.Ch4
 
             if (damagedPlayer && playerTf != null && !IsSegmentBlockedByWall(chestOrigin, GetPlayerTargetPoint(), playerTf, out _))
             {
-                int dmg = dist < 9f ? 30 : 26;
+                int dmg = dist < 9f ? 15 : 13;
                 Ch4CombatCoordinator.Instance?.PlayerVitality?.ReceiveDamage(dmg, (playerAim - origin).normalized, false);
             }
         }

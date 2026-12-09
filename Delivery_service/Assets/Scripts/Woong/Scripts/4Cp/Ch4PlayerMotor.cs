@@ -225,7 +225,7 @@ namespace DeliveryService.Woong.Ch4
                 Cursor.lockState = CursorLockMode.None;
                 Cursor.visible = true;
             }
-            else if (!locked)
+            else if (!locked && !Ch4SharedAssets.IsBlockingOverlayOpen())
             {
                 Cursor.lockState = CursorLockMode.Locked;
                 Cursor.visible = false;
@@ -292,14 +292,14 @@ namespace DeliveryService.Woong.Ch4
 
         public void AddRecoil(float pitchKick, float yawKick, float rollKick)
         {
-            recoilPitch = Mathf.Min(11f, recoilPitch + pitchKick);
-            recoilYaw = Mathf.Clamp(recoilYaw + yawKick, -3.5f, 3.5f);
-            recoilRoll = Mathf.Clamp(recoilRoll + rollKick, -3.2f, 3.2f);
+            recoilPitch = Mathf.Min(5.5f, recoilPitch + pitchKick);
+            recoilYaw = Mathf.Clamp(recoilYaw + yawKick, -1.4f, 1.4f);
+            recoilRoll = Mathf.Clamp(recoilRoll + rollKick, -1.0f, 1.0f);
         }
 
         public void AddVibrationShake(float intensity)
         {
-            vibrationIntensity = Mathf.Clamp(Mathf.Max(vibrationIntensity, intensity), 0f, 3.5f);
+            vibrationIntensity = Mathf.Clamp(Mathf.Max(vibrationIntensity, intensity), 0f, 1.5f);
         }
 
         public void AddHitPunch(float intensity)
@@ -309,7 +309,7 @@ namespace DeliveryService.Woong.Ch4
 
         private void Update()
         {
-            if (Time.timeScale <= 0f) return;
+            if (Time.timeScale <= 0f || Ch4SharedAssets.IsBlockingOverlayOpen()) return;
 
             if (weaponController == null) weaponController = GetComponent<Ch4PlayerWeaponController>();
 
@@ -325,8 +325,8 @@ namespace DeliveryService.Woong.Ch4
                 return;
             }
 
-            // 에디터/창 포커스 복귀 시 좌클릭으로 마우스 잠금 복구
-            if (Cursor.lockState != CursorLockMode.Locked)
+            // 에디터/창 포커스 복귀 시 좌클릭으로 마우스 잠금 복구 (설정창/저장 팝업이 열려 있지 않을 때만)
+            if (Cursor.lockState != CursorLockMode.Locked && !Ch4SharedAssets.IsBlockingOverlayOpen())
             {
                 if (Ch4Input.MousePressed(0))
                 {
@@ -678,18 +678,18 @@ namespace DeliveryService.Woong.Ch4
                 offset.y += Mathf.Sin(bobPhase) * bobVertAmp * bobWeight * aimDamp;
             }
 
-            // 게틀링건 연사 진동(고주파 떨림)
+            // 게틀링건 연사 진동 (어지러움을 유발하는 강한 롤·고주파 흔들림을 대폭 완화)
             float vibRoll = 0f;
             float vibPitch = 0f;
             float vibYaw = 0f;
             if (vibrationIntensity > 0.001f)
             {
                 float t = Time.unscaledTime;
-                offset.x += Mathf.Sin(t * 78f) * 0.014f * vibrationIntensity;
-                offset.y += Mathf.Cos(t * 92f) * 0.014f * vibrationIntensity;
-                vibPitch = Mathf.Sin(t * 85f) * 0.65f * vibrationIntensity;
-                vibYaw = Mathf.Cos(t * 73f) * 0.55f * vibrationIntensity;
-                vibRoll = Mathf.Sin(t * 64f) * 0.9f * vibrationIntensity;
+                offset.x += Mathf.Sin(t * 58f) * 0.0030f * vibrationIntensity;
+                offset.y += Mathf.Cos(t * 68f) * 0.0030f * vibrationIntensity;
+                vibPitch = Mathf.Sin(t * 62f) * 0.18f * vibrationIntensity;
+                vibYaw = Mathf.Cos(t * 54f) * 0.10f * vibrationIntensity;
+                vibRoll = Mathf.Sin(t * 48f) * 0.10f * vibrationIntensity;
             }
 
             // 피격 펀치

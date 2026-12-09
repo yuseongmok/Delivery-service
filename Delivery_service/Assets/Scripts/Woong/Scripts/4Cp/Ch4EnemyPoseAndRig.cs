@@ -7,6 +7,29 @@ using UnityEngine.AI;
 namespace DeliveryService.Woong.Ch4
 {
     /// <summary>
+    /// 김평오(중간보스) 전용 던전앤파이터 소드마스터·검신 스타일 전신 검술 자세 상태.
+    /// 스킬명 텍스트 없이도 자세와 선딜레이만으로 공격 패턴을 직관적으로 예측할 수 있게 한다.
+    /// </summary>
+    public enum Ch4BossSwordStance
+    {
+        None,
+        SwordmasterReady,       // 검신 기본 발도·전투 대기 태세 (측면 상체 + 낮은 중심)
+        IaidoDragonCoil,        // 맹룡단공참·고속돌진 선딜레이: 극저자세 발도 웅크림 (허리 뒤 수평 발도 + 왼손 칼집 조준)
+        DragonDashCut,          // 맹룡단공참·잔상돌진 질주 중: 상체 34도 전방 기울임 + 측면 베기 자세
+        SwordQiDraw,            // 검기 발검술: 상체를 크게 감아 뒤로 젖히는 선딜레이 → 폭발적 비틀기 발사
+        Ring360Gather,          // 360도 검기폭풍 선딜레이: 중심을 낮추고 배트를 허리 앞 수평으로 감아 기 응축
+        Ring360Whirlwind,       // 360도 검기폭풍 전개: 상체 전방 숙임 + 원심력 회전 가로 베기
+        IllusionDancePrep,      // 환영검무 선딜레이: 왼손 가슴 앞 검지(劍指) 가드 + 오른손 대각선 상단 치켜세움
+        IllusionDanceFlurry,    // 환영검무 난무: 매 타격마다 좌우로 강하게 꺾이는 고속 교차 검무
+        IllusionFinaleGather,   // 환영검무 막타 선딜레이: 상체를 뒤로 크게 젖히며 양손 오버헤드 검기 응축
+        LeapCrouchCoil,         // 도약 지면 강타 선딜레이: 무릎을 깊게 굽히고 상체를 숙여 도약 탄력 축적
+        LeapAirborneArch,       // 도약 지면 강타 체공: 상승 시 활처럼 젖혔다 낙하 시 양손 오버헤드 강타
+        LeapImpactKneel,        // 도약 지면 강타 착지: 깊게 내려앉아 바닥에 방망이를 내리꽂은 충격 자세
+        JaxCounterStance,       // 반격(잭스 E): 낮은 방어 중심 + 왼팔 가슴 가드 + 머리 위 방망이 고속 회전
+        AwakeningBurst          // 2페이즈 각성: 상체를 뒤로 젖히고 기를 개방하는 포효 자세
+    }
+
+    /// <summary>
     /// 챕터 4 적·보스·컷신 캐릭터 공용 휴머노이드 포즈/무기 파지/엄폐 웅크리기/사망 쓰러짐 처리기.
     /// - 모든 본 회전은 매 프레임 누적(compounding)되지 않도록 기준 자세(savedLocalRot) 기반으로 안전하게 적용한다.
     /// - 손목(RightHand/LeftHand)이 아닌 실제 손바닥 위치에 무기 손잡이를 정렬해 손가락이 총구 앞으로 튀어나오거나
@@ -36,10 +59,21 @@ namespace DeliveryService.Woong.Ch4
         public bool BatCounterSpinActive { get; set; }
         public float BatCounterSpinAngle { get; set; }
         public bool BatAirborneSlamPose { get; set; }
+        public Ch4BossSwordStance BossStance { get; set; } = Ch4BossSwordStance.None;
+        public float BossStanceProgress { get; set; }
+        public bool BossStanceMirror { get; set; }
         public float RecoilKick { get; set; }
         public float HitFlinchWeight { get; set; }
         public float CurrentMoveSpeed { get; set; }
         public float StaggerWeight { get; set; }
+
+        // 검신·소드마스터 전신 자세 보간 상태 (매 프레임 부드럽고 절도 있는 동작 전환)
+        private float curStancePelvisDrop;
+        private float curStanceSpinePitch;
+        private float curStanceSpineYaw;
+        private float curStanceChestRoll;
+        private float curStanceHeadPitch;
+        private float curStanceHeadYaw;
 
         private bool hasMoveSpeedParam;
         private bool hasRunRateParam;
@@ -519,6 +553,15 @@ namespace DeliveryService.Woong.Ch4
             BatCounterSpinActive = false;
             BatCounterSpinAngle = 0f;
             BatAirborneSlamPose = false;
+            BossStance = Ch4BossSwordStance.None;
+            BossStanceProgress = 0f;
+            BossStanceMirror = false;
+            curStancePelvisDrop = 0f;
+            curStanceSpinePitch = 0f;
+            curStanceSpineYaw = 0f;
+            curStanceChestRoll = 0f;
+            curStanceHeadPitch = 0f;
+            curStanceHeadYaw = 0f;
             PanicWeight = 0f;
             SignalWeight = 0f;
             CrouchWeight = 0f;
@@ -836,9 +879,14 @@ namespace DeliveryService.Woong.Ch4
                 ApplyProceduralLegs();
             }
 
-            if (CrouchWeight > 0.01f)
+            if (CrouchWeight > 0.01f && BossStance == Ch4BossSwordStance.None)
             {
                 ApplyCrouchIK(CrouchWeight);
+            }
+
+            if (BossStance != Ch4BossSwordStance.None)
+            {
+                ApplyBossSwordBodyPosture();
             }
 
             if (StaggerWeight > 0.01f || HitFlinchWeight > 0.01f)
@@ -958,6 +1006,285 @@ namespace DeliveryService.Woong.Ch4
             }
         }
 
+        private void ApplyBossSwordBodyPosture()
+        {
+            float targetDrop = 0f;
+            float targetPitch = 0f;   // + = 전방 숙임, - = 후방 젖힘
+            float targetYaw = 0f;     // + = 우측 비틀기(오른어깨 뒤로), - = 좌측 비틀기(오른어깨 앞으로)
+            float targetRoll = 0f;    // + = 좌측 기울임, - = 우측 기울임
+            float targetHeadPitch = 0f;
+            float targetHeadYaw = 0f;
+            float sign = BossStanceMirror ? -1f : 1f;
+            float p = Mathf.Clamp01(BossStanceProgress);
+            float sw = Mathf.Clamp01(BatSwingPhase);
+            bool airborne = false;
+
+            switch (BossStance)
+            {
+                case Ch4BossSwordStance.SwordmasterReady:
+                {
+                    float runRatio = Mathf.Clamp01(CurrentMoveSpeed / 7.5f);
+                    // 달릴수록 공격적인 검신 전방 기울임, 정지 시 날카로운 측면 검술 대기 자세
+                    targetDrop = Mathf.Lerp(0.08f, 0.14f, runRatio);
+                    targetPitch = Mathf.Lerp(8f, 24f, runRatio);
+                    targetYaw = Mathf.Lerp(18f, 12f, runRatio);
+                    targetRoll = Mathf.Lerp(-4f, -6f, runRatio);
+                    break;
+                }
+
+                case Ch4BossSwordStance.IaidoDragonCoil:
+                {
+                    // 던파 검신 맹룡단공참·발도 선딜레이: 극저자세 발도 웅크림!
+                    float coil = Mathf.SmoothStep(0.35f, 1f, p);
+                    targetDrop = 0.34f * coil;
+                    targetPitch = 36f * coil;
+                    targetYaw = 46f * sign * coil;
+                    targetRoll = -12f * sign * coil;
+                    targetHeadPitch = -24f * coil;
+                    break;
+                }
+
+                case Ch4BossSwordStance.DragonDashCut:
+                {
+                    // 고속 관통·지그재그 돌진 중: 몸을 낮게 깔고 날카롭게 베고 지나가는 에어로다이내믹 자세
+                    targetDrop = 0.24f;
+                    targetPitch = 34f;
+                    targetYaw = Mathf.Lerp(32f, -44f, p) * sign;
+                    targetRoll = -14f * sign;
+                    targetHeadPitch = -20f;
+                    break;
+                }
+
+                case Ch4BossSwordStance.SwordQiDraw:
+                {
+                    // 소드마스터 검기 발도 & 연격: 명확한 비틀기 선딜레이 → 폭발적 회전 팔로스루
+                    if (BatOverheadSmash)
+                    {
+                        if (sw < 0.42f)
+                        {
+                            float t = Mathf.SmoothStep(0f, 1f, sw / 0.42f);
+                            targetDrop = Mathf.Lerp(0.10f, 0.16f, t);
+                            targetPitch = Mathf.Lerp(6f, -18f, t);
+                            targetYaw = Mathf.Lerp(14f, 22f, t);
+                            targetHeadPitch = 10f * t;
+                        }
+                        else if (sw < 0.68f)
+                        {
+                            float t = Mathf.SmoothStep(0f, 1f, (sw - 0.42f) / 0.26f);
+                            targetDrop = Mathf.Lerp(0.16f, 0.26f, t);
+                            targetPitch = Mathf.Lerp(-18f, 34f, t);
+                            targetYaw = Mathf.Lerp(22f, -16f, t);
+                            targetHeadPitch = -18f * t;
+                        }
+                        else
+                        {
+                            float t = Mathf.SmoothStep(0f, 1f, (sw - 0.68f) / 0.32f);
+                            targetDrop = Mathf.Lerp(0.26f, 0.08f, t);
+                            targetPitch = Mathf.Lerp(34f, 8f, t);
+                            targetYaw = Mathf.Lerp(-16f, 16f, t);
+                        }
+                    }
+                    else
+                    {
+                        float dir = BatReverseSlash ? -1f : 1f;
+                        if (sw < 0.40f)
+                        {
+                            float t = Mathf.SmoothStep(0f, 1f, sw / 0.40f);
+                            targetDrop = Mathf.Lerp(0.10f, 0.24f, t);
+                            targetPitch = Mathf.Lerp(10f, 16f, t);
+                            targetYaw = Mathf.Lerp(14f * dir, 54f * dir, t);
+                            targetRoll = -10f * dir * t;
+                        }
+                        else if (sw < 0.66f)
+                        {
+                            float t = Mathf.SmoothStep(0f, 1f, (sw - 0.40f) / 0.26f);
+                            targetDrop = Mathf.Lerp(0.24f, 0.20f, t);
+                            targetPitch = Mathf.Lerp(16f, 26f, t);
+                            targetYaw = Mathf.Lerp(54f * dir, -48f * dir, t);
+                            targetRoll = 10f * dir * t;
+                        }
+                        else
+                        {
+                            float t = Mathf.SmoothStep(0f, 1f, (sw - 0.66f) / 0.34f);
+                            targetDrop = Mathf.Lerp(0.20f, 0.08f, t);
+                            targetPitch = Mathf.Lerp(26f, 8f, t);
+                            targetYaw = Mathf.Lerp(-48f * dir, 14f, t);
+                            targetRoll = Mathf.Lerp(10f * dir, 0f, t);
+                        }
+                    }
+                    break;
+                }
+
+                case Ch4BossSwordStance.Ring360Gather:
+                {
+                    float coil = Mathf.SmoothStep(0.3f, 1f, p);
+                    targetDrop = 0.28f * coil;
+                    targetPitch = 22f * coil;
+                    targetYaw = 58f * coil;
+                    targetRoll = -12f * coil;
+                    break;
+                }
+
+                case Ch4BossSwordStance.Ring360Whirlwind:
+                {
+                    targetDrop = 0.20f;
+                    targetPitch = 24f;
+                    targetYaw = -42f * sign;
+                    targetRoll = 12f * sign;
+                    break;
+                }
+
+                case Ch4BossSwordStance.IllusionDancePrep:
+                {
+                    // 환영검무 개시 전 검신 특유의 가드·발검 자세
+                    targetDrop = 0.22f;
+                    targetPitch = 14f;
+                    targetYaw = 34f;
+                    targetRoll = -8f;
+                    break;
+                }
+
+                case Ch4BossSwordStance.IllusionDanceFlurry:
+                {
+                    targetDrop = 0.18f;
+                    targetPitch = 22f;
+                    targetYaw = -40f * sign;
+                    targetRoll = 11f * sign;
+                    break;
+                }
+
+                case Ch4BossSwordStance.IllusionFinaleGather:
+                {
+                    // 환영검무 막타 대형 검기 예고: 상체를 뒤로 강하게 젖혀 에너지 응축!
+                    float charge = Mathf.SmoothStep(0.25f, 1f, p);
+                    targetDrop = 0.16f * charge;
+                    targetPitch = -22f * charge;
+                    targetYaw = 24f * charge;
+                    targetRoll = -6f * charge;
+                    targetHeadPitch = 14f * charge;
+                    break;
+                }
+
+                case Ch4BossSwordStance.LeapCrouchCoil:
+                {
+                    float coil = Mathf.SmoothStep(0.2f, 1f, p);
+                    targetDrop = 0.42f * coil;
+                    targetPitch = 40f * coil;
+                    targetYaw = 24f * coil;
+                    targetHeadPitch = -26f * coil;
+                    break;
+                }
+
+                case Ch4BossSwordStance.LeapAirborneArch:
+                {
+                    airborne = true;
+                    targetDrop = 0f;
+                    // 상승(0~0.55): 활처럼 뒤로 젖혀 방망이 치켜세움 / 하강(0.55~1): 앞으로 맹렬히 꺾어 내려찍기!
+                    if (p < 0.55f)
+                    {
+                        float t = Mathf.SmoothStep(0f, 1f, p / 0.55f);
+                        targetPitch = Mathf.Lerp(10f, -24f, t);
+                        targetYaw = 14f * t;
+                    }
+                    else
+                    {
+                        float t = Mathf.SmoothStep(0f, 1f, (p - 0.55f) / 0.45f);
+                        targetPitch = Mathf.Lerp(-24f, 34f, t);
+                        targetYaw = Mathf.Lerp(14f, -12f, t);
+                    }
+                    break;
+                }
+
+                case Ch4BossSwordStance.LeapImpactKneel:
+                {
+                    float recover = Mathf.SmoothStep(0f, 1f, p);
+                    targetDrop = Mathf.Lerp(0.38f, 0.10f, recover);
+                    targetPitch = Mathf.Lerp(40f, 10f, recover);
+                    targetYaw = Mathf.Lerp(-18f, 12f, recover);
+                    targetHeadPitch = Mathf.Lerp(-24f, 0f, recover);
+                    break;
+                }
+
+                case Ch4BossSwordStance.JaxCounterStance:
+                {
+                    targetDrop = 0.20f;
+                    targetPitch = 16f;
+                    targetYaw = 22f;
+                    targetRoll = -8f;
+                    break;
+                }
+
+                case Ch4BossSwordStance.AwakeningBurst:
+                {
+                    float burst = Mathf.Sin(p * Mathf.PI);
+                    targetDrop = 0.12f * burst;
+                    targetPitch = -20f * burst;
+                    targetYaw = 16f * burst;
+                    targetHeadPitch = -14f * burst;
+                    break;
+                }
+            }
+
+            // 어떤 자세에서도 머리는 플레이어를 매섭게 응시하도록 상체 비틀림의 상당 부분을 상쇄
+            targetHeadYaw = -targetYaw * 0.72f;
+
+            float blend = 1f - Mathf.Exp(-20f * Time.deltaTime);
+            curStancePelvisDrop = Mathf.Lerp(curStancePelvisDrop, targetDrop, blend);
+            curStanceSpinePitch = Mathf.Lerp(curStanceSpinePitch, targetPitch, blend);
+            curStanceSpineYaw = Mathf.Lerp(curStanceSpineYaw, targetYaw, blend);
+            curStanceChestRoll = Mathf.Lerp(curStanceChestRoll, targetRoll, blend);
+            curStanceHeadPitch = Mathf.Lerp(curStanceHeadPitch, targetHeadPitch, blend);
+            curStanceHeadYaw = Mathf.Lerp(curStanceHeadYaw, targetHeadYaw, blend);
+
+            float combinedDrop = Mathf.Max(curStancePelvisDrop, CrouchWeight * 0.45f);
+            if (!airborne && combinedDrop > 0.01f)
+            {
+                ApplyCrouchIK(Mathf.Clamp01(combinedDrop / 0.45f));
+            }
+            else if (airborne)
+            {
+                // 체공 중 두 무릎을 살짝 접어 역동적인 공중 도약 실루엣 구성
+                var lUpLeg = Animator.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
+                var lLoLeg = Animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
+                var rUpLeg = Animator.GetBoneTransform(HumanBodyBones.RightUpperLeg);
+                var rLoLeg = Animator.GetBoneTransform(HumanBodyBones.RightLowerLeg);
+                if (lUpLeg != null) lUpLeg.rotation = Quaternion.AngleAxis(-28f, transform.right) * lUpLeg.rotation;
+                if (lLoLeg != null) lLoLeg.rotation = Quaternion.AngleAxis(54f, transform.right) * lLoLeg.rotation;
+                if (rUpLeg != null) rUpLeg.rotation = Quaternion.AngleAxis(-14f, transform.right) * rUpLeg.rotation;
+                if (rLoLeg != null) rLoLeg.rotation = Quaternion.AngleAxis(36f, transform.right) * rLoLeg.rotation;
+            }
+
+            var spine = Animator.GetBoneTransform(HumanBodyBones.Spine);
+            var chest = Animator.GetBoneTransform(HumanBodyBones.Chest);
+            var head = Animator.GetBoneTransform(HumanBodyBones.Head);
+
+            if (spine != null)
+            {
+                float sPitch = chest != null ? curStanceSpinePitch * 0.55f : curStanceSpinePitch;
+                float sYaw = chest != null ? curStanceSpineYaw * 0.45f : curStanceSpineYaw;
+                float sRoll = chest != null ? curStanceChestRoll * 0.45f : curStanceChestRoll;
+                Quaternion qSpine = Quaternion.AngleAxis(sYaw, transform.up)
+                                    * Quaternion.AngleAxis(sPitch, transform.right)
+                                    * Quaternion.AngleAxis(sRoll, transform.forward);
+                spine.rotation = qSpine * spine.rotation;
+            }
+
+            if (chest != null)
+            {
+                Quaternion qChest = Quaternion.AngleAxis(curStanceSpineYaw * 0.55f, transform.up)
+                                    * Quaternion.AngleAxis(curStanceSpinePitch * 0.45f, transform.right)
+                                    * Quaternion.AngleAxis(curStanceChestRoll * 0.55f, transform.forward);
+                chest.rotation = qChest * chest.rotation;
+            }
+
+            if (head != null)
+            {
+                Quaternion qHead = Quaternion.AngleAxis(curStanceHeadYaw, transform.up)
+                                   * Quaternion.AngleAxis(curStanceHeadPitch, transform.right);
+                head.rotation = qHead * head.rotation;
+            }
+        }
+
         private void ApplyBatPose()
         {
             var rUpper = Animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
@@ -972,39 +1299,137 @@ namespace DeliveryService.Woong.Ch4
             Vector3 shoulderAnchor = rUpper.position;
             Vector3 pelvisPos = GetPelvisWorldPosition();
             float sway = Mathf.Sin(proceduralStridePhase) * 0.022f;
+            float sp = Mathf.Clamp01(BossStanceProgress);
+            float sign = BossStanceMirror ? -1f : 1f;
 
             // 기본 대기 자세: 오른팔을 몸 우측 앞쪽으로 자연스럽게 뻗어 얼굴을 가리지 않으면서
             // 야구방망이 끝(+Y)이 플레이어 쪽을 겨누도록 포즈 구성
-            Vector3 readyPalmGoal = shoulderAnchor
-                + transform.right * 0.17f
-                + transform.forward * 0.43f
-                + Vector3.up * (-0.18f + sway);
-            Quaternion readyBatRot = transform.rotation * Quaternion.Euler(62f, -4f, 0f);
+            Vector3 readyPalmGoal = BossStance != Ch4BossSwordStance.None
+                ? shoulderAnchor + transform.right * 0.22f + transform.forward * 0.38f + Vector3.up * (-0.16f + sway)
+                : shoulderAnchor + transform.right * 0.17f + transform.forward * 0.43f + Vector3.up * (-0.18f + sway);
+            Quaternion readyBatRot = BossStance != Ch4BossSwordStance.None
+                ? transform.rotation * Quaternion.Euler(56f, 10f, -10f)
+                : transform.rotation * Quaternion.Euler(62f, -4f, 0f);
 
             Vector3 rightPalmGoal;
             Quaternion batRot;
             float swingBlend = 0f;
+            bool leftTwoHandAssist = false;
             Vector3 rightElbowBend = transform.right * 0.45f - Vector3.up * 0.85f - transform.forward * 0.25f;
 
-            if (BatCounterSpinActive)
+            if (BatCounterSpinActive || BossStance == Ch4BossSwordStance.JaxCounterStance)
             {
                 // 롤 잭스 E(반격): 오른손을 머리 위로 치켜들고 야구방망이를 프로펠러처럼 고속 회전
                 rightPalmGoal = shoulderAnchor
                     - transform.right * 0.03f
-                    + transform.forward * 0.12f
-                    + Vector3.up * 0.44f;
+                    + transform.forward * 0.14f
+                    + Vector3.up * 0.45f;
                 batRot = transform.rotation * Quaternion.Euler(0f, BatCounterSpinAngle, 0f) * Quaternion.Euler(86f, 0f, 0f);
                 rightElbowBend = transform.right * 0.65f + Vector3.up * 0.35f - transform.forward * 0.15f;
             }
-            else if (BatAirborneSlamPose)
+            else if (BossStance == Ch4BossSwordStance.IaidoDragonCoil)
             {
-                // 도약 지면 강타 체공 포즈: 머리 위로 방망이를 힘껏 치켜든 자세
+                // 던파 검신 맹룡단공참·발도 선딜레이: 오른손을 우측 허리 뒤 낮게 젖히고 방망이를 뒤로 수평 발도!
+                rightPalmGoal = pelvisPos
+                    + transform.right * (0.34f * sign)
+                    - transform.forward * 0.24f
+                    + Vector3.up * 0.04f;
+                batRot = transform.rotation * Quaternion.Euler(-84f, 16f * sign, 14f * sign);
+                rightElbowBend = transform.right * (0.6f * sign) - transform.forward * 0.7f + Vector3.up * 0.15f;
+            }
+            else if (BossStance == Ch4BossSwordStance.DragonDashCut)
+            {
+                // 맹룡단공참·고속 돌진 중: 몸을 낮춘 채 방망이를 수평으로 크게 휘두르며 관통!
+                float sweep = Mathf.SmoothStep(0f, 1f, sp);
+                Vector3 fromPos = shoulderAnchor + transform.right * (0.38f * sign) - transform.forward * 0.18f - Vector3.up * 0.10f;
+                Vector3 toPos = shoulderAnchor - transform.right * (0.28f * sign) + transform.forward * 0.44f - Vector3.up * 0.06f;
+                rightPalmGoal = Vector3.Lerp(fromPos, toPos, sweep);
+                batRot = Quaternion.Slerp(
+                    transform.rotation * Quaternion.Euler(-74f, 52f * sign, 18f * sign),
+                    transform.rotation * Quaternion.Euler(84f, -86f * sign, -14f * sign),
+                    sweep);
+                rightElbowBend = transform.right * (0.55f * sign) - Vector3.up * 0.65f - transform.forward * 0.35f;
+            }
+            else if (BossStance == Ch4BossSwordStance.Ring360Gather)
+            {
+                // 360도 검기폭풍 선딜레이: 배트를 가슴·허리 앞에서 수평으로 당겨 감은 자세
+                rightPalmGoal = chest.position
+                    + transform.right * 0.34f
+                    - transform.forward * 0.08f
+                    - Vector3.up * 0.10f;
+                batRot = transform.rotation * Quaternion.Euler(82f, 108f, -12f);
+                rightElbowBend = transform.right * 0.75f - transform.forward * 0.55f - Vector3.up * 0.30f;
+            }
+            else if (BossStance == Ch4BossSwordStance.Ring360Whirlwind)
+            {
+                // 360도 검기폭풍 전개: 오른팔을 바깥으로 길게 뻗어 수평 회전 베기
                 rightPalmGoal = shoulderAnchor
-                    + transform.right * 0.12f
+                    + transform.right * (0.36f * -sign)
+                    + transform.forward * 0.36f
+                    - Vector3.up * 0.04f;
+                batRot = transform.rotation * Quaternion.Euler(86f, -88f * sign, 0f);
+                rightElbowBend = transform.right * 0.40f - Vector3.up * 0.70f - transform.forward * 0.25f;
+            }
+            else if (BossStance == Ch4BossSwordStance.IllusionDancePrep)
+            {
+                // 환영검무 선딜레이: 오른손을 우측 어깨 위로 사선 거상(擧上)해 검무 시동 예고
+                rightPalmGoal = shoulderAnchor
+                    + transform.right * 0.30f
                     - transform.forward * 0.06f
+                    + Vector3.up * 0.32f;
+                batRot = transform.rotation * Quaternion.Euler(-38f, 34f, -26f);
+                rightElbowBend = transform.right * 0.72f - transform.forward * 0.35f + Vector3.up * 0.12f;
+            }
+            else if (BossStance == Ch4BossSwordStance.IllusionFinaleGather)
+            {
+                // 환영검무 막타 대형 검기 예고: 양손을 머리 위 뒤로 크게 들어올려 힘껏 모으는 필살기 자세!
+                rightPalmGoal = shoulderAnchor
+                    + transform.right * 0.10f
+                    - transform.forward * 0.14f
                     + Vector3.up * 0.48f;
-                batRot = transform.rotation * Quaternion.Euler(-52f, 0f, -6f);
-                rightElbowBend = transform.right * 0.55f + Vector3.up * 0.20f - transform.forward * 0.30f;
+                batRot = transform.rotation * Quaternion.Euler(-58f, 4f, -6f);
+                rightElbowBend = transform.right * 0.55f + Vector3.up * 0.32f - transform.forward * 0.30f;
+                leftTwoHandAssist = true;
+            }
+            else if (BossStance == Ch4BossSwordStance.LeapCrouchCoil)
+            {
+                // 도약 강타 직전 깊은 웅크림: 방망이를 오른쪽 뒤 낮게 당겨 도약 준비
+                rightPalmGoal = pelvisPos
+                    + transform.right * 0.32f
+                    - transform.forward * 0.22f
+                    + Vector3.up * 0.06f;
+                batRot = transform.rotation * Quaternion.Euler(-70f, 24f, -12f);
+                rightElbowBend = transform.right * 0.65f - transform.forward * 0.65f + Vector3.up * 0.15f;
+            }
+            else if (BatAirborneSlamPose || BossStance == Ch4BossSwordStance.LeapAirborneArch)
+            {
+                // 도약 지면 강타 체공: 상승 시 머리 위 뒤로 최대한 젖혔다 하강 시 앞으로 강하게 내리찍기!
+                float slamT = Mathf.Clamp01((sp - 0.55f) / 0.45f);
+                Vector3 cockedPos = shoulderAnchor + transform.right * 0.08f - transform.forward * 0.12f + Vector3.up * 0.50f;
+                Vector3 dropPos = shoulderAnchor + transform.right * 0.04f + transform.forward * 0.42f + Vector3.up * 0.16f;
+                rightPalmGoal = Vector3.Lerp(cockedPos, dropPos, slamT);
+                batRot = Quaternion.Slerp(
+                    transform.rotation * Quaternion.Euler(-62f, 0f, -4f),
+                    transform.rotation * Quaternion.Euler(78f, 0f, 0f),
+                    slamT);
+                rightElbowBend = transform.right * 0.55f + Vector3.up * 0.22f - transform.forward * 0.30f;
+                leftTwoHandAssist = true;
+            }
+            else if (BossStance == Ch4BossSwordStance.LeapImpactKneel)
+            {
+                // 도약 지면 강타 착지: 지면에 방망이를 내리꽂은 뒤 천천히 일으켜 세움
+                float rec = Mathf.SmoothStep(0f, 1f, sp);
+                Vector3 slammedPos = shoulderAnchor + transform.right * 0.06f + transform.forward * 0.44f - Vector3.up * 0.32f;
+                rightPalmGoal = Vector3.Lerp(slammedPos, readyPalmGoal, rec);
+                batRot = Quaternion.Slerp(transform.rotation * Quaternion.Euler(126f, -4f, 0f), readyBatRot, rec);
+                leftTwoHandAssist = rec < 0.45f;
+            }
+            else if (BossStance == Ch4BossSwordStance.AwakeningBurst)
+            {
+                // 2페이즈 각성 포효: 방망이를 우측 아래 뒤로 힘껏 내리며 기 폭발!
+                rightPalmGoal = pelvisPos + transform.right * 0.44f - transform.forward * 0.14f + Vector3.up * 0.06f;
+                batRot = transform.rotation * Quaternion.Euler(138f, 28f, -24f);
+                rightElbowBend = transform.right * 0.65f - transform.forward * 0.50f - Vector3.up * 0.20f;
             }
             else if (BatSwingPhase > 0.001f)
             {
@@ -1013,39 +1438,40 @@ namespace DeliveryService.Woong.Ch4
 
                 if (BatOverheadSmash)
                 {
-                    if (p < 0.36f)
+                    leftTwoHandAssist = BossStance != Ch4BossSwordStance.None && p < 0.62f;
+                    if (p < 0.40f)
                     {
-                        float t = Mathf.SmoothStep(0f, 1f, p / 0.36f);
+                        float t = Mathf.SmoothStep(0f, 1f, p / 0.40f);
                         rightPalmGoal = Vector3.Lerp(
                             readyPalmGoal,
-                            shoulderAnchor + transform.right * 0.16f + Vector3.up * 0.42f - transform.forward * 0.04f,
+                            shoulderAnchor + transform.right * 0.12f + Vector3.up * 0.46f - transform.forward * 0.10f,
                             t);
                         batRot = Quaternion.Slerp(
                             readyBatRot,
-                            transform.rotation * Quaternion.Euler(-48f, 0f, -8f),
+                            transform.rotation * Quaternion.Euler(-58f, 4f, -8f),
                             t);
                     }
-                    else if (p < 0.62f)
+                    else if (p < 0.64f)
                     {
-                        float t = Mathf.SmoothStep(0f, 1f, (p - 0.36f) / 0.26f);
+                        float t = Mathf.SmoothStep(0f, 1f, (p - 0.40f) / 0.24f);
                         rightPalmGoal = Vector3.Lerp(
-                            shoulderAnchor + transform.right * 0.16f + Vector3.up * 0.42f - transform.forward * 0.04f,
-                            shoulderAnchor + transform.right * 0.02f - Vector3.up * 0.26f + transform.forward * 0.48f,
+                            shoulderAnchor + transform.right * 0.12f + Vector3.up * 0.46f - transform.forward * 0.10f,
+                            shoulderAnchor + transform.right * 0.02f - Vector3.up * 0.28f + transform.forward * 0.50f,
                             t);
                         batRot = Quaternion.Slerp(
-                            transform.rotation * Quaternion.Euler(-48f, 0f, -8f),
-                            transform.rotation * Quaternion.Euler(116f, -6f, 0f),
+                            transform.rotation * Quaternion.Euler(-58f, 4f, -8f),
+                            transform.rotation * Quaternion.Euler(122f, -6f, 0f),
                             t);
                     }
                     else
                     {
-                        float t = Mathf.SmoothStep(0f, 1f, (p - 0.62f) / 0.38f);
+                        float t = Mathf.SmoothStep(0f, 1f, (p - 0.64f) / 0.36f);
                         rightPalmGoal = Vector3.Lerp(
-                            shoulderAnchor + transform.right * 0.02f - Vector3.up * 0.26f + transform.forward * 0.48f,
+                            shoulderAnchor + transform.right * 0.02f - Vector3.up * 0.28f + transform.forward * 0.50f,
                             readyPalmGoal,
                             t);
                         batRot = Quaternion.Slerp(
-                            transform.rotation * Quaternion.Euler(116f, -6f, 0f),
+                            transform.rotation * Quaternion.Euler(122f, -6f, 0f),
                             readyBatRot,
                             t);
                     }
@@ -1053,78 +1479,78 @@ namespace DeliveryService.Woong.Ch4
                 else if (BatReverseSlash)
                 {
                     // 역방향 가로 베기 (좌 → 우, 환영검무·연속 콤보 교차 베기용)
-                    if (p < 0.28f)
+                    if (p < 0.34f)
                     {
-                        float t = Mathf.SmoothStep(0f, 1f, p / 0.28f);
+                        float t = Mathf.SmoothStep(0f, 1f, p / 0.34f);
                         rightPalmGoal = Vector3.Lerp(
                             readyPalmGoal,
-                            shoulderAnchor - transform.right * 0.26f + Vector3.up * 0.02f + transform.forward * 0.34f,
+                            shoulderAnchor - transform.right * 0.30f + Vector3.up * 0.02f + transform.forward * 0.32f,
                             t);
                         batRot = Quaternion.Slerp(
                             readyBatRot,
-                            transform.rotation * Quaternion.Euler(78f, -76f, 0f),
+                            transform.rotation * Quaternion.Euler(78f, -86f, 0f),
                             t);
                     }
-                    else if (p < 0.58f)
+                    else if (p < 0.60f)
                     {
-                        float t = Mathf.SmoothStep(0f, 1f, (p - 0.28f) / 0.30f);
+                        float t = Mathf.SmoothStep(0f, 1f, (p - 0.34f) / 0.26f);
                         rightPalmGoal = Vector3.Lerp(
-                            shoulderAnchor - transform.right * 0.26f + Vector3.up * 0.02f + transform.forward * 0.34f,
-                            shoulderAnchor + transform.right * 0.38f + Vector3.up * 0.04f + transform.forward * 0.32f,
+                            shoulderAnchor - transform.right * 0.30f + Vector3.up * 0.02f + transform.forward * 0.32f,
+                            shoulderAnchor + transform.right * 0.42f + Vector3.up * 0.06f + transform.forward * 0.30f,
                             t);
                         batRot = Quaternion.Slerp(
-                            transform.rotation * Quaternion.Euler(78f, -76f, 0f),
-                            transform.rotation * Quaternion.Euler(84f, 88f, 0f),
+                            transform.rotation * Quaternion.Euler(78f, -86f, 0f),
+                            transform.rotation * Quaternion.Euler(84f, 96f, 0f),
                             t);
                     }
                     else
                     {
-                        float t = Mathf.SmoothStep(0f, 1f, (p - 0.58f) / 0.42f);
+                        float t = Mathf.SmoothStep(0f, 1f, (p - 0.60f) / 0.40f);
                         rightPalmGoal = Vector3.Lerp(
-                            shoulderAnchor + transform.right * 0.38f + Vector3.up * 0.04f + transform.forward * 0.32f,
+                            shoulderAnchor + transform.right * 0.42f + Vector3.up * 0.06f + transform.forward * 0.30f,
                             readyPalmGoal,
                             t);
                         batRot = Quaternion.Slerp(
-                            transform.rotation * Quaternion.Euler(84f, 88f, 0f),
+                            transform.rotation * Quaternion.Euler(84f, 96f, 0f),
                             readyBatRot,
                             t);
                     }
                 }
                 else
                 {
-                    if (p < 0.30f)
+                    if (p < 0.36f)
                     {
-                        float t = Mathf.SmoothStep(0f, 1f, p / 0.30f);
+                        float t = Mathf.SmoothStep(0f, 1f, p / 0.36f);
                         rightPalmGoal = Vector3.Lerp(
                             readyPalmGoal,
-                            shoulderAnchor + transform.right * 0.34f + Vector3.up * 0.04f - transform.forward * 0.06f,
+                            shoulderAnchor + transform.right * 0.38f + Vector3.up * 0.06f - transform.forward * 0.14f,
                             t);
                         batRot = Quaternion.Slerp(
                             readyBatRot,
-                            transform.rotation * Quaternion.Euler(76f, 92f, 0f),
+                            transform.rotation * Quaternion.Euler(76f, 104f, 0f),
                             t);
                     }
-                    else if (p < 0.58f)
+                    else if (p < 0.62f)
                     {
-                        float t = Mathf.SmoothStep(0f, 1f, (p - 0.30f) / 0.28f);
+                        float t = Mathf.SmoothStep(0f, 1f, (p - 0.36f) / 0.26f);
                         rightPalmGoal = Vector3.Lerp(
-                            shoulderAnchor + transform.right * 0.34f + Vector3.up * 0.04f - transform.forward * 0.06f,
-                            shoulderAnchor - transform.right * 0.24f - Vector3.up * 0.06f + transform.forward * 0.46f,
+                            shoulderAnchor + transform.right * 0.38f + Vector3.up * 0.06f - transform.forward * 0.14f,
+                            shoulderAnchor - transform.right * 0.28f - Vector3.up * 0.06f + transform.forward * 0.46f,
                             t);
                         batRot = Quaternion.Slerp(
-                            transform.rotation * Quaternion.Euler(76f, 92f, 0f),
-                            transform.rotation * Quaternion.Euler(84f, -68f, 0f),
+                            transform.rotation * Quaternion.Euler(76f, 104f, 0f),
+                            transform.rotation * Quaternion.Euler(84f, -78f, 0f),
                             t);
                     }
                     else
                     {
-                        float t = Mathf.SmoothStep(0f, 1f, (p - 0.58f) / 0.42f);
+                        float t = Mathf.SmoothStep(0f, 1f, (p - 0.62f) / 0.38f);
                         rightPalmGoal = Vector3.Lerp(
-                            shoulderAnchor - transform.right * 0.24f - Vector3.up * 0.06f + transform.forward * 0.46f,
+                            shoulderAnchor - transform.right * 0.28f - Vector3.up * 0.06f + transform.forward * 0.46f,
                             readyPalmGoal,
                             t);
                         batRot = Quaternion.Slerp(
-                            transform.rotation * Quaternion.Euler(84f, -68f, 0f),
+                            transform.rotation * Quaternion.Euler(84f, -78f, 0f),
                             readyBatRot,
                             t);
                     }
@@ -1173,17 +1599,74 @@ namespace DeliveryService.Woong.Ch4
                 SetSafeFingerCurl(true, 0.92f, false);
             }
 
-            // 왼팔은 가슴을 가로질러 뒤틀리지 않도록 왼쪽 허리 옆의 자연스러운 전투 균형 자세로 유지한다.
+            // 왼팔: 검신·소드마스터 자세에 맞춘 역동적인 균형·검지 가드·양손 지지 포즈
             if (lUpper != null && lLower != null && lHand != null)
             {
                 Vector3 lGoal;
-                if (BatCounterSpinActive)
+                Vector3 lElbowBend = -transform.right * 0.65f - transform.forward * 0.55f - Vector3.up * 0.45f;
+                float lCurl = 0.65f;
+
+                if (leftTwoHandAssist && WeaponTransform != null)
                 {
-                    lGoal = pelvisPos - transform.right * 0.16f + transform.forward * 0.26f + Vector3.up * 0.24f;
+                    // 도약 강타·환영검무 막타·오버헤드 강타 시 왼손이 배트 하단 그립을 힘차게 받침
+                    Vector3 batDown = -(batRot * Vector3.up).normalized;
+                    lGoal = WeaponTransform.position + batDown * 0.08f - transform.right * 0.05f;
+                    lElbowBend = -transform.right * 0.72f + transform.forward * 0.25f - Vector3.up * 0.35f;
+                    lCurl = 0.92f;
                 }
-                else if (BatAirborneSlamPose)
+                else if (BatCounterSpinActive || BossStance == Ch4BossSwordStance.JaxCounterStance)
                 {
-                    lGoal = pelvisPos - transform.right * 0.24f + transform.forward * 0.34f + Vector3.up * 0.30f;
+                    // 반격 자세: 왼팔을 가슴 앞으로 세워 방어 가드
+                    lGoal = chest.position - transform.right * 0.04f + transform.forward * 0.30f + Vector3.up * 0.04f;
+                    lElbowBend = -transform.right * 0.75f - Vector3.up * 0.55f;
+                    lCurl = 0.85f;
+                }
+                else if (BossStance == Ch4BossSwordStance.IaidoDragonCoil)
+                {
+                    // 발도 웅크림: 왼손을 전방 하단으로 뻗어 돌진 경로 조준 (검신 발도/맹룡 특유의 왼손 포즈!)
+                    lGoal = chest.position - transform.right * (0.14f * sign) + transform.forward * 0.44f - Vector3.up * 0.14f;
+                    lElbowBend = -transform.right * 0.60f - Vector3.up * 0.75f;
+                    lCurl = 0.25f;
+                }
+                else if (BossStance == Ch4BossSwordStance.DragonDashCut)
+                {
+                    // 고속 질주 베기: 왼팔을 뒤로 크게 뻗어 에어로다이내믹 균형 유지
+                    lGoal = pelvisPos - transform.right * (0.34f * sign) - transform.forward * 0.28f + Vector3.up * 0.12f;
+                    lElbowBend = -transform.right * 0.55f - transform.forward * 0.75f + Vector3.up * 0.15f;
+                    lCurl = 0.35f;
+                }
+                else if (BossStance == Ch4BossSwordStance.IllusionDancePrep)
+                {
+                    // 환영검무 시동: 왼손을 얼굴·가슴 앞쪽으로 세운 소드마스터 검지 가드!
+                    lGoal = chest.position - transform.right * 0.06f + transform.forward * 0.34f + Vector3.up * 0.14f;
+                    lElbowBend = -transform.right * 0.70f - Vector3.up * 0.60f;
+                    lCurl = 0.20f;
+                }
+                else if (BossStance == Ch4BossSwordStance.Ring360Gather)
+                {
+                    // 360도 검기 응축: 왼손을 가슴 앞 배트 근처로 끌어당겨 기 응축
+                    lGoal = chest.position - transform.right * 0.08f + transform.forward * 0.28f - Vector3.up * 0.06f;
+                    lElbowBend = -transform.right * 0.75f - Vector3.up * 0.55f;
+                    lCurl = 0.75f;
+                }
+                else if (BossStance == Ch4BossSwordStance.Ring360Whirlwind || BossStance == Ch4BossSwordStance.IllusionDanceFlurry)
+                {
+                    // 고속 회전·난무 중 오른팔 반대쪽으로 왼팔을 강하게 뻗어 원심력 밸런스 표현
+                    lGoal = chest.position - transform.right * (0.42f * sign) - transform.forward * 0.12f + Vector3.up * 0.06f;
+                    lElbowBend = -transform.right * 0.70f - transform.forward * 0.50f;
+                    lCurl = 0.50f;
+                }
+                else if (BossStance == Ch4BossSwordStance.AwakeningBurst)
+                {
+                    lGoal = pelvisPos - transform.right * 0.42f + transform.forward * 0.18f + Vector3.up * 0.04f;
+                    lCurl = 0.95f;
+                }
+                else if (BossStance == Ch4BossSwordStance.SwordmasterReady)
+                {
+                    // 검신 기본 태세: 왼손을 전방 하단 가드 위치에 자연스럽게 세움
+                    lGoal = chest.position - transform.right * 0.20f + transform.forward * 0.26f - Vector3.up * (0.12f + sway * 0.6f);
+                    lElbowBend = -transform.right * 0.65f - transform.forward * 0.35f - Vector3.up * 0.65f;
+                    lCurl = 0.45f;
                 }
                 else
                 {
@@ -1197,10 +1680,9 @@ namespace DeliveryService.Woong.Ch4
                         + Vector3.up * 0.15f;
                     lGoal = Vector3.Lerp(lIdleGoal, lSwingGoal, swingBlend);
                 }
-                Vector3 lElbowBend = -transform.right * 0.65f - transform.forward * 0.55f - Vector3.up * 0.45f;
 
                 SolveTwoBoneIK(lUpper, lLower, lHand, lGoal, lElbowBend);
-                SetSafeFingerCurl(false, 0.65f, false);
+                SetSafeFingerCurl(false, lCurl, false);
             }
         }
 

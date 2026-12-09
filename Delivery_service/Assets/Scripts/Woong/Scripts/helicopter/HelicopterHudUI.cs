@@ -103,12 +103,18 @@ namespace DeliveryService.Woong.Helicopter
         private Text lockOnText;
         private RectTransform leadBoxRt;
         private readonly List<Image> leadBoxEdges = new List<Image>();
+        // 우클릭 유도 미사일 락온 타겟 박스 & 게이지
+        private RectTransform missileLockBoxRt;
+        private readonly List<Image> missileLockEdges = new List<Image>();
+        private Image missileLockFill;
+        private Text missileLockLabel;
         private RectTransform offscreenArrowRt;
         private Image offscreenArrowImg;
         private RectTransform offscreenDistRt;
         private Text offscreenDistText;
         private Transform missileMarkerLayer;
         private readonly List<RectTransform> missileMarkerPool = new List<RectTransform>();
+        private readonly List<Text> missileMarkerLabels = new List<Text>();
 
         // 컷신/레터박스/자막/페이드 캔버스
         private Canvas cutsceneCanvas;
@@ -266,7 +272,7 @@ namespace DeliveryService.Woong.Helicopter
 
                 while (true)
                 {
-                    if (Time.timeScale <= 0f) { yield return null; continue; }
+                    if (Time.timeScale <= 0f || Ch4SharedAssets.IsBlockingOverlayOpen()) { yield return null; continue; }
 
                     float udt = Time.unscaledDeltaTime;
                     elapsed += udt;
@@ -370,7 +376,8 @@ namespace DeliveryService.Woong.Helicopter
             go.transform.SetParent(transform, false);
             hudCanvas = go.AddComponent<Canvas>();
             hudCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            hudCanvas.sortingOrder = 4150;
+            // GameSettingsPanel(400)과 SaveDialog(32000) 아래에 위치하도록 정렬 순서 설정
+            hudCanvas.sortingOrder = 120;
 
             var scaler = go.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
@@ -382,6 +389,7 @@ namespace DeliveryService.Woong.Helicopter
             hudGroup.interactable = false;
 
             Font font = Ch4SharedAssets.UIFont;
+            Font bodyFont = Ch4SharedAssets.SubtitleFont;
 
             // 피격 붉은 플래시
             var dmgRt = MakeRect(go.transform, "DamageFlash", Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f));
@@ -400,15 +408,15 @@ namespace DeliveryService.Woong.Helicopter
             // 1) 좌측 상단 목표 / 튜토리얼 카드
             objectiveCardRt = MakeRoundedCard(go.transform, "ObjectiveCard", new Vector2(0f, 1f), new Vector2(28f, -28f), new Vector2(468f, 108f), CardBg);
             objectiveCaptionText = MakeText(objectiveCardRt, "Caption", new Vector2(18f, -12f), new Vector2(432f, 28f), font, 23, Orange, TextAnchor.UpperLeft);
-            objectiveBodyText = MakeText(objectiveCardRt, "Body", new Vector2(18f, -44f), new Vector2(432f, 52f), font, 20, Cream, TextAnchor.UpperLeft);
+            objectiveBodyText = MakeText(objectiveCardRt, "Body", new Vector2(18f, -44f), new Vector2(432f, 52f), bodyFont, 19, Cream, TextAnchor.UpperLeft);
 
             var checkRt = MakeRect(objectiveCardRt, "TutorialChecklist", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f));
             checkRt.anchoredPosition = new Vector2(18f, -100f);
             checkRt.sizeDelta = new Vector2(432f, 110f);
             tutorialChecklistText = checkRt.gameObject.AddComponent<Text>();
-            tutorialChecklistText.font = font;
+            tutorialChecklistText.font = bodyFont;
             tutorialChecklistText.fontStyle = FontStyle.Normal;
-            tutorialChecklistText.fontSize = 19;
+            tutorialChecklistText.fontSize = 18;
             tutorialChecklistText.lineSpacing = 1.15f;
             tutorialChecklistText.color = Cream;
             tutorialChecklistText.supportRichText = true;
@@ -443,7 +451,7 @@ namespace DeliveryService.Woong.Helicopter
             bossBarRoot = bossRt.gameObject;
             bossTitleText = MakeText(bossRt, "BossTitle", new Vector2(20f, -12f), new Vector2(210f, 28f), font, 23, Orange, TextAnchor.MiddleLeft);
             bossTitleText.text = "박진웅 헬리콥터";
-            bossPhaseText = MakeText(bossRt, "BossPhase", new Vector2(220f, -13f), new Vector2(440f, 26f), font, 19, Cream, TextAnchor.MiddleRight);
+            bossPhaseText = MakeText(bossRt, "BossPhase", new Vector2(220f, -13f), new Vector2(440f, 26f), bodyFont, 18, Cream, TextAnchor.MiddleRight);
 
             var bHpBg = MakeRect(bossRt, "HpTrack", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f));
             bHpBg.anchoredPosition = new Vector2(0f, 18f);
@@ -486,19 +494,19 @@ namespace DeliveryService.Woong.Helicopter
             centerBannerRoot.SetActive(false);
 
             // 5) 좌측 하단 헬기 상태 카드 (2번째 사진 연료·내구도 카드 스타일)
-            BuildHeliStatusCard(go.transform, font);
+            BuildHeliStatusCard(go.transform, font, bodyFont);
 
-            // 6) 우측 하단 헬기 게틀링/과열·플레어 카드
-            BuildHeliWeaponCard(go.transform, font);
+            // 6) 우측 하단 헬기 게틀링/과열·유도 미사일·플레어 카드
+            BuildHeliWeaponCard(go.transform, font, bodyFont);
 
-            // 7) 중앙 조준점 / 중앙 액티브 쿨링 바 / 히트마커 / LOCK-ON / 리드 예측 박스 / 화면 밖 적 화살표
-            BuildCombatReticles(go.transform, font);
-            BuildCenterActiveCoolingBar(go.transform, font);
+            // 7) 중앙 조준점 / 중앙 액티브 쿨링 바 / 히트마커 / LOCK-ON / 리드 예측 박스 / 락온 미사일 박스 / 화면 밖 적 화살표
+            BuildCombatReticles(go.transform, font, bodyFont);
+            BuildCenterActiveCoolingBar(go.transform, font, bodyFont);
         }
 
-        private void BuildHeliStatusCard(Transform parent, Font font)
+        private void BuildHeliStatusCard(Transform parent, Font font, Font bodyFont)
         {
-            var card = MakeRoundedCard(parent, "HeliStatusCard", Vector2.zero, new Vector2(28f, 28f), new Vector2(364f, 134f), CardBg);
+            var card = MakeRoundedCard(parent, "HeliStatusCard", Vector2.zero, new Vector2(28f, 28f), new Vector2(382f, 136f), CardBg);
 
             // Row 1: 헬기 내구도 (2번째 사진의 스패너 아이콘 HudShape Kind=1 그대로 사용)
             var wrenchRt = MakeRect(card, "DurabilityIcon", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f));
@@ -511,12 +519,12 @@ namespace DeliveryService.Woong.Helicopter
             var hpLbl = MakeText(card, "HpLabel", new Vector2(52f, -11f), new Vector2(96f, 22f), font, 19, Cream, TextAnchor.MiddleLeft);
             hpLbl.text = "내구도";
 
-            hpStatusText = MakeText(card, "HpStatus", new Vector2(150f, -11f), new Vector2(196f, 22f), font, 17, Cream, TextAnchor.MiddleRight);
+            hpStatusText = MakeText(card, "HpStatus", new Vector2(150f, -11f), new Vector2(214f, 22f), bodyFont, 16, Cream, TextAnchor.MiddleRight);
             hpStatusText.text = "500 / 500";
 
             var hpTrack = MakeRect(card, "HpTrack", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f));
             hpTrack.anchoredPosition = new Vector2(52f, -38f);
-            hpTrack.sizeDelta = new Vector2(294f, 9f);
+            hpTrack.sizeDelta = new Vector2(312f, 9f);
             hpTrack.gameObject.AddComponent<Image>().color = TrackBg;
 
             var hpTrailRt = MakeRect(hpTrack, "Trail", Vector2.zero, Vector2.one, new Vector2(0f, 0.5f));
@@ -551,12 +559,12 @@ namespace DeliveryService.Woong.Helicopter
             var rpmLbl = MakeText(card, "RpmLabel", new Vector2(52f, -57f), new Vector2(72f, 22f), font, 19, Cream, TextAnchor.MiddleLeft);
             rpmLbl.text = "출력";
 
-            rpmStatusText = MakeText(card, "RpmStatus", new Vector2(116f, -57f), new Vector2(230f, 22f), font, 16, MutedCream, TextAnchor.MiddleRight);
+            rpmStatusText = MakeText(card, "RpmStatus", new Vector2(116f, -57f), new Vector2(248f, 22f), bodyFont, 15, MutedCream, TextAnchor.MiddleRight);
             rpmStatusText.text = "100% · 0m/s · 130m";
 
             var rpmTrack = MakeRect(card, "RpmTrack", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f));
             rpmTrack.anchoredPosition = new Vector2(52f, -84f);
-            rpmTrack.sizeDelta = new Vector2(294f, 9f);
+            rpmTrack.sizeDelta = new Vector2(312f, 9f);
             rpmTrack.gameObject.AddComponent<Image>().color = TrackBg;
 
             var rpmFillRt = MakeRect(rpmTrack, "Fill", Vector2.zero, Vector2.one, new Vector2(0f, 0.5f));
@@ -569,13 +577,13 @@ namespace DeliveryService.Woong.Helicopter
             rpmBarFill.color = Orange;
             rpmBarFill.raycastTarget = false;
 
-            var hint = MakeText(card, "FlightHint", new Vector2(16f, -104f), new Vector2(332f, 22f), font, 15, MutedCream, TextAnchor.MiddleLeft);
-            hint.text = "[W/A/S/D] 기동  ·  [Space/Shift] 상승·하강  ·  [Q/E] 측면";
+            var hint = MakeText(card, "FlightHint", new Vector2(16f, -104f), new Vector2(350f, 22f), bodyFont, 14, MutedCream, TextAnchor.MiddleLeft);
+            hint.text = "[W/A/S/D] 기동 · [Space/Shift] 고도 · [C] 터보";
         }
 
-        private void BuildHeliWeaponCard(Transform parent, Font font)
+        private void BuildHeliWeaponCard(Transform parent, Font font, Font bodyFont)
         {
-            var card = MakeRoundedCard(parent, "HeliWeaponCard", new Vector2(1f, 0f), new Vector2(-28f, 28f), new Vector2(364f, 134f), CardBg);
+            var card = MakeRoundedCard(parent, "HeliWeaponCard", new Vector2(1f, 0f), new Vector2(-28f, 28f), new Vector2(404f, 136f), CardBg);
 
             var iconRt = MakeRect(card, "WeaponIcon", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f));
             iconRt.anchoredPosition = new Vector2(14f, -15f);
@@ -585,21 +593,21 @@ namespace DeliveryService.Woong.Helicopter
             weaponIcon.color = Orange;
             weaponIcon.raycastTarget = false;
 
-            var title = MakeText(card, "WeaponName", new Vector2(58f, -11f), new Vector2(154f, 28f), font, 21, Cream, TextAnchor.MiddleLeft);
-            title.text = "헬기 게틀링";
+            var title = MakeText(card, "WeaponName", new Vector2(58f, -11f), new Vector2(160f, 28f), font, 21, Cream, TextAnchor.MiddleLeft);
+            title.text = "헬기 무장";
 
-            weaponStatusText = MakeText(card, "WeaponStatus", new Vector2(210f, -11f), new Vector2(138f, 28f), font, 19, Orange, TextAnchor.MiddleRight);
+            weaponStatusText = MakeText(card, "WeaponStatus", new Vector2(216f, -11f), new Vector2(172f, 28f), font, 19, Orange, TextAnchor.MiddleRight);
             weaponStatusText.text = "사격 가능";
 
-            heatLabelText = MakeText(card, "HeatLabel", new Vector2(16f, -54f), new Vector2(180f, 22f), font, 18, Cream, TextAnchor.MiddleLeft);
+            heatLabelText = MakeText(card, "HeatLabel", new Vector2(16f, -54f), new Vector2(190f, 22f), font, 18, Cream, TextAnchor.MiddleLeft);
             heatLabelText.text = "총열 온도";
 
-            heatPctText = MakeText(card, "HeatPct", new Vector2(198f, -54f), new Vector2(150f, 22f), font, 17, MutedCream, TextAnchor.MiddleRight);
+            heatPctText = MakeText(card, "HeatPct", new Vector2(210f, -54f), new Vector2(178f, 22f), bodyFont, 16, MutedCream, TextAnchor.MiddleRight);
             heatPctText.text = "0%";
 
             var hTrack = MakeRect(card, "HeatTrack", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f));
             hTrack.anchoredPosition = new Vector2(16f, -82f);
-            hTrack.sizeDelta = new Vector2(332f, 10f);
+            hTrack.sizeDelta = new Vector2(372f, 10f);
             hTrack.gameObject.AddComponent<Image>().color = TrackBg;
 
             activeCoolZoneRt = MakeRect(hTrack, "ActiveCoolZone", new Vector2(0.32f, 0f), new Vector2(0.54f, 1f), new Vector2(0.5f, 0.5f));
@@ -627,12 +635,12 @@ namespace DeliveryService.Woong.Helicopter
             curImg.raycastTarget = false;
             heatCursorRt.gameObject.SetActive(false);
 
-            weaponHintText = MakeText(card, "WeaponHint", new Vector2(16f, -104f), new Vector2(332f, 22f), font, 15, MutedCream, TextAnchor.MiddleLeft);
+            weaponHintText = MakeText(card, "WeaponHint", new Vector2(16f, -104f), new Vector2(372f, 22f), bodyFont, 14, MutedCream, TextAnchor.MiddleLeft);
             weaponHintText.supportRichText = true;
-            weaponHintText.text = "[좌클릭] 사격  ·  [우클릭/F] 플레어 준비";
+            weaponHintText.text = "[우클릭] 락온 미사일  ·  [F] 플레어  ·  [좌클릭] 게틀링";
         }
 
-        private void BuildCenterActiveCoolingBar(Transform parent, Font font)
+        private void BuildCenterActiveCoolingBar(Transform parent, Font font, Font bodyFont)
         {
             // 과열 시 플레이어가 화면 중앙 조준점에서 시선을 떼지 않고 [R] 액티브 쿨링 타이밍을 맞출 수 있는 중앙 바
             var card = MakeRoundedCard(parent, "CenterActiveCooling", new Vector2(0.5f, 0.5f), new Vector2(0f, -86f), new Vector2(304f, 62f), CardBgDark);
@@ -668,12 +676,12 @@ namespace DeliveryService.Woong.Helicopter
             pinImg.color = Color.white;
             pinImg.raycastTarget = false;
 
-            centerCoolText = MakeText(card, "CoolHint", new Vector2(0f, -14f), new Vector2(284f, 24f), font, 18, CoolZone, TextAnchor.MiddleCenter, true);
+            centerCoolText = MakeText(card, "CoolHint", new Vector2(0f, -14f), new Vector2(284f, 24f), bodyFont, 17, CoolZone, TextAnchor.MiddleCenter, true);
             centerCoolText.text = "파란 구간에서 [R] 즉시 냉각!";
             centerCoolRoot.SetActive(false);
         }
 
-        private void BuildCombatReticles(Transform parent, Font font)
+        private void BuildCombatReticles(Transform parent, Font font, Font bodyFont)
         {
             var crossRt = MakeRect(parent, "Crosshair", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
             crossRt.sizeDelta = new Vector2(48f, 48f);
@@ -693,7 +701,7 @@ namespace DeliveryService.Woong.Helicopter
             CreateReticleLine(hitRt, new Vector2(8f, -8f), new Vector2(7f, 3f), Orange).rectTransform.localRotation = Quaternion.Euler(0f, 0f, -45f);
             hitmarkerRoot.SetActive(false);
 
-            lockOnText = MakeText(parent, "LockOn", new Vector2(0f, -38f), new Vector2(220f, 26f), font, 19, Danger, TextAnchor.MiddleCenter, true);
+            lockOnText = MakeText(parent, "LockOn", new Vector2(0f, -38f), new Vector2(320f, 28f), bodyFont, 18, Danger, TextAnchor.MiddleCenter, true);
             lockOnText.text = "[ LOCK-ON ]";
             AddSoftShadow(lockOnText.gameObject);
             lockOnText.gameObject.SetActive(false);
@@ -707,6 +715,37 @@ namespace DeliveryService.Woong.Helicopter
             leadBoxEdges.Add(CreateEdge(leadBoxRt, new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-2f, 0f), Vector2.zero));
             leadBoxRt.gameObject.SetActive(false);
 
+            // 우클릭 유도 미사일 락온 타겟 박스 & 충전 바
+            missileLockBoxRt = MakeRect(parent, "MissileLockBox", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
+            missileLockBoxRt.sizeDelta = new Vector2(96f, 96f);
+            missileLockEdges.Clear();
+            missileLockEdges.Add(CreateEdge(missileLockBoxRt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -3f), Vector2.zero));
+            missileLockEdges.Add(CreateEdge(missileLockBoxRt, new Vector2(0f, 0f), new Vector2(1f, 0f), Vector2.zero, new Vector2(0f, 3f)));
+            missileLockEdges.Add(CreateEdge(missileLockBoxRt, new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(3f, 0f)));
+            missileLockEdges.Add(CreateEdge(missileLockBoxRt, new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-3f, 0f), Vector2.zero));
+
+            var mlTrack = MakeRect(missileLockBoxRt, "LockBarBg", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 1f));
+            mlTrack.anchoredPosition = new Vector2(0f, -10f);
+            mlTrack.sizeDelta = new Vector2(116f, 8f);
+            mlTrack.gameObject.AddComponent<Image>().color = new Color(0.05f, 0.08f, 0.12f, 0.88f);
+
+            var mlFillRt = MakeRect(mlTrack, "Fill", Vector2.zero, Vector2.one, new Vector2(0f, 0.5f));
+            mlFillRt.offsetMin = Vector2.zero;
+            mlFillRt.offsetMax = Vector2.zero;
+            missileLockFill = mlFillRt.gameObject.AddComponent<Image>();
+            missileLockFill.sprite = flatBarSprite;
+            missileLockFill.type = Image.Type.Filled;
+            missileLockFill.fillMethod = Image.FillMethod.Horizontal;
+            missileLockFill.color = CoolZone;
+            missileLockFill.raycastTarget = false;
+
+            missileLockLabel = MakeText(missileLockBoxRt, "LockLabel", new Vector2(0f, -34f), new Vector2(260f, 24f), bodyFont, 16, CoolZone, TextAnchor.MiddleCenter, true);
+            missileLockLabel.rectTransform.anchorMin = new Vector2(0.5f, 0f);
+            missileLockLabel.rectTransform.anchorMax = new Vector2(0.5f, 0f);
+            missileLockLabel.text = "LOCKING...";
+            AddSoftShadow(missileLockLabel.gameObject);
+            missileLockBoxRt.gameObject.SetActive(false);
+
             offscreenArrowRt = MakeRect(parent, "OffscreenEnemyArrow", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
             offscreenArrowRt.sizeDelta = new Vector2(54f, 54f);
             offscreenArrowImg = offscreenArrowRt.gameObject.AddComponent<Image>();
@@ -718,9 +757,9 @@ namespace DeliveryService.Woong.Helicopter
             offscreenDistRt = MakeRect(parent, "OffscreenEnemyDist", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
             offscreenDistRt.sizeDelta = new Vector2(100f, 28f);
             offscreenDistText = offscreenDistRt.gameObject.AddComponent<Text>();
-            offscreenDistText.font = font;
+            offscreenDistText.font = bodyFont;
             offscreenDistText.fontStyle = FontStyle.Normal;
-            offscreenDistText.fontSize = 20;
+            offscreenDistText.fontSize = 19;
             offscreenDistText.color = Danger;
             offscreenDistText.alignment = TextAnchor.MiddleCenter;
             offscreenDistText.raycastTarget = false;
@@ -734,7 +773,8 @@ namespace DeliveryService.Woong.Helicopter
             go.transform.SetParent(transform, false);
             cutsceneCanvas = go.AddComponent<Canvas>();
             cutsceneCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            cutsceneCanvas.sortingOrder = 5200;
+            // GameSettingsPanel(400)과 SaveDialog(32000) 아래에 위치하도록 정렬 순서 설정
+            cutsceneCanvas.sortingOrder = 220;
 
             var scaler = go.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
@@ -742,6 +782,7 @@ namespace DeliveryService.Woong.Helicopter
             scaler.matchWidthOrHeight = 0.5f;
 
             Font font = Ch4SharedAssets.UIFont;
+            Font subFont = Ch4SharedAssets.SubtitleFont;
 
             topLetterbox = MakeRect(go.transform, "TopLetterbox", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f));
             topLetterbox.sizeDelta = Vector2.zero;
@@ -764,34 +805,36 @@ namespace DeliveryService.Woong.Helicopter
             locationBadgeRoot = locRt.gameObject;
             locationBadgeRoot.SetActive(false);
 
-            var subRt = MakeRect(go.transform, "SubtitleArea", new Vector2(0.12f, 0f), new Vector2(0.88f, 0f), new Vector2(0.5f, 0f));
-            subRt.anchoredPosition = new Vector2(0f, 18f);
-            subRt.sizeDelta = new Vector2(0f, 134f);
+            var subRt = MakeRect(go.transform, "SubtitleArea", new Vector2(0.10f, 0f), new Vector2(0.90f, 0f), new Vector2(0.5f, 0f));
+            subRt.anchoredPosition = new Vector2(0f, 16f);
+            subRt.sizeDelta = new Vector2(0f, 138f);
             subtitleRoot = subRt.gameObject;
 
             var spkRt = MakeRect(subRt, "Speaker", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f));
             spkRt.anchoredPosition = new Vector2(0f, -2f);
-            spkRt.sizeDelta = new Vector2(0f, 36f);
+            spkRt.sizeDelta = new Vector2(0f, 34f);
             speakerText = spkRt.gameObject.AddComponent<Text>();
-            speakerText.font = font;
+            speakerText.font = subFont;
             speakerText.fontStyle = FontStyle.Normal;
-            speakerText.fontSize = 26;
+            speakerText.fontSize = 24;
+            speakerText.lineSpacing = 1.15f;
             speakerText.alignment = TextAnchor.MiddleCenter;
             speakerText.color = Orange;
             speakerText.raycastTarget = false;
             AddSoftShadow(spkRt.gameObject);
 
             var bodyRt = MakeRect(subRt, "Body", Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f));
-            bodyRt.offsetMin = new Vector2(20f, 8f);
-            bodyRt.offsetMax = new Vector2(-20f, -38f);
+            bodyRt.offsetMin = new Vector2(20f, 6f);
+            bodyRt.offsetMax = new Vector2(-20f, -36f);
             bodyText = bodyRt.gameObject.AddComponent<Text>();
-            bodyText.font = font;
+            bodyText.font = subFont;
             bodyText.fontStyle = FontStyle.Normal;
-            bodyText.fontSize = 30;
+            bodyText.fontSize = 32;
+            bodyText.lineSpacing = 1.15f;
             bodyText.alignment = TextAnchor.UpperCenter;
             bodyText.horizontalOverflow = HorizontalWrapMode.Wrap;
             bodyText.verticalOverflow = VerticalWrapMode.Overflow;
-            bodyText.color = Cream;
+            bodyText.color = new Color(1f, 0.97f, 0.90f);
             bodyText.raycastTarget = false;
             AddSoftShadow(bodyRt.gameObject);
             subtitleRoot.SetActive(false);
@@ -800,9 +843,10 @@ namespace DeliveryService.Woong.Helicopter
             hintRt.anchoredPosition = new Vector2(-36f, 16f);
             hintRt.sizeDelta = new Vector2(460f, 36f);
             var hintTxt = hintRt.gameObject.AddComponent<Text>();
-            hintTxt.font = font;
+            hintTxt.font = subFont;
             hintTxt.fontStyle = FontStyle.Normal;
-            hintTxt.fontSize = 22;
+            hintTxt.fontSize = 20;
+            hintTxt.lineSpacing = 1.15f;
             hintTxt.alignment = TextAnchor.MiddleRight;
             hintTxt.color = new Color(0.92f, 0.92f, 0.88f, 0.92f);
             hintTxt.text = "F [다음 대사] / Space [건너뛰기]";
@@ -885,9 +929,17 @@ namespace DeliveryService.Woong.Helicopter
             heatBarFill.fillAmount = heat;
             heatPctText.text = $"{Mathf.RoundToInt(heat * 100f)}%";
 
+            string missileHint = playerHeli.IsMissileLocked
+                ? "<color=#FF4A38>[우클릭] 발사!</color>"
+                : (playerHeli.IsMissileSalvoReady
+                    ? (playerHeli.FlareCounterBoostTimer > 0f
+                        ? "<color=#61DBFA>[우클릭] 락온 2배!</color>"
+                        : "<color=#61DBFA>[우클릭] 미사일</color>")
+                    : $"[우클릭] {playerHeli.MissileSalvoCooldownRemaining:F1}s");
+
             string flareHint = playerHeli.IsFlareReady
-                ? "<color=#F29140>[우클릭/F] 플레어 준비</color>"
-                : $"[우클릭/F] 플레어 {playerHeli.FlareCooldownRemaining:F1}s";
+                ? "<color=#F29140>[F] 플레어</color>"
+                : $"[F] {playerHeli.FlareCooldownRemaining:F1}s";
 
             if (overheated)
             {
@@ -907,7 +959,7 @@ namespace DeliveryService.Woong.Helicopter
                 heatCursorRt.gameObject.SetActive(true);
                 heatCursorRt.anchorMin = new Vector2(heat, 0.5f);
                 heatCursorRt.anchorMax = new Vector2(heat, 0.5f);
-                weaponHintText.text = $"{flareHint}  ·  [R] 즉시 냉각";
+                weaponHintText.text = $"{missileHint}  ·  {flareHint}  ·  [R] 냉각";
             }
             else if (coolSuccess)
             {
@@ -920,21 +972,25 @@ namespace DeliveryService.Woong.Helicopter
                 heatPctText.color = Positive;
                 activeCoolZoneRt.gameObject.SetActive(false);
                 heatCursorRt.gameObject.SetActive(false);
-                weaponHintText.text = $"{flareHint}  ·  [좌클릭] 사격";
+                weaponHintText.text = $"{missileHint}  ·  {flareHint}  ·  [좌클릭] 사격";
             }
             else
             {
-                bool locked = playerHeli.HasTargetLock;
-                weaponIcon.color = locked ? Danger : Orange;
-                weaponStatusText.text = locked ? "LOCK-ON" : "사격 가능";
-                weaponStatusText.color = locked ? Danger : Orange;
+                bool locked = playerHeli.IsMissileLocked || playerHeli.HasTargetLock;
+                weaponIcon.color = playerHeli.IsMissileLocked ? Danger : (locked ? Orange : Orange);
+                weaponStatusText.text = playerHeli.IsMissileLocked
+                    ? "MISSILE READY!"
+                    : (playerHeli.IsLockingMissile
+                        ? $"LOCK {Mathf.RoundToInt(playerHeli.MissileLockProgress * 100f)}%"
+                        : (playerHeli.HasTargetLock ? "LOCK-ON" : "사격 가능"));
+                weaponStatusText.color = playerHeli.IsMissileLocked ? Danger : (playerHeli.IsLockingMissile ? CoolZone : Orange);
                 heatBarFill.color = heat > 0.72f ? Danger : Orange;
                 heatLabelText.text = "총열 온도";
                 heatLabelText.color = Cream;
                 heatPctText.color = heat > 0.72f ? Danger : Cream;
                 activeCoolZoneRt.gameObject.SetActive(false);
                 heatCursorRt.gameObject.SetActive(false);
-                weaponHintText.text = $"{flareHint}  ·  [좌클릭] 사격";
+                weaponHintText.text = $"{missileHint}  ·  {flareHint}  ·  [좌클릭] 사격";
             }
         }
 
@@ -1030,10 +1086,10 @@ namespace DeliveryService.Woong.Helicopter
             else if (playerHeli.MissileWarningTimer > 0f && Mathf.Sin(Time.unscaledTime * 15f) > -0.2f)
             {
                 warningBannerRoot.SetActive(true);
-                warningBannerBg.color = new Color(0.36f, 0.06f, 0.06f, 0.90f);
+                warningBannerBg.color = new Color(0.42f, 0.05f, 0.05f, 0.92f);
                 string counterTip = playerHeli.IsFlareReady
-                    ? "[우클릭/F] 플레어 교란 · 기총 요격 · 급선회 회피!"
-                    : "기총 사격으로 요격하거나 급선회·고도 변경으로 회피!";
+                    ? "지금 [F] 플레어 전개! (교란 시 냉각+락온 2배)"
+                    : "[C] 터보 급기동 또는 기총 요격!";
                 warningBannerText.text = $"[ 경고 ] {playerHeli.MissileWarningLabel}  ·  {counterTip}";
                 warningBannerText.color = Cream;
             }
@@ -1053,7 +1109,29 @@ namespace DeliveryService.Woong.Helicopter
             for (int i = 0; i < crosshairLines.Count; i++) crosshairLines[i].color = cCol;
 
             hitmarkerRoot.SetActive(showCross && playerHeli.HitMarkerTimer > 0f);
-            lockOnText.gameObject.SetActive(showCross && playerHeli.HasTargetLock && !playerHeli.IsOverheated);
+            bool showMissilePrompt = showCross && (playerHeli.IsMissileLocked || playerHeli.IsLockingMissile);
+            if (showMissilePrompt)
+            {
+                lockOnText.gameObject.SetActive(true);
+                if (playerHeli.IsMissileLocked)
+                {
+                    lockOnText.text = playerHeli.IsHoldingRightClickLock
+                        ? "[ LOCKED · 우클릭 놓으면 미사일 발사! ]"
+                        : "[ LOCKED · 우클릭 미사일 발사! ]";
+                    lockOnText.color = Danger;
+                }
+                else
+                {
+                    lockOnText.text = $"[ 락온 중 {Mathf.RoundToInt(playerHeli.MissileLockProgress * 100f)}% ]";
+                    lockOnText.color = CoolZone;
+                }
+            }
+            else
+            {
+                lockOnText.gameObject.SetActive(showCross && playerHeli.HasTargetLock && !playerHeli.IsOverheated);
+                lockOnText.text = "[ LOCK-ON ]";
+                lockOnText.color = Danger;
+            }
 
             Camera cam = playerHeli.helicopterCamera;
             bool enemyCombat = cam != null && cam.isActiveAndEnabled && enemyHeli != null && enemyHeli.gameObject.activeInHierarchy
@@ -1061,6 +1139,7 @@ namespace DeliveryService.Woong.Helicopter
             if (!enemyCombat)
             {
                 leadBoxRt.gameObject.SetActive(false);
+                if (missileLockBoxRt != null) missileLockBoxRt.gameObject.SetActive(false);
                 offscreenArrowRt.gameObject.SetActive(false);
                 offscreenDistRt.gameObject.SetActive(false);
                 return;
@@ -1074,6 +1153,32 @@ namespace DeliveryService.Woong.Helicopter
             {
                 offscreenArrowRt.gameObject.SetActive(false);
                 offscreenDistRt.gameObject.SetActive(false);
+
+                // 우클릭 유도 미사일 락온 타겟 박스 업데이트
+                if (missileLockBoxRt != null)
+                {
+                    float lp = playerHeli.MissileLockProgress;
+                    bool showLockBox = playerHeli.IsMissileLocked || playerHeli.IsLockingMissile || lp > 0.02f;
+                    missileLockBoxRt.gameObject.SetActive(showLockBox);
+                    if (showLockBox)
+                    {
+                        missileLockBoxRt.anchorMin = new Vector2(vp.x, vp.y);
+                        missileLockBoxRt.anchorMax = new Vector2(vp.x, vp.y);
+                        missileLockBoxRt.anchoredPosition = Vector2.zero;
+                        float boxSz = Mathf.Lerp(118f, 58f, lp);
+                        missileLockBoxRt.sizeDelta = new Vector2(boxSz, boxSz);
+                        missileLockBoxRt.localRotation = Quaternion.Euler(0f, 0f, playerHeli.IsMissileLocked ? 45f : Mathf.Lerp(0f, 45f, lp));
+
+                        Color boxCol = playerHeli.IsMissileLocked ? Danger : Color.Lerp(CoolZone, Orange, lp);
+                        for (int i = 0; i < missileLockEdges.Count; i++) missileLockEdges[i].color = boxCol;
+                        missileLockFill.fillAmount = Mathf.Clamp01(lp);
+                        missileLockFill.color = boxCol;
+                        missileLockLabel.color = boxCol;
+                        missileLockLabel.text = playerHeli.IsMissileLocked
+                            ? "LOCKED! [우클릭 발사]"
+                            : $"LOCKING {Mathf.RoundToInt(lp * 100f)}%";
+                    }
+                }
 
                 if (playerHeli.HasPredictedLead)
                 {
@@ -1096,6 +1201,7 @@ namespace DeliveryService.Woong.Helicopter
             }
 
             leadBoxRt.gameObject.SetActive(false);
+            if (missileLockBoxRt != null) missileLockBoxRt.gameObject.SetActive(false);
 
             Vector3 localPos = cam.transform.InverseTransformPoint(enemyPos);
             Vector2 dir = new Vector2(localPos.x, localPos.y);
@@ -1144,6 +1250,11 @@ namespace DeliveryService.Woong.Helicopter
                     rt.anchorMin = new Vector2(vp.x, vp.y);
                     rt.anchorMax = new Vector2(vp.x, vp.y);
                     rt.anchoredPosition = Vector2.zero;
+                    if (used < missileMarkerLabels.Count && missileMarkerLabels[used] != null)
+                    {
+                        float distM = Vector3.Distance(playerHeli.transform.position, m.transform.position);
+                        missileMarkerLabels[used].text = $"미사일 {distM:0}m";
+                    }
                     used++;
                 }
             }
@@ -1156,11 +1267,11 @@ namespace DeliveryService.Woong.Helicopter
 
         private void EnsureMissileMarkerSlot(int index)
         {
-            Font font = Ch4SharedAssets.UIFont;
+            Font font = Ch4SharedAssets.SubtitleFont;
             while (missileMarkerPool.Count <= index)
             {
                 var root = MakeRect(missileMarkerLayer, "MissileMarker_" + missileMarkerPool.Count, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
-                root.sizeDelta = new Vector2(84f, 44f);
+                root.sizeDelta = new Vector2(116f, 44f);
 
                 var dia = MakeRect(root, "Diamond", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
                 dia.sizeDelta = new Vector2(14f, 14f);
@@ -1169,12 +1280,13 @@ namespace DeliveryService.Woong.Helicopter
                 img.color = Danger;
                 img.raycastTarget = false;
 
-                var lbl = MakeText(root, "Tag", new Vector2(0f, 18f), new Vector2(84f, 20f), font, 14, Danger, TextAnchor.MiddleCenter, true);
+                var lbl = MakeText(root, "Tag", new Vector2(0f, 18f), new Vector2(116f, 22f), font, 14, Danger, TextAnchor.MiddleCenter, true);
                 lbl.text = "미사일";
                 AddSoftShadow(lbl.gameObject);
 
                 root.gameObject.SetActive(false);
                 missileMarkerPool.Add(root);
+                missileMarkerLabels.Add(lbl);
             }
         }
 

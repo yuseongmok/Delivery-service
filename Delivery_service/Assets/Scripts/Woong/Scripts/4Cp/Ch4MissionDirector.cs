@@ -2,6 +2,7 @@ using System.Collections;
 using System.Collections.Generic;
 using DeliveryService.Mok;
 using UnityEngine;
+using UnityEngine.AI;
 using UnityEngine.Events;
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
@@ -95,6 +96,10 @@ namespace DeliveryService.Woong.Ch4
         public Transform part2Checkpoint;
         [Tooltip("전투 파트 3(오른팔 중간보스) 체크포인트 부활 위치")]
         public Transform part3Checkpoint;
+        [Tooltip("김평오 보스전(전투 파트 3) 시작 시 입구를 막을 투명 벽 / 차단 오브젝트들 (보스전 전에는 자동 비활성, 시작 시 자동 활성화 + NavMesh Carve)")]
+        public GameObject[] midBossArenaBarriers;
+        [Tooltip("켜면 김평오 처치 완료 시 입구 차단벽을 다시 해제(비활성화)한다.")]
+        public bool unlockArenaBarriersAfterMidBoss = true;
 
         [Header("6. 연출 4 (아군 헬기 착륙 · 탑승 · 최초 스폰 방향 하늘 비행)")]
         [Tooltip("아군 구출 헬기 프리팹 (YoutHeli.prefab 등, 비우면 기본 헬기 모델 사용)")]
@@ -200,6 +205,9 @@ namespace DeliveryService.Woong.Ch4
 
         private void EnsureSubsystems()
         {
+            Ch4SharedAssets.EnsureEventSystem();
+            Ch4SettingsBridge.EnsureInstalled();
+
             if (GetComponent<Ch4WeaponPrefabLibrary>() == null && FindFirstObjectByType<Ch4WeaponPrefabLibrary>() == null)
             {
                 gameObject.AddComponent<Ch4WeaponPrefabLibrary>();
@@ -325,6 +333,7 @@ namespace DeliveryService.Woong.Ch4
 
             // 입구 경비와 1차 전투 적만 먼저 배치 표시하고,
             // 2차·3차 전투 적은 해당 연출 시점까지 숨겨 두어 1차 전투 인원과 섞이지 않도록 격리한다.
+            SetMidBossArenaBarriersActive(false);
             EnsureEntranceGuardsReady(spawnIfMissing: false);
             coordinator.SetPartStandby(Ch4CombatPart.EntranceGuard, true);
             coordinator.SetPartStandby(Ch4CombatPart.Part1, true);
@@ -1502,6 +1511,7 @@ namespace DeliveryService.Woong.Ch4
 
             // 전투 파트 3: 착륙 구역 확보 + 박진웅의 오른팔(중간 보스)
             CurrentPhase = Ch4MissionPhase.CombatPart3_LandingZone;
+            SetMidBossArenaBarriersActive(true);
             playerVitality.Invulnerable = false;
             playerVitality.ResetFullHealth();
             playerMotor.SetControlLocked(false);
@@ -1535,6 +1545,10 @@ namespace DeliveryService.Woong.Ch4
             }
 
             hud.SetTrackedBoss(null);
+            if (unlockArenaBarriersAfterMidBoss)
+            {
+                SetMidBossArenaBarriersActive(false);
+            }
         }
 
         private IEnumerator Phase_AllyHeliBoardingAndFlyaway()
@@ -1700,11 +1714,110 @@ namespace DeliveryService.Woong.Ch4
             playerMotor.ResetSlideCooldown();
             playerWeapon.ResetWeaponStateForRetry();
             coordinator.ResetPartForCheckpoint(resetPart);
+            SetMidBossArenaBarriersActive(CurrentPhase == Ch4MissionPhase.CombatPart3_LandingZone);
 
             yield return StartCoroutine(cutscenePlayer.FadeIn(0.7f));
             playerMotor.SetControlLocked(false);
             playerWeapon.WeaponsLocked = false;
             handlingPlayerDeath = false;
+        }
+
+        private void SetMidBossArenaBarriersActive(bool active)
+        {
+            var targets = new HashSet<GameObject>();
+            if (midBossArenaBarriers != null)
+            {
+                for (int i = 0; i < midBossArenaBarriers.Length; i++)
+                {
+                    if (midBossArenaBarriers[i] != null) targets.Add(midBossArenaBarriers[i]);
+                }
+            }
+
+            // 씬에 Ch4ArenaBarrier 컴포넌트로 배치해 둔 투명 차단벽도 누락 없이 자동 연동한다.
+            var sceneBarriers = FindObjectsByType<Ch4ArenaBarrier>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            for (int i = 0; i < sceneBarriers.Length; i++)
+            {
+                if (sceneBarriers[i] != null && sceneBarriers[i].activateOnMidBossBattle)
+                {
+                    targets.Add(sceneBarriers[i].gameObject);
+                }
+            }
+
+            if (targets.Count == 0) return;
+
+            foreach (var barrier in targets)
+            {
+                if (barrier == null) continue;
+                if (active)
+                {
+                    barrier.SetActive(true);
+                    EnsureBarrierColliderAndNavCarve(barrier);
+                    NudgePlayerClearOfBarrierIfOverlapping(barrier);
+                }
+                else
+                {
+                    barrier.SetActive(false);
+                }
+            }
+        }
+
+        private static void EnsureBarrierColliderAndNavCarve(GameObject barrier)
+        {
+            var comp = barrier.GetComponent<Ch4ArenaBarrier>();
+            if (comp != null)
+            {
+                comp.EnsurePhysicsAndNavObstacle();
+                return;
+            }
+
+            var box = barrier.GetComponent<BoxCollider>();
+            var anyCol = barrier.GetComponent<Collider>();
+            if (anyCol == null)
+            {
+                box = barrier.AddComponent<BoxCollider>();
+                anyCol = box;
+            }
+            anyCol.isTrigger = false;
+            anyCol.enabled = true;
+
+            var obstacle = barrier.GetComponent<NavMeshObstacle>();
+            if (obstacle == null) obstacle = barrier.AddComponent<NavMeshObstacle>();
+            obstacle.shape = NavMeshObstacleShape.Box;
+            obstacle.carving = true;
+            obstacle.carveOnlyStationary = true;
+            if (box != null)
+            {
+                obstacle.center = box.center;
+                obstacle.size = box.size;
+            }
+        }
+
+        private void NudgePlayerClearOfBarrierIfOverlapping(GameObject barrier)
+        {
+            if (playerInstance == null || playerMotor == null) return;
+            var col = barrier.GetComponent<Collider>();
+            if (col == null) return;
+
+            Vector3 pPos = playerInstance.transform.position;
+            Bounds expanded = col.bounds;
+            expanded.Expand(new Vector3(0.95f, 0.5f, 0.95f));
+            if (!expanded.Contains(pPos + Vector3.up * 0.9f)) return;
+
+            // 플레이어가 막 생성된 입구 투명벽 자리에 걸쳐 있다면 김평오(또는 파트3 체크포인트) 쪽 마당 안으로 안전 이동
+            Vector3 arenaRef = coordinator != null && coordinator.MidBoss != null
+                ? coordinator.MidBoss.transform.position
+                : (part3Checkpoint != null ? part3Checkpoint.position : pPos + playerInstance.transform.forward * 2.5f);
+
+            Vector3 inward = arenaRef - col.bounds.center;
+            inward.y = 0f;
+            if (inward.sqrMagnitude < 0.01f) inward = playerInstance.transform.forward;
+            inward.Normalize();
+
+            float halfAlongInward = Mathf.Abs(inward.x) * col.bounds.extents.x + Mathf.Abs(inward.z) * col.bounds.extents.z;
+            float pushDist = halfAlongInward + 1.35f;
+            Vector3 safePos = col.bounds.center + inward * pushDist;
+            safePos.y = pPos.y;
+            playerMotor.TeleportAndLook(safePos, playerInstance.transform.rotation);
         }
 
         private static void FaceActor(Transform actor, Vector3 targetPos)

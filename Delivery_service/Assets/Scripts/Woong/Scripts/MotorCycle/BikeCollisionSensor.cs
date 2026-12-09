@@ -47,9 +47,8 @@ public class BikeCollisionSensor : MonoBehaviour
         }
         if (impactSpeed < minimumCollisionSpeed) return;
 
-        // 여러 충돌체에 동시에 닿아도 짧은 순간에 피해가 누적되지 않게 한다.
+        // 여러 충돌체에 동시에 닿아도 짧은 순간에 충격이 누적되지 않게 한다. (내구도 피해는 폐기됨)
         lastImpactTime = Time.time;
-        if (durabilitySystem != null) durabilitySystem.TakeDamage(collisionDamage, hitPoint);
         if (pizzaStorage != null) pizzaStorage.AddCollisionShock(impactSpeed);
         if (bikeController != null && impactSpeed >= ejectionSpeedThreshold && bikeController.isDriven)
             bikeController.CrashAndEject();

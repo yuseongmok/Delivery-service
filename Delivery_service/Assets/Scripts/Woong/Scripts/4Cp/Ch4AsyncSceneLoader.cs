@@ -360,12 +360,13 @@ namespace DeliveryService.Woong.Ch4
         {
             flatBarSprite = CreateFlatWhiteSprite();
             Font font = Ch4SharedAssets.UIFont;
+            Font bodyFont = Ch4SharedAssets.SubtitleFont;
 
             var canvasGo = new GameObject("LoadingCanvas");
             canvasGo.transform.SetParent(transform, false);
             var canvas = canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = short.MaxValue - 10;
+            canvas.sortingOrder = 28000;
 
             var scaler = canvasGo.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
@@ -424,10 +425,10 @@ namespace DeliveryService.Woong.Ch4
             progressFill.raycastTarget = false;
 
             // 하단 좌측 설명 + 우측 현재 단계
-            subtitleText = MakeText(cardRt, "Subtitle", new Vector2(24f, -80f), new Vector2(390f, 28f), font, 17, Cream, TextAnchor.MiddleLeft);
+            subtitleText = MakeText(cardRt, "Subtitle", new Vector2(24f, -80f), new Vector2(390f, 28f), bodyFont, 17, Cream, TextAnchor.MiddleLeft);
             subtitleText.text = string.IsNullOrWhiteSpace(subtitle) ? "씬을 불러오는 중입니다..." : subtitle;
 
-            phaseText = MakeText(cardRt, "Phase", new Vector2(414f, -80f), new Vector2(162f, 28f), font, 16, MutedCream, TextAnchor.MiddleRight);
+            phaseText = MakeText(cardRt, "Phase", new Vector2(414f, -80f), new Vector2(162f, 28f), bodyFont, 16, MutedCream, TextAnchor.MiddleRight);
             phaseText.text = "리소스 불러오는 중";
         }
 

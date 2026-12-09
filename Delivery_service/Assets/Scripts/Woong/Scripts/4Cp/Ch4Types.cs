@@ -1,7 +1,11 @@
 using System;
 using DeliveryService.Mok;
+using DeliveryService.Mok.Saving;
+using DeliveryService.Yun.Settings;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.UI;
 
 namespace DeliveryService.Woong.Ch4
 {
@@ -179,10 +183,29 @@ namespace DeliveryService.Woong.Ch4
         private static AudioClip cachedVoiceBlip;
         private static AudioClip cachedRadioVoiceBlip;
 
+        private static Font cachedSubtitleFont;
+        private static Ch4StoryFontConfig cachedFontConfig;
+        private static bool loadedFontConfig;
+
+        private static Ch4StoryFontConfig LoadFontConfig()
+        {
+            if (!loadedFontConfig)
+            {
+                loadedFontConfig = true;
+                cachedFontConfig = Resources.Load<Ch4StoryFontConfig>("Ch4StoryFontConfig");
+            }
+            return cachedFontConfig;
+        }
+
+        /// <summary>
+        /// 카드 제목·배너용 주아체(BMJUA). 공용 에셋은 절대 파괴하지 않는다.
+        /// </summary>
         public static Font UIFont
         {
             get
             {
+                var cfg = LoadFontConfig();
+                if (cfg != null && cfg.juaFont != null) return cfg.juaFont;
                 MokUIFont fontAsset = Resources.Load<MokUIFont>("MokUIFont");
                 if (fontAsset != null && fontAsset.jua != null) return fontAsset.jua;
 #if UNITY_EDITOR
@@ -191,6 +214,108 @@ namespace DeliveryService.Woong.Ch4
 #endif
                 return Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             }
+        }
+
+        /// <summary>
+        /// JJinCity 스토리 자막·3D 마커·본문과 동일한 깔끔한 NanumGothic-Regular 폰트.
+        /// </summary>
+        public static Font SubtitleFont
+        {
+            get
+            {
+                if (cachedSubtitleFont != null) return cachedSubtitleFont;
+
+                var cfg = LoadFontConfig();
+                if (cfg != null && cfg.nanumGothicFont != null)
+                {
+                    cachedSubtitleFont = cfg.nanumGothicFont;
+                    return cachedSubtitleFont;
+                }
+#if UNITY_EDITOR
+                Font editorNanum = UnityEditor.AssetDatabase.LoadAssetAtPath<Font>("Assets/Fonts/NanumGothic-Regular.ttf");
+                if (editorNanum != null)
+                {
+                    cachedSubtitleFont = editorNanum;
+                    return cachedSubtitleFont;
+                }
+#endif
+                // 스탠드얼론 빌드 폴백: OS 고딕 글꼴 → BMJUA 순으로 안전하게 확보
+                try
+                {
+                    Font osFont = Font.CreateDynamicFontFromOSFont(new[] { "NanumGothic", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans CJK KR" }, 32);
+                    if (osFont != null)
+                    {
+                        cachedSubtitleFont = osFont;
+                        return cachedSubtitleFont;
+                    }
+                }
+                catch { }
+
+                return UIFont;
+            }
+        }
+
+        /// <summary>
+        /// Ch_4 및 Helicopter 씬 공용 ESC 설정 UI 프리팹 (Assets/Scripts/Woong/Scripts/UI/SettingsCanvas.prefab).
+        /// Ch4StoryFontConfig.asset(Resources)을 통해 스탠드얼론 빌드에서도 자동으로 로드된다.
+        /// </summary>
+        public static GameObject SettingsCanvasPrefab
+        {
+            get
+            {
+                var cfg = LoadFontConfig();
+                if (cfg != null && cfg.settingsCanvasPrefab != null) return cfg.settingsCanvasPrefab;
+#if UNITY_EDITOR
+                GameObject editorPrefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Scripts/Woong/Scripts/UI/SettingsCanvas.prefab");
+                if (editorPrefab != null) return editorPrefab;
+#endif
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// 씬에 활성 EventSystem + InputSystemUIInputModule이 없으면 자동 생성한다.
+        /// (Ch_4에서 Alt+F4 저장 팝업·ESC 설정창 버튼 클릭이 먹지 않는 문제를 원천 해결)
+        /// </summary>
+        public static void EnsureEventSystem()
+        {
+            EventSystem es = EventSystem.current;
+            if (es == null)
+            {
+                es = UnityEngine.Object.FindFirstObjectByType<EventSystem>(FindObjectsInactive.Include);
+            }
+
+            if (es == null)
+            {
+                var go = new GameObject("EventSystem");
+                es = go.AddComponent<EventSystem>();
+                go.AddComponent<InputSystemUIInputModule>();
+                return;
+            }
+
+            if (!es.gameObject.activeSelf) es.gameObject.SetActive(true);
+            if (!es.enabled) es.enabled = true;
+
+            var inputSysModule = es.GetComponent<InputSystemUIInputModule>();
+            if (inputSysModule == null)
+            {
+                var legacyModule = es.GetComponent<StandaloneInputModule>();
+                if (legacyModule != null) legacyModule.enabled = false;
+                inputSysModule = es.gameObject.AddComponent<InputSystemUIInputModule>();
+            }
+            if (!inputSysModule.enabled) inputSysModule.enabled = true;
+        }
+
+        /// <summary>
+        /// Alt+F4 저장 확인창(SaveDialog)이나 ESC 설정창(GameSettingsPanel/폴백)이 열려 있는지 반환한다.
+        /// </summary>
+        public static bool IsBlockingOverlayOpen()
+        {
+            if (SaveDialog.Open) return true;
+            if (Ch4SettingsBridge.IsAnySettingsOpen) return true;
+            var native = UnityEngine.Object.FindFirstObjectByType<GameSettingsPanel>();
+            if (native != null && native.gameObject.activeInHierarchy) return true;
+            return false;
         }
 
         private static Shader FindSupportedShader(params string[] names)

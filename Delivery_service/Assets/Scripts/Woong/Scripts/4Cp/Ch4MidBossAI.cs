@@ -84,6 +84,13 @@ namespace DeliveryService.Woong.Ch4
         [Min(80)] public int poiseBreakThreshold = 440;
         [Min(0.4f)] public float staggerDuration = 1.05f;
 
+        [Header("지형 단차 · 끼임 방지 (NavMesh 자동 복구)")]
+        [Tooltip("이 높이(m) 이하의 낮은 중앙 단차·돌턱은 벽으로 막지 않고 자연스럽게 오르내린다.")]
+        [Range(0.25f, 0.85f)] public float maxStepClimbHeight = 0.58f;
+        [Tooltip("이동 의도가 있는데 이 시간(초) 이상 제자리에 갇히면 잔상 도약으로 안전 NavMesh로 탈출한다.")]
+        [Min(0.3f)] public float stuckDetectTime = 0.65f;
+        [Min(0.6f)] public float stuckRecoveryCooldown = 1.6f;
+
         public bool IsAlive => State != BossState.Dead;
         public bool CombatActive { get; private set; }
         public bool HasDetectedPlayer => CombatActive && IsAlive;
@@ -108,29 +115,8 @@ namespace DeliveryService.Woong.Ch4
             || State == BossState.JaxCounterStrike
             || State == BossState.Phase2Awakening;
 
-        public string CurrentPatternLabel
-        {
-            get
-            {
-                switch (State)
-                {
-                    case BossState.ApproachBat:
-                    case BossState.BatCombo: return IsPhase2 ? "광폭 배트 3연격" : "고속 배트 강습";
-                    case BossState.StraightAfterimageRush: return "잔상 직선 돌진!";
-                    case BossState.ZigZagAfterimageRush: return "지그재그 잔상 돌진!";
-                    case BossState.SwordQiWave: return IsPhase2 ? "3연 배트 검기!" : "배트 검기 발사!";
-                    case BossState.Ring360SwordQi: return "360도 검기 전개!";
-                    case BossState.IllusionSwordDance: return "환영검무!";
-                    case BossState.FierceDragonSlash: return "맹룡단공참!";
-                    case BossState.LeapGroundSlam: return "도약 지면 강타!";
-                    case BossState.JaxCounterStrike: return "반격! (사격 무효화)";
-                    case BossState.Phase2Awakening: return "2페이즈 각성!";
-                    case BossState.Dodging: return "잔상 회피!";
-                    case BossState.Staggered: return "자세 무너짐!";
-                    default: return IsPhase2 ? "2페이즈 · 총력전" : "교전 중";
-                }
-            }
-        }
+        // 체력바에는 스킬명을 표시하지 않고 자세·선딜레이만으로 예측하게 한다.
+        public string CurrentPatternLabel => "";
 
         public event Action OnBossDefeated;
 
@@ -158,6 +144,10 @@ namespace DeliveryService.Woong.Ch4
         private bool phase2DragonQueued;
         private readonly List<int> patternDeck = new List<int>(8);
         private Coroutine activePatternRoutine;
+        private Vector3 stuckAnchorPos;
+        private float stuckAccumTime;
+        private float lastStuckRecoveryTime = -10f;
+        private NavMeshPath scratchNavPath;
 
         private void Awake()
         {
@@ -171,6 +161,9 @@ namespace DeliveryService.Woong.Ch4
 
             initialPos = transform.position;
             initialRot = transform.rotation;
+            stuckAnchorPos = initialPos;
+            stuckAccumTime = 0f;
+            scratchNavPath = new NavMeshPath();
 
             rig = GetComponent<Ch4EnemyPoseAndRig>();
             if (rig == null) rig = gameObject.AddComponent<Ch4EnemyPoseAndRig>();
@@ -242,6 +235,9 @@ namespace DeliveryService.Woong.Ch4
             rig.BatOverheadSmash = false;
             rig.BatCounterSpinActive = false;
             rig.BatAirborneSlamPose = false;
+            rig.BossStance = Ch4BossSwordStance.SwordmasterReady;
+            rig.BossStanceProgress = 0f;
+            rig.BossStanceMirror = false;
         }
 
         private void CleanupTransientSkillVisuals()
@@ -257,6 +253,9 @@ namespace DeliveryService.Woong.Ch4
                 rig.BatAirborneSlamPose = false;
                 rig.BatReverseSlash = false;
                 rig.BatSwingPhase = 0f;
+                rig.BossStance = CombatActive && IsAlive ? Ch4BossSwordStance.SwordmasterReady : Ch4BossSwordStance.None;
+                rig.BossStanceProgress = 0f;
+                rig.BossStanceMirror = false;
             }
         }
 
@@ -281,6 +280,8 @@ namespace DeliveryService.Woong.Ch4
             {
                 EquipBat();
                 EnableAgentSafely();
+                stuckAnchorPos = transform.position;
+                stuckAccumTime = 0f;
                 nextDodgeAllowedTime = Time.time + 1.4f;
                 activePatternRoutine = StartCoroutine(BossBehaviorLoop());
             }
@@ -306,6 +307,8 @@ namespace DeliveryService.Woong.Ch4
             if (rig != null) rig.ResetAlivePose(initialPos, initialRot);
             EquipBat();
             EnableAgentSafely();
+            stuckAnchorPos = transform.position;
+            stuckAccumTime = 0f;
         }
 
         private void EnableAgentSafely()
@@ -313,7 +316,7 @@ namespace DeliveryService.Woong.Ch4
             if (agent == null) return;
 
             bool foundValid = NavMesh.SamplePosition(transform.position, out NavMeshHit hit, 1.5f, NavMesh.AllAreas);
-            if (!foundValid && NavMesh.SamplePosition(transform.position, out NavMeshHit wideHit, 4.0f, NavMesh.AllAreas))
+            if (!foundValid && NavMesh.SamplePosition(transform.position, out NavMeshHit wideHit, 4.5f, NavMesh.AllAreas))
             {
                 if (!HasWallObstacleBetween(transform.position, wideHit.position))
                 {
@@ -324,6 +327,14 @@ namespace DeliveryService.Woong.Ch4
 
             if (foundValid)
             {
+                // 중앙 맵 돌출 단차 위의 고립된 작은 NavMesh 조각에 걸린 경우 플레이어와 연결된 본바닥 NavMesh를 우선 선택
+                var playerTf = Ch4CombatCoordinator.Instance?.PlayerTransform;
+                if (playerTf != null && !IsConnectedToNavPoint(hit.position, playerTf.position)
+                    && TryFindConnectedSafeNavPosition(playerTf.position, out Vector3 connectedPos))
+                {
+                    hit.position = connectedPos;
+                }
+
                 agent.enabled = true;
                 agent.stoppingDistance = 1.4f;
                 agent.Warp(hit.position);
@@ -353,6 +364,9 @@ namespace DeliveryService.Woong.Ch4
                     yield return null;
                     continue;
                 }
+
+                // 패턴 시작 전 중앙 돌출 단차·고립 NavMesh 조각에 갇혀 있다면 즉시 잔상 도약으로 탈출
+                EnsureBossNotIsolatedOnNavMesh(coord.PlayerTransform.position);
 
                 // 2페이즈 최초 진입 시 강렬한 각성 연출 + 지그재그 잔상 돌진 개시, 다음 차례에 4단 맹룡단공참 예약!
                 if (IsPhase2 && !phase2Awakened)
@@ -482,31 +496,30 @@ namespace DeliveryService.Woong.Ch4
             StopMoving();
 
             Ch4SharedAssets.PlayOneShotAt(Ch4SharedAssets.SwordQiSlashClip, transform.position, 0.95f, 0.72f);
-            Ch4SlashArcBurst.Spawn360Ring(transform.position + Vector3.up * 0.95f, 0.4f, 3.8f, phase2RushAfterimageColor, 0.48f, 480f, 1.45f);
+            Ch4SlashArcBurst.Spawn360Ring(transform.position + Vector3.up * 0.95f, 0.4f, 3.8f, phase2RushAfterimageColor, 0.56f, 480f, 1.45f);
 
-            var hud = FindFirstObjectByType<Ch4HudUI>();
-            if (hud != null)
-            {
-                hud.ShowCenterBanner($"{bossDisplayName} · 2페이즈 각성!", 2.2f);
-            }
+            // 텍스트 배너 대신 강렬한 각성 포효 자세와 파동으로 2페이즈 돌입을 체감시킨다.
+            rig.BossStance = Ch4BossSwordStance.AwakeningBurst;
 
             float elapsed = 0f;
             float nextPulse = 0f;
-            while (elapsed < 0.50f && IsAlive && State == BossState.Phase2Awakening)
+            while (elapsed < 0.62f && IsAlive && State == BossState.Phase2Awakening)
             {
                 var p = Ch4CombatCoordinator.Instance?.PlayerTransform;
                 if (p != null) FaceSmooth(p.position, 720f);
-                rig.BatSwingPhase = Mathf.Lerp(0f, 0.24f, elapsed / 0.50f);
+                rig.BossStanceProgress = Mathf.Clamp01(elapsed / 0.62f);
 
                 if (elapsed >= nextPulse)
                 {
-                    nextPulse = elapsed + 0.13f;
+                    nextPulse = elapsed + 0.14f;
                     Ch4AfterimageEffect.Spawn(gameObject, phase2RushAfterimageColor, 0.52f);
                 }
 
                 elapsed += Time.deltaTime;
                 yield return null;
             }
+            rig.BossStance = Ch4BossSwordStance.SwordmasterReady;
+            rig.BossStanceProgress = 0f;
             rig.BatSwingPhase = 0f;
         }
 
@@ -579,14 +592,17 @@ namespace DeliveryService.Woong.Ch4
             var playerTf = Ch4CombatCoordinator.Instance?.PlayerTransform;
             if (playerTf == null) yield break;
 
-            float telegraph = 0.36f;
-            Ch4AfterimageEffect.Spawn(gameObject, phase1RushAfterimageColor, 0.44f);
-            while (telegraph > 0f && IsAlive && State == BossState.StraightAfterimageRush)
+            // 명확한 발도 웅크림 선딜레이 (0.46초): 상체를 깊게 숙이고 배트를 허리 뒤로 뺀 자세로 돌진 예고!
+            float telegraphDur = 0.46f;
+            float telegraph = 0f;
+            rig.BossStance = Ch4BossSwordStance.IaidoDragonCoil;
+            rig.BossStanceMirror = false;
+            Ch4AfterimageEffect.Spawn(gameObject, phase1RushAfterimageColor, 0.46f);
+            while (telegraph < telegraphDur && IsAlive && State == BossState.StraightAfterimageRush)
             {
                 FaceSmooth(playerTf.position, 680f);
-                rig.BatOverheadSmash = false;
-                rig.BatSwingPhase = 0.22f;
-                telegraph -= Time.deltaTime;
+                rig.BossStanceProgress = Mathf.Clamp01(telegraph / telegraphDur);
+                telegraph += Time.deltaTime;
                 yield return null;
             }
 
@@ -601,6 +617,7 @@ namespace DeliveryService.Woong.Ch4
             float maxDashTime = 0.62f;
             float elapsed = 0f;
             float nextGhost = 0f;
+            rig.BossStance = Ch4BossSwordStance.DragonDashCut;
 
             while (elapsed < maxDashTime && IsAlive && State == BossState.StraightAfterimageRush)
             {
@@ -616,6 +633,7 @@ namespace DeliveryService.Woong.Ch4
                 FaceSmooth(transform.position + lockDir * 4f, 840f);
                 float moved = TrySlideStep(lockDir * (straightRushSpeed * Time.deltaTime));
                 rig.CurrentMoveSpeed = straightRushSpeed;
+                rig.BossStanceProgress = Mathf.Clamp01(elapsed / maxDashTime);
 
                 if (elapsed >= nextGhost)
                 {
@@ -629,12 +647,17 @@ namespace DeliveryService.Woong.Ch4
                 yield return null;
             }
 
-            if (rig != null) rig.CurrentMoveSpeed = 0f;
+            if (rig != null)
+            {
+                rig.CurrentMoveSpeed = 0f;
+                rig.BossStance = Ch4BossSwordStance.SwordQiDraw;
+            }
 
             if (IsAlive && State == BossState.StraightAfterimageRush)
             {
                 yield return StartCoroutine(ExecuteBatSwing(true, false, 26, 0.56f, phase1RushAfterimageColor));
             }
+            if (rig != null) rig.BossStance = Ch4BossSwordStance.SwordmasterReady;
         }
 
         private IEnumerator PatternZigZagAfterimageRush()
@@ -646,14 +669,17 @@ namespace DeliveryService.Woong.Ch4
             var playerTf = Ch4CombatCoordinator.Instance?.PlayerTransform;
             if (playerTf == null) yield break;
 
-            float telegraph = 0.28f;
+            // 2페이즈 지그재그 발도 웅크림 선딜레이 (0.40초)
+            float telegraphDur = 0.40f;
+            float telegraph = 0f;
+            rig.BossStance = Ch4BossSwordStance.IaidoDragonCoil;
+            rig.BossStanceMirror = false;
             Ch4AfterimageEffect.Spawn(gameObject, phase2RushAfterimageColor, 0.45f);
-            while (telegraph > 0f && IsAlive && State == BossState.ZigZagAfterimageRush)
+            while (telegraph < telegraphDur && IsAlive && State == BossState.ZigZagAfterimageRush)
             {
                 FaceSmooth(playerTf.position, 760f);
-                rig.BatOverheadSmash = false;
-                rig.BatSwingPhase = 0.24f;
-                telegraph -= Time.deltaTime;
+                rig.BossStanceProgress = Mathf.Clamp01(telegraph / telegraphDur);
+                telegraph += Time.deltaTime;
                 yield return null;
             }
 
@@ -704,6 +730,8 @@ namespace DeliveryService.Woong.Ch4
                 float legElapsed = 0f;
                 float nextGhost = 0.044f;
                 float legDur = legDurations[leg];
+                rig.BossStance = Ch4BossSwordStance.DragonDashCut;
+                rig.BossStanceMirror = (leg % 2 == 1);
 
                 while (legElapsed < legDur && IsAlive && State == BossState.ZigZagAfterimageRush)
                 {
@@ -719,6 +747,7 @@ namespace DeliveryService.Woong.Ch4
                     FaceSmooth(playerTf.position, 940f);
                     float moved = TrySlideStep(legDir * (zigZagRushSpeed * Time.deltaTime));
                     rig.CurrentMoveSpeed = zigZagRushSpeed;
+                    rig.BossStanceProgress = Mathf.Clamp01(legElapsed / legDur);
 
                     if (legElapsed >= nextGhost)
                     {
@@ -797,12 +826,14 @@ namespace DeliveryService.Woong.Ch4
         {
             rig.BatOverheadSmash = overhead;
             rig.BatReverseSlash = reverse;
+            rig.BossStance = Ch4BossSwordStance.SwordQiDraw;
+            rig.BossStanceMirror = reverse;
             float elapsed = 0f;
             bool fired = false;
             bool dirLocked = false;
             Vector3 lockedDir = transform.forward;
-            float lockPhase = 0.24f;
-            float releasePhase = 0.50f;
+            float lockPhase = 0.28f;
+            float releasePhase = 0.52f;
 
             while (elapsed < swingDuration && IsAlive && CombatActive)
             {
@@ -875,6 +906,8 @@ namespace DeliveryService.Woong.Ch4
             rig.BatSwingPhase = 0f;
             rig.BatReverseSlash = false;
             rig.BatOverheadSmash = false;
+            rig.BossStance = Ch4BossSwordStance.SwordmasterReady;
+            rig.BossStanceMirror = false;
         }
 
         // =========================================================================
@@ -889,17 +922,19 @@ namespace DeliveryService.Woong.Ch4
             float ringRadius = IsPhase2 ? 4.5f : 4.1f;
             Color ringColor = IsPhase2 ? new Color(1f, 0.30f, 0.22f, 0.92f) : new Color(0.28f, 0.92f, 1f, 0.92f);
 
-            // 짧은 기 모으기 예고 (지면 원형 파동 예고)
-            Ch4SlashArcBurst.Spawn360Ring(transform.position + Vector3.up * 0.14f, ringRadius - 0.35f, ringRadius, new Color(ringColor.r, ringColor.g, ringColor.b, 0.65f), 0.38f, 220f, 1.0f);
-            Ch4AfterimageEffect.Spawn(gameObject, ringColor, 0.36f);
+            // 명확한 360도 검기폭풍 선딜레이 (0.48초): 중심을 낮추고 상체를 깊게 감으며 기를 응축!
+            Ch4SlashArcBurst.Spawn360Ring(transform.position + Vector3.up * 0.14f, ringRadius - 0.35f, ringRadius, new Color(ringColor.r, ringColor.g, ringColor.b, 0.65f), 0.48f, 220f, 1.0f);
+            Ch4AfterimageEffect.Spawn(gameObject, ringColor, 0.44f);
+            rig.BossStance = Ch4BossSwordStance.Ring360Gather;
 
-            float gather = 0.36f;
-            while (gather > 0f && IsAlive && State == BossState.Ring360SwordQi)
+            float gatherDur = 0.48f;
+            float gather = 0f;
+            while (gather < gatherDur && IsAlive && State == BossState.Ring360SwordQi)
             {
                 var p = Ch4CombatCoordinator.Instance?.PlayerTransform;
                 if (p != null) FaceSmooth(p.position, 540f);
-                rig.BatSwingPhase = 0.20f;
-                gather -= Time.deltaTime;
+                rig.BossStanceProgress = Mathf.Clamp01(gather / gatherDur);
+                gather += Time.deltaTime;
                 yield return null;
             }
 
@@ -907,11 +942,13 @@ namespace DeliveryService.Woong.Ch4
 
             // 시전자 주위 360도로 짧은 칼날 검기 폭풍을 연속 전개!
             int waves = IsPhase2 ? 4 : 3;
+            rig.BossStance = Ch4BossSwordStance.Ring360Whirlwind;
             for (int w = 0; w < waves; w++)
             {
                 if (!IsAlive || State != BossState.Ring360SwordQi) yield break;
 
                 float spinSign = (w % 2 == 0) ? 1f : -1f;
+                rig.BossStanceMirror = (w % 2 == 1);
                 Ch4SharedAssets.PlayOneShotAt(Ch4SharedAssets.SwordQiSlashClip, transform.position, 0.92f, 1.05f + w * 0.10f);
 
                 // 다층 360도 짧은 검기 링 + 사선 교차 베기 6방향 동시 전개
@@ -950,6 +987,8 @@ namespace DeliveryService.Woong.Ch4
 
             rig.BatSwingPhase = 0f;
             rig.BatReverseSlash = false;
+            rig.BossStance = Ch4BossSwordStance.SwordmasterReady;
+            rig.BossStanceMirror = false;
         }
 
         // =========================================================================
@@ -964,10 +1003,12 @@ namespace DeliveryService.Woong.Ch4
             var coord = Ch4CombatCoordinator.Instance;
             if (coord == null || coord.PlayerTransform == null) yield break;
 
-            // 거리가 멀면 먼저 잔상 돌진으로 중근거리(~5.5m)까지 바짝 접근
+            // 거리가 멀면 먼저 낮은 질주 자세로 중근거리(~5.5m)까지 바짝 접근
             float initialDist = Vector3.Distance(transform.position, coord.PlayerTransform.position);
             if (initialDist > 6.5f)
             {
+                rig.BossStance = Ch4BossSwordStance.DragonDashCut;
+                rig.BossStanceProgress = 0.35f;
                 Ch4SharedAssets.PlayOneShotAt(Ch4SharedAssets.WhooshClip, transform.position, 0.88f, 1.18f);
                 float approachTime = 0.30f;
                 float nextG = 0f;
@@ -990,35 +1031,39 @@ namespace DeliveryService.Woong.Ch4
 
             if (!IsAlive || State != BossState.IllusionSwordDance) yield break;
 
-            // 환영검무 개시 예고 (좌우 환영 분신 생성)
+            // 환영검무 개시 선딜레이 (0.44초): 소드마스터 특유의 왼손 검지 가드 + 오른손 사선 거상 자세 + 좌우 환영 분신!
             Color mainCol = IsPhase2 ? new Color(1f, 0.32f, 0.24f, 0.95f) : new Color(0.26f, 0.90f, 1f, 0.95f);
             Color cloneCol = new Color(0.55f, 0.78f, 1f, 0.58f);
 
             FaceSmooth(coord.PlayerTransform.position, 999f);
-            SpawnOffsetPhantomClone(transform.right * 1.15f - transform.forward * 0.35f, cloneCol, 0.75f);
-            SpawnOffsetPhantomClone(-transform.right * 1.15f - transform.forward * 0.35f, cloneCol, 0.75f);
+            rig.BossStance = Ch4BossSwordStance.IllusionDancePrep;
+            SpawnOffsetPhantomClone(transform.right * 1.15f - transform.forward * 0.35f, cloneCol, 0.78f);
+            SpawnOffsetPhantomClone(-transform.right * 1.15f - transform.forward * 0.35f, cloneCol, 0.78f);
             Ch4SharedAssets.PlayOneShotAt(Ch4SharedAssets.WhooshClip, transform.position, 0.95f, 0.88f);
 
-            float prep = 0.30f;
-            while (prep > 0f && IsAlive && State == BossState.IllusionSwordDance)
+            float prepDur = 0.44f;
+            float prep = 0f;
+            while (prep < prepDur && IsAlive && State == BossState.IllusionSwordDance)
             {
                 FaceSmooth(coord.PlayerTransform.position, 720f);
-                rig.BatSwingPhase = 0.24f;
-                prep -= Time.deltaTime;
+                rig.BossStanceProgress = Mathf.Clamp01(prep / prepDur);
+                prep += Time.deltaTime;
                 yield return null;
             }
 
-            // 8연타 초고속 환영 난무 베기!
+            // 8연타 초고속 환영 난무 베기! (타격마다 상체가 좌우로 강렬하게 교차 비틀림)
             int flurryHits = IsPhase2 ? 10 : 8;
+            rig.BossStance = Ch4BossSwordStance.IllusionDanceFlurry;
             for (int i = 0; i < flurryHits; i++)
             {
                 if (!IsAlive || State != BossState.IllusionSwordDance) yield break;
                 FaceSmooth(coord.PlayerTransform.position, 900f);
 
                 bool reverse = (i % 2 == 1);
+                rig.BossStanceMirror = reverse;
                 rig.BatOverheadSmash = false;
                 rig.BatReverseSlash = reverse;
-                rig.BatSwingPhase = 0.45f;
+                rig.BatSwingPhase = 0.48f;
 
                 // 좌우 잔상이 교차로 번쩍이며 다각도 3D 베기 검기 궤적 폭발
                 Vector3 slashCenter = transform.position + Vector3.up * UnityEngine.Random.Range(0.95f, 1.55f) + transform.forward * 1.35f;
@@ -1075,16 +1120,18 @@ namespace DeliveryService.Woong.Ch4
 
             if (!IsAlive || State != BossState.IllusionSwordDance) yield break;
 
-            // 막타 예고 플래시 + 0.38초 기 모으기 (방향 인지 후 좌우 이동·슬라이드로 회피 가능!)
+            // 막타 예고 플래시 + 0.48초 양손 오버헤드 검기 응축 자세 (자세만으로 필살기 막타 예고!)
             Color finaleColor = IsPhase2 ? new Color(1f, 0.48f, 0.14f, 1f) : new Color(0.32f, 0.96f, 1f, 1f);
-            Ch4SlashArcBurst.Spawn360Ring(transform.position + Vector3.up * 1.25f, 0.35f, 2.2f, finaleColor, 0.36f, 520f, 0.45f);
-            float chargeHold = 0.36f;
-            while (chargeHold > 0f && IsAlive && State == BossState.IllusionSwordDance)
+            Ch4SlashArcBurst.Spawn360Ring(transform.position + Vector3.up * 1.25f, 0.35f, 2.2f, finaleColor, 0.46f, 520f, 0.45f);
+            rig.BossStance = Ch4BossSwordStance.IllusionFinaleGather;
+            rig.BossStanceMirror = false;
+            float chargeDur = 0.48f;
+            float chargeHold = 0f;
+            while (chargeHold < chargeDur && IsAlive && State == BossState.IllusionSwordDance)
             {
                 FaceSmooth(coord.PlayerTransform.position, 520f);
-                rig.BatOverheadSmash = true;
-                rig.BatSwingPhase = 0.22f;
-                chargeHold -= Time.deltaTime;
+                rig.BossStanceProgress = Mathf.Clamp01(chargeHold / chargeDur);
+                chargeHold += Time.deltaTime;
                 yield return null;
             }
 
@@ -1123,27 +1170,23 @@ namespace DeliveryService.Woong.Ch4
             Color dragonPrimary = IsPhase2 ? new Color(1f, 0.30f, 0.14f, 0.94f) : new Color(0.22f, 0.88f, 1f, 0.94f);
             Color dragonGold = new Color(1f, 0.84f, 0.24f, 0.94f);
 
-            // 맹룡단공참 개시 알림 & 선명한 이중 용기(龍氣) 차지 예고 (플레이어가 확실히 스킬을 인지하고 회피 준비)
-            var hud = FindFirstObjectByType<Ch4HudUI>();
-            if (hud != null)
-            {
-                hud.ShowCenterBanner(IsPhase2 ? "맹룡단공참 · 4연 지그재그 용참!" : "맹룡단공참!", 1.35f);
-            }
-            Ch4AfterimageEffect.Spawn(gameObject, dragonGold, 0.52f);
-            Ch4SlashArcBurst.Spawn360Ring(transform.position + Vector3.up * 0.45f, 0.45f, 2.8f, dragonPrimary, 0.46f, 680f, 1.45f);
-            Ch4SlashArcBurst.SpawnSlashArc(transform.position + Vector3.up * 1.2f, transform.rotation * Quaternion.Euler(0f, 0f, 90f), 0.35f, 2.4f, 360f, dragonGold, 0.44f, -640f, 1.3f);
+            // 텍스트 배너 대신 검신 특유의 극저자세 발도 웅크림(0.56초) + 이중 용기(龍氣) 차지로 맹룡단공참 예고!
+            Ch4AfterimageEffect.Spawn(gameObject, dragonGold, 0.56f);
+            Ch4SlashArcBurst.Spawn360Ring(transform.position + Vector3.up * 0.45f, 0.45f, 2.8f, dragonPrimary, 0.52f, 680f, 1.45f);
+            Ch4SlashArcBurst.SpawnSlashArc(transform.position + Vector3.up * 1.2f, transform.rotation * Quaternion.Euler(0f, 0f, 90f), 0.35f, 2.4f, 360f, dragonGold, 0.50f, -640f, 1.3f);
             Ch4SharedAssets.PlayOneShotAt(Ch4SharedAssets.WhooshClip, transform.position, 0.95f, 0.82f);
 
-            float prep = 0.48f;
-            while (prep > 0f && IsAlive && State == BossState.FierceDragonSlash)
+            rig.BossStance = Ch4BossSwordStance.IaidoDragonCoil;
+            rig.BossStanceMirror = false;
+            float prepDur = 0.56f;
+            float prep = 0f;
+            while (prep < prepDur && IsAlive && State == BossState.FierceDragonSlash)
             {
                 FaceSmooth(coord.PlayerTransform.position, 820f);
-                rig.CrouchWeight = 0.45f;
-                rig.BatSwingPhase = 0.24f;
-                prep -= Time.deltaTime;
+                rig.BossStanceProgress = Mathf.Clamp01(prep / prepDur);
+                prep += Time.deltaTime;
                 yield return null;
             }
-            rig.CrouchWeight = 0f;
 
             // 1페이즈: 2단 초고속 관통 용참 / 2페이즈: 4단 지그재그 관통 용참
             int passes = IsPhase2 ? 4 : 2;
@@ -1179,13 +1222,13 @@ namespace DeliveryService.Woong.Ch4
                 Ch4SharedAssets.PlayOneShotAt(Ch4SharedAssets.SwordQiSlashClip, transform.position, 0.96f, 0.96f + pass * 0.12f);
                 Ch4SharedAssets.PlayOneShotAt(Ch4SharedAssets.WhooshClip, transform.position, 0.88f, 1.22f + pass * 0.08f);
 
-                rig.BatOverheadSmash = false;
-                rig.BatReverseSlash = (pass % 2 == 1);
+                rig.BossStance = Ch4BossSwordStance.DragonDashCut;
+                rig.BossStanceMirror = (pass % 2 == 1);
 
                 while (elapsed < passDur && IsAlive && State == BossState.FierceDragonSlash)
                 {
                     FaceSmooth(transform.position + dir * 5f, 1200f);
-                    rig.BatSwingPhase = Mathf.Lerp(0.28f, 0.72f, elapsed / Mathf.Max(0.05f, passDur));
+                    rig.BossStanceProgress = Mathf.Clamp01(elapsed / Mathf.Max(0.05f, passDur));
 
                     float moved = TrySlideStep(dir * (dashSpeed * Time.deltaTime));
                     rig.CurrentMoveSpeed = dashSpeed;
@@ -1224,12 +1267,18 @@ namespace DeliveryService.Woong.Ch4
                 Ch4SlashArcBurst.SpawnDragonSlashRibbon(startPos + Vector3.up * 1.15f, transform.position + Vector3.up * 1.15f, passColor, 1.35f, 0.74f);
                 if (rig != null) rig.CurrentMoveSpeed = 0f;
 
-                // 다음 용참 전환 전 짧은 턴 여유 (플레이어가 시야로 쫓고 회피 가능)
-                float turnWait = IsPhase2 ? 0.20f : 0.26f;
+                // 다음 용참 전환 전 짧은 재발도 웅크림 (플레이어가 자세를 보고 다음 궤적을 회피 가능)
+                float turnWait = IsPhase2 ? 0.22f : 0.28f;
                 float tElapsed = 0f;
+                if (pass < passes - 1)
+                {
+                    rig.BossStance = Ch4BossSwordStance.IaidoDragonCoil;
+                    rig.BossStanceMirror = ((pass + 1) % 2 == 1);
+                }
                 while (tElapsed < turnWait && IsAlive && State == BossState.FierceDragonSlash)
                 {
                     if (playerTf != null) FaceSmooth(playerTf.position, 820f);
+                    rig.BossStanceProgress = Mathf.Clamp01(tElapsed / turnWait);
                     tElapsed += Time.deltaTime;
                     yield return null;
                 }
@@ -1241,6 +1290,8 @@ namespace DeliveryService.Woong.Ch4
                 Ch4SlashArcBurst.Spawn360Ring(transform.position + Vector3.up * 1.0f, 0.6f, 3.2f, dragonGold, 0.28f, 720f, 1.25f);
                 rig.BatSwingPhase = 0f;
                 rig.BatReverseSlash = false;
+                rig.BossStance = Ch4BossSwordStance.SwordmasterReady;
+                rig.BossStanceMirror = false;
             }
         }
 
@@ -1256,16 +1307,17 @@ namespace DeliveryService.Woong.Ch4
             var coord = Ch4CombatCoordinator.Instance;
             if (coord == null || coord.PlayerTransform == null) yield break;
 
-            // 짧은 웅크림 도약 예고
-            float crouchPrep = 0.28f;
-            while (crouchPrep > 0f && IsAlive && State == BossState.LeapGroundSlam)
+            // 도약 직전 깊은 웅크림 선딜레이 (0.42초): 무릎과 허리를 깊게 숙여 도약을 확실히 예고!
+            rig.BossStance = Ch4BossSwordStance.LeapCrouchCoil;
+            float crouchDur = 0.42f;
+            float crouchPrep = 0f;
+            while (crouchPrep < crouchDur && IsAlive && State == BossState.LeapGroundSlam)
             {
                 FaceSmooth(coord.PlayerTransform.position, 720f);
-                rig.CrouchWeight = Mathf.Lerp(0f, 0.75f, 1f - crouchPrep / 0.28f);
-                crouchPrep -= Time.deltaTime;
+                rig.BossStanceProgress = Mathf.Clamp01(crouchPrep / crouchDur);
+                crouchPrep += Time.deltaTime;
                 yield return null;
             }
-            rig.CrouchWeight = 0f;
             if (!IsAlive || State != BossState.LeapGroundSlam) yield break;
 
             // 착지 목표 지점 계산 (벽 관통 방지 + NavMesh 위 안전 지점 보정)
@@ -1294,6 +1346,14 @@ namespace DeliveryService.Woong.Ch4
             {
                 landingPos = navLand.position;
             }
+            // 착지점이 벽 내부거나 플레이어와 끊긴 고립 단차(NavMesh 섬) 위라면 연결된 안전 NavMesh로 보정
+            if (HasStandingWallOverlap(landingPos) || !IsConnectedToNavPoint(landingPos, coord.PlayerTransform.position))
+            {
+                if (TryFindConnectedSafeNavPosition(desiredTarget, out Vector3 safeLand))
+                {
+                    landingPos = safeLand;
+                }
+            }
 
             float airDuration = IsPhase2 ? 0.68f : 0.78f;
 
@@ -1304,6 +1364,7 @@ namespace DeliveryService.Woong.Ch4
             // 체공 중에는 NavMeshAgent를 잠깐 끄고 부드러운 포물선 점프 수행
             if (agent != null && agent.enabled) agent.enabled = false;
             rig.BatAirborneSlamPose = true;
+            rig.BossStance = Ch4BossSwordStance.LeapAirborneArch;
 
             float elapsed = 0f;
             float nextGhost = 0.08f;
@@ -1313,6 +1374,7 @@ namespace DeliveryService.Woong.Ch4
             {
                 elapsed += Time.deltaTime;
                 float t = Mathf.Clamp01(elapsed / airDuration);
+                rig.BossStanceProgress = t;
                 // 상승은 빠르고 정상에서 찰나 정지 후 강하게 낙하하는 호쾌한 아크 곡선
                 float arc = 4f * t * (1f - t);
                 Vector3 pos = Vector3.Lerp(startPos, landingPos, t) + Vector3.up * (leapSlamHeight * arc);
@@ -1335,8 +1397,8 @@ namespace DeliveryService.Woong.Ch4
 
             if (!IsAlive || State != BossState.LeapGroundSlam) yield break;
 
-            rig.BatOverheadSmash = true;
-            rig.BatSwingPhase = 0.58f;
+            rig.BossStance = Ch4BossSwordStance.LeapImpactKneel;
+            rig.BossStanceProgress = 0f;
 
             Color impactCol = IsPhase2 ? new Color(1f, 0.30f, 0.12f, 0.95f) : new Color(1f, 0.62f, 0.18f, 0.95f);
             Ch4GroundSlamDebris.SpawnImpact(landingPos, leapSlamRadius, impactCol);
@@ -1359,17 +1421,19 @@ namespace DeliveryService.Woong.Ch4
                 }
             }
 
-            // 강타 후 잠시 딜타임(후딜)
-            float recover = IsPhase2 ? 0.36f : 0.48f;
+            // 강타 후 잠시 딜타임(후딜 — 지면에 내리꽂은 자세에서 천천히 일어남)
+            float recover = IsPhase2 ? 0.40f : 0.52f;
             float rElapsed = 0f;
             while (rElapsed < recover && IsAlive && State == BossState.LeapGroundSlam)
             {
                 rElapsed += Time.deltaTime;
-                rig.BatSwingPhase = Mathf.Lerp(0.58f, 1.0f, rElapsed / recover);
+                rig.BossStanceProgress = Mathf.Clamp01(rElapsed / recover);
                 yield return null;
             }
             rig.BatSwingPhase = 0f;
             rig.BatOverheadSmash = false;
+            rig.BossStance = Ch4BossSwordStance.SwordmasterReady;
+            rig.BossStanceProgress = 0f;
         }
 
         // =========================================================================
@@ -1384,6 +1448,7 @@ namespace DeliveryService.Woong.Ch4
             jaxAbsorbedHits = 0;
             rig.BatCounterSpinActive = true;
             rig.BatCounterSpinAngle = 0f;
+            rig.BossStance = Ch4BossSwordStance.JaxCounterStance;
 
             if (activeJaxAura != null) Destroy(activeJaxAura.gameObject);
             activeJaxAura = Ch4JaxCounterAura.Create(transform);
@@ -1481,6 +1546,8 @@ namespace DeliveryService.Woong.Ch4
         {
             rig.BatOverheadSmash = overhead;
             rig.BatReverseSlash = reverse;
+            rig.BossStance = Ch4BossSwordStance.SwordQiDraw;
+            rig.BossStanceMirror = reverse;
             Ch4SharedAssets.PlayOneShotAt(Ch4SharedAssets.BatSwingClip, transform.position, 0.80f, overhead ? 0.84f : (reverse ? 1.16f : 1.04f));
 
             float elapsed = 0f;
@@ -1534,6 +1601,8 @@ namespace DeliveryService.Woong.Ch4
             rig.BatSwingPhase = 0f;
             rig.BatReverseSlash = false;
             rig.BatOverheadSmash = false;
+            rig.BossStance = Ch4BossSwordStance.SwordmasterReady;
+            rig.BossStanceMirror = false;
         }
 
         // =========================================================================
@@ -1627,6 +1696,11 @@ namespace DeliveryService.Woong.Ch4
             float speed = dodgeDistance / Mathf.Max(0.1f, dodgeDuration);
 
             Color dodgeTint = IsPhase2 ? phase2RushAfterimageColor : afterimageColor;
+            if (rig != null)
+            {
+                rig.BossStance = Ch4BossSwordStance.DragonDashCut;
+                rig.BossStanceMirror = Vector3.Dot(dodgeDir, transform.right) < 0f;
+            }
             Ch4AfterimageEffect.Spawn(gameObject, dodgeTint, 0.50f);
             spawnedGhosts++;
 
@@ -1637,6 +1711,7 @@ namespace DeliveryService.Woong.Ch4
                 if (playerTf != null) FaceSmooth(playerTf.position, 900f);
 
                 elapsed += Time.deltaTime;
+                if (rig != null) rig.BossStanceProgress = Mathf.Clamp01(elapsed / dodgeDuration);
                 int expectedGhosts = 1 + Mathf.FloorToInt((elapsed / dodgeDuration) * (ghostCount - 1));
                 while (spawnedGhosts < expectedGhosts && spawnedGhosts < ghostCount)
                 {
@@ -1646,6 +1721,12 @@ namespace DeliveryService.Woong.Ch4
                 yield return null;
             }
 
+            if (rig != null)
+            {
+                rig.BossStance = Ch4BossSwordStance.SwordmasterReady;
+                rig.BossStanceProgress = 0f;
+                rig.BossStanceMirror = false;
+            }
             if (IsAlive && CombatActive)
             {
                 // 회피 직후 원거리라면 짧은 견제 검기 1발을 날리고 바로 근접 압박 루프 재개! (총기 사용 없음)
@@ -1682,13 +1763,14 @@ namespace DeliveryService.Woong.Ch4
         private float MeasureOpenDistance(Vector3 dir, float maxDist)
         {
             float best = maxDist;
-            Vector3 origin = transform.position + Vector3.up * 0.9f;
+            Vector3 origin = transform.position + Vector3.up * Mathf.Max(0.95f, maxStepClimbHeight + 0.35f);
             var hits = Physics.RaycastAll(origin, dir, maxDist, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
             for (int i = 0; i < hits.Length; i++)
             {
                 var h = hits[i];
                 if (h.collider == null || h.collider.isTrigger || h.transform.IsChildOf(transform)) continue;
                 if (h.normal.y > 0.7f) continue;
+                if (IsLowWalkableStep(h.collider, transform.position.y)) continue;
                 if (h.distance < best) best = h.distance;
             }
 
@@ -1725,6 +1807,12 @@ namespace DeliveryService.Woong.Ch4
             }
 
             if (rig != null) rig.StaggerWeight = 0f;
+            if (rig != null)
+            {
+                rig.BossStance = Ch4BossSwordStance.SwordmasterReady;
+                rig.BossStanceProgress = 0f;
+                rig.BossStanceMirror = false;
+            }
             if (IsAlive && CombatActive)
             {
                 State = BossState.ApproachBat;
@@ -1767,8 +1855,194 @@ namespace DeliveryService.Woong.Ch4
         }
 
         // =========================================================================
-        // 이동 · 벽 충돌 방지 · 지면 보정 유틸리티
+        // 이동 · 벽 충돌 방지 · 지형 단차/NavMesh 끼임 자동 복구 유틸리티
         // =========================================================================
+        private bool IsLowWalkableStep(Collider col, float footY)
+        {
+            if (col == null) return false;
+            return col.bounds.max.y <= footY + maxStepClimbHeight;
+        }
+
+        private bool HasStandingWallOverlap(Vector3 worldPos)
+        {
+            float rad = bodyCapsule != null ? Mathf.Max(0.32f, bodyCapsule.radius) : 0.38f;
+            Vector3 p1 = worldPos + Vector3.up * (maxStepClimbHeight + rad);
+            Vector3 p2 = worldPos + Vector3.up * 1.55f;
+            var overlaps = Physics.OverlapCapsule(p1, p2, rad, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            if (overlaps == null || overlaps.Length == 0) return false;
+
+            for (int i = 0; i < overlaps.Length; i++)
+            {
+                var col = overlaps[i];
+                if (col == null || col.isTrigger) continue;
+                if (col.transform.IsChildOf(transform)) continue;
+                if (col is CharacterController) continue;
+                if (col.GetComponentInParent<Ch4EnemyUnit>() != null || col.GetComponentInParent<Ch4MidBossAI>() != null) continue;
+                if (IsLowWalkableStep(col, worldPos.y)) continue;
+                return true;
+            }
+            return false;
+        }
+
+        private bool IsConnectedToNavPoint(Vector3 fromWorldPos, Vector3 targetWorldPos)
+        {
+            if (scratchNavPath == null) scratchNavPath = new NavMeshPath();
+            if (!NavMesh.SamplePosition(fromWorldPos, out NavMeshHit fromHit, 1.5f, NavMesh.AllAreas)) return false;
+            if (!NavMesh.SamplePosition(targetWorldPos, out NavMeshHit toHit, 3.5f, NavMesh.AllAreas)) return true;
+            return NavMesh.CalculatePath(fromHit.position, toHit.position, NavMesh.AllAreas, scratchNavPath)
+                   && scratchNavPath.status == NavMeshPathStatus.PathComplete;
+        }
+
+        private bool TryFindConnectedSafeNavPosition(Vector3 targetWorldPos, out Vector3 safePos)
+        {
+            if (scratchNavPath == null) scratchNavPath = new NavMeshPath();
+            safePos = transform.position;
+            bool hasTargetNav = NavMesh.SamplePosition(targetWorldPos, out NavMeshHit targetNavHit, 3.5f, NavMesh.AllAreas);
+            Vector3 targetNavPos = hasTargetNav ? targetNavHit.position : targetWorldPos;
+
+            Vector3 toTarget = targetNavPos - transform.position;
+            toTarget.y = 0f;
+            Vector3 baseDir = toTarget.sqrMagnitude > 0.04f ? toTarget.normalized : transform.forward;
+
+            // 1순위: 현재 위치 주변(플레이어 방향 우선)에서 플레이어와 NavMesh가 완전히 이어진 안전 지점 탐색
+            float[] radii = { 2.2f, 3.6f, 5.4f, 7.6f };
+            float[] angles = { 0f, 35f, -35f, 75f, -75f, 115f, -115f, 155f, -155f, 180f };
+
+            for (int r = 0; r < radii.Length; r++)
+            {
+                for (int a = 0; a < angles.Length; a++)
+                {
+                    Vector3 dir = Quaternion.Euler(0f, angles[a], 0f) * baseDir;
+                    Vector3 probe = transform.position + dir * radii[r];
+                    if (!NavMesh.SamplePosition(probe, out NavMeshHit hit, 1.8f, NavMesh.AllAreas)) continue;
+                    if (Vector3.Distance(hit.position, transform.position) < 1.1f) continue;
+                    if (HasStandingWallOverlap(hit.position)) continue;
+                    if (hasTargetNav && (!NavMesh.CalculatePath(hit.position, targetNavPos, NavMesh.AllAreas, scratchNavPath)
+                                         || scratchNavPath.status != NavMeshPathStatus.PathComplete))
+                    {
+                        continue;
+                    }
+
+                    safePos = hit.position;
+                    return true;
+                }
+            }
+
+            // 2순위: 플레이어 주변 중거리(4.2~6.5m) 개방된 연결 NavMesh 지점 탐색
+            if (hasTargetNav)
+            {
+                for (int a = 0; a < angles.Length; a++)
+                {
+                    Vector3 dir = Quaternion.Euler(0f, angles[a], 0f) * (-baseDir);
+                    Vector3 probe = targetNavPos + dir * 4.8f;
+                    if (!NavMesh.SamplePosition(probe, out NavMeshHit hit, 2.0f, NavMesh.AllAreas)) continue;
+                    if (HasStandingWallOverlap(hit.position)) continue;
+                    if (NavMesh.CalculatePath(hit.position, targetNavPos, NavMesh.AllAreas, scratchNavPath)
+                        && scratchNavPath.status == NavMeshPathStatus.PathComplete)
+                    {
+                        safePos = hit.position;
+                        return true;
+                    }
+                }
+            }
+
+            // 3순위: 최초 스폰 위치가 연결되어 있으면 복귀
+            if (NavMesh.SamplePosition(initialPos, out NavMeshHit initHit, 2.5f, NavMesh.AllAreas)
+                && !HasStandingWallOverlap(initHit.position))
+            {
+                safePos = initHit.position;
+                return true;
+            }
+
+            return false;
+        }
+
+        private void EnsureBossNotIsolatedOnNavMesh(Vector3 playerPos)
+        {
+            if (Time.time < lastStuckRecoveryTime + stuckRecoveryCooldown) return;
+            bool offNav = agent == null || !agent.enabled || !agent.isOnNavMesh;
+            bool isolated = !offNav && !IsConnectedToNavPoint(transform.position, playerPos);
+            bool overlappedWall = HasStandingWallOverlap(transform.position);
+            if (offNav || isolated || overlappedWall)
+            {
+                TryRecoverFromStuck(playerPos);
+            }
+        }
+
+        private void TrackMovementProgressAndRecover(Vector3 targetPos, float dt)
+        {
+            float distToTarget = Vector3.Distance(transform.position, targetPos);
+            if (distToTarget <= 2.4f)
+            {
+                stuckAnchorPos = transform.position;
+                stuckAccumTime = 0f;
+                return;
+            }
+
+            Vector3 movedFlat = transform.position - stuckAnchorPos;
+            movedFlat.y = 0f;
+            if (movedFlat.magnitude >= 0.45f)
+            {
+                stuckAnchorPos = transform.position;
+                stuckAccumTime = 0f;
+            }
+            else
+            {
+                stuckAccumTime += dt;
+            }
+
+            // NavMesh에서 이탈했거나, 고립된 단차 끝자락에서 경로가 끊겼다면(PathPartial/PathInvalid) 더 빠르게 끼임 감지
+            if (agent != null && agent.enabled)
+            {
+                if (!agent.isOnNavMesh)
+                {
+                    stuckAccumTime += dt * 1.8f;
+                }
+                else if (!agent.pathPending
+                         && (agent.pathStatus == NavMeshPathStatus.PathPartial || agent.pathStatus == NavMeshPathStatus.PathInvalid)
+                         && agent.remainingDistance <= 1.35f)
+                {
+                    stuckAccumTime += dt * 2.2f;
+                }
+            }
+
+            if (stuckAccumTime >= stuckDetectTime && Time.time >= lastStuckRecoveryTime + stuckRecoveryCooldown)
+            {
+                TryRecoverFromStuck(targetPos);
+            }
+        }
+
+        private bool TryRecoverFromStuck(Vector3 targetPos)
+        {
+            if (!TryFindConnectedSafeNavPosition(targetPos, out Vector3 safePos))
+            {
+                stuckAccumTime = 0f;
+                return false;
+            }
+
+            lastStuckRecoveryTime = Time.time;
+            stuckAccumTime = 0f;
+
+            // 어색한 순간이동 대신 검신의 잔상 도약(Shadow-Step) 연출로 자연스럽게 탈출
+            Color tint = IsPhase2 ? phase2RushAfterimageColor : afterimageColor;
+            Ch4AfterimageEffect.Spawn(gameObject, tint, 0.42f);
+            Ch4SharedAssets.PlayOneShotAt(Ch4SharedAssets.WhooshClip, transform.position, 0.72f, 1.24f);
+
+            if (agent != null)
+            {
+                if (!agent.enabled) agent.enabled = true;
+                agent.Warp(safePos);
+                agent.ResetPath();
+            }
+            transform.position = safePos;
+            stuckAnchorPos = safePos;
+            nextPathUpdateTime = 0f;
+
+            Ch4AfterimageEffect.Spawn(gameObject, tint, 0.34f);
+            Debug.Log("[Ch4MidBossAI] 중앙 단차/NavMesh 끼임 감지 → 잔상 도약으로 연결된 안전 지점으로 복귀했습니다.");
+            return true;
+        }
+
         private void MoveToward(Vector3 destination, float speed)
         {
             if (agent != null && agent.enabled && agent.isOnNavMesh)
@@ -1803,6 +2077,8 @@ namespace DeliveryService.Woong.Ch4
                     if (rig != null) rig.CurrentMoveSpeed = 0f;
                 }
             }
+
+            TrackMovementProgressAndRecover(destination, Time.deltaTime);
         }
 
         private float TrySlideStep(Vector3 step)
@@ -1862,6 +2138,31 @@ namespace DeliveryService.Woong.Ch4
                 agent.Move(finalMove);
                 Vector3 actual = transform.position - before;
                 actual.y = 0f;
+
+                // 물리 벽은 없는데 중앙 돌출 단차의 미세한 NavMesh 틈새(seam)에서 agent.Move가 막혔을 때 자연스럽게 단차를 넘어감
+                if (allowedDist > 0.02f && actual.magnitude < allowedDist * 0.22f)
+                {
+                    Vector3 acrossProbe = SnapPositionToGround(before + moveDir * Mathf.Max(allowedDist + 0.35f, 0.72f));
+                    if (Mathf.Abs(acrossProbe.y - before.y) <= maxStepClimbHeight
+                        && !HasWallObstacleBetween(before, acrossProbe)
+                        && !HasStandingWallOverlap(acrossProbe)
+                        && NavMesh.SamplePosition(acrossProbe, out NavMeshHit acrossHit, 0.85f, NavMesh.AllAreas)
+                        && Mathf.Abs(acrossHit.position.y - before.y) <= maxStepClimbHeight)
+                    {
+                        Vector3 hopTarget = Vector3.MoveTowards(before, acrossHit.position, Mathf.Max(allowedDist * 1.4f, 0.35f));
+                        if (NavMesh.SamplePosition(hopTarget, out NavMeshHit hopNav, 0.65f, NavMesh.AllAreas))
+                        {
+                            agent.Warp(hopNav.position);
+                        }
+                        else
+                        {
+                            agent.Warp(acrossHit.position);
+                        }
+                        actual = transform.position - before;
+                        actual.y = 0f;
+                    }
+                }
+
                 return actual.magnitude;
             }
 
@@ -1873,8 +2174,9 @@ namespace DeliveryService.Woong.Ch4
         private bool TryFindBlockingWall(Vector3 fromPos, Vector3 direction, float maxDistance, float radius, out RaycastHit nearestHit)
         {
             nearestHit = default;
-            Vector3 p1 = fromPos + Vector3.up * 0.48f;
-            Vector3 p2 = fromPos + Vector3.up * 1.50f;
+            // 캡슐 하단을 maxStepClimbHeight 위로 올려 중앙 맵의 낮은 돌출 단차가 벽으로 오인되지 않게 함
+            Vector3 p1 = fromPos + Vector3.up * (maxStepClimbHeight + radius);
+            Vector3 p2 = fromPos + Vector3.up * 1.58f;
 
             var hits = Physics.CapsuleCastAll(p1, p2, radius, direction, maxDistance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
             if (hits == null || hits.Length == 0) return false;
@@ -1887,6 +2189,7 @@ namespace DeliveryService.Woong.Ch4
                 if (h.collider == null || h.collider.isTrigger) continue;
                 if (h.transform.IsChildOf(transform)) continue;
                 if (h.normal.y > 0.65f) continue;
+                if (IsLowWalkableStep(h.collider, fromPos.y) || h.point.y <= fromPos.y + maxStepClimbHeight) continue;
 
                 if (h.distance < bestDist)
                 {
@@ -1900,8 +2203,10 @@ namespace DeliveryService.Woong.Ch4
 
         private bool HasWallObstacleBetween(Vector3 fromPos, Vector3 toPos)
         {
-            Vector3 origin = fromPos + Vector3.up * 0.9f;
-            Vector3 target = toPos + Vector3.up * 0.9f;
+            float rayHeight = Mathf.Max(0.95f, maxStepClimbHeight + 0.35f);
+            float baseFootY = Mathf.Min(fromPos.y, toPos.y);
+            Vector3 origin = fromPos + Vector3.up * rayHeight;
+            Vector3 target = toPos + Vector3.up * rayHeight;
             Vector3 delta = target - origin;
             float dist = delta.magnitude;
             if (dist < 0.02f) return false;
@@ -1913,6 +2218,7 @@ namespace DeliveryService.Woong.Ch4
                 if (h.collider == null || h.collider.isTrigger) continue;
                 if (h.transform.IsChildOf(transform)) continue;
                 if (h.normal.y > 0.7f) continue;
+                if (IsLowWalkableStep(h.collider, baseFootY)) continue;
                 return true;
             }
             return false;
@@ -1960,9 +2266,11 @@ namespace DeliveryService.Woong.Ch4
         {
             if (bodyCapsule == null || !bodyCapsule.enabled) return;
 
-            Vector3 p1 = transform.position + Vector3.up * 0.45f;
-            Vector3 p2 = transform.position + Vector3.up * 1.50f;
-            var overlaps = Physics.OverlapCapsule(p1, p2, bodyCapsule.radius + 0.04f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            // 낮은 바닥 돌출 단차가 몸통 밀어내기(Depenetration)로 끼임을 유발하지 않도록 하단 높이를 maxStepClimbHeight 위로 유지
+            float r = bodyCapsule.radius + 0.04f;
+            Vector3 p1 = transform.position + Vector3.up * (maxStepClimbHeight + r);
+            Vector3 p2 = transform.position + Vector3.up * 1.58f;
+            var overlaps = Physics.OverlapCapsule(p1, p2, r, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
             if (overlaps == null || overlaps.Length == 0) return;
 
             for (int i = 0; i < overlaps.Length; i++)
@@ -1972,6 +2280,7 @@ namespace DeliveryService.Woong.Ch4
                 if (other.transform.IsChildOf(transform)) continue;
                 if (other is CharacterController) continue;
                 if (other.GetComponentInParent<Ch4EnemyUnit>() != null || other.GetComponentInParent<Ch4MidBossAI>() != null) continue;
+                if (IsLowWalkableStep(other, transform.position.y)) continue;
 
                 if (Physics.ComputePenetration(
                     bodyCapsule, transform.position, transform.rotation,
