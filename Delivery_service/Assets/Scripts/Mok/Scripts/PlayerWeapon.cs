@@ -60,7 +60,7 @@ public sealed class PlayerWeapon : MonoBehaviour {
  }
  public bool Attack(bool throwing){if(!Combat.CanAct||!HasInHand||Combat.IsKicking||Time.time<nextAttack)return false;int i=(int)Equipped;
   if(Equipped==WeaponKind.Gatling){if(throwing)return false;nextAttack=Time.time+WeaponCatalog.Cooldown[i];GunshotSound.Play(gameObject,false);Shoot(gatlingMuzzle,WeaponCatalog.Damage[i],.022f);shotAt=Time.time;return true;}
-  if(Equipped==WeaponKind.Pistol){if(throwing||Ammo<=0){DeliveryRequestNotice.Show("탄약은 무기점에서 구매하세요.");return false;}Ammo--;nextAttack=Time.time+.35f;GunshotSound.Play(gameObject,false);Shoot(pistolMuzzle,55,0);shotAt=Time.time;return true;}
+  if(Equipped==WeaponKind.Pistol){if(throwing||Ammo<=0){DeliveryRequestNotice.Show("탄약은 무기점에서 구매하세요.");return false;}Ammo--;nextAttack=Time.time+.6f;GunshotSound.Play(gameObject,false,.72f);Shoot(pistolMuzzle,55,0);shotAt=Time.time;return true;}
   heavySwing=WeaponCatalog.UsesHeavySecondary(Equipped)&&throwing;if(Equipped==WeaponKind.Bat&&!heavySwing)reverseSwing=!reverseSwing;
   float cooldown=Equipped==WeaponKind.Bat?(heavySwing?1.05f:.72f):WeaponCatalog.Cooldown[i];
   nextAttack=Time.time+cooldown;animationStart=Time.time;animationEnd=Time.time+(Equipped==WeaponKind.Bat?(heavySwing?.8f:.62f):cooldown*.65f);
@@ -82,7 +82,7 @@ public sealed class PlayerWeapon : MonoBehaviour {
  void Shoot(Vector3 muzzle,int damage,float spread){var cam=Combat.View;var direction=FirearmBallistics.Direction(cam,stance?stance.AimAmount:0);if(spread>0)direction=(direction+Random.insideUnitSphere*spread).normalized;var end=cam.transform.position+direction*45;var start=held.TransformPoint(muzzle);
   bool found=DeliveryService.Yun.SiegeCoverActor.CastPlayerShot(cam.transform.position,direction,45,transform,out var hit);if(found)end=hit.point;
   if(FirearmBallistics.Cast(start,(end-start).normalized,Vector3.Distance(start,end),transform,out var wall)){hit=wall;end=wall.point;found=true;}
-  if(found){if(FirearmBallistics.Headshot(hit))damage*=2;var citizen=hit.collider.GetComponentInParent<CitizenCombat>();if(citizen){var robber=citizen.GetComponent<RobberAI>();if(robber)robber.DropLoot();citizen.ReceiveBullet(Combat,direction,damage);}else Hit(hit.collider,direction,damage);BulletImpactFeedback.Play(hit);}
+  if(found){if(FirearmBallistics.Headshot(hit))damage*=2;var citizen=hit.collider.GetComponentInParent<CitizenCombat>();if(citizen){if(Equipped==WeaponKind.Pistol&&citizen.GetComponent<DeliveryService.Yun.SiegeCoverActor>())damage=CitizenCombat.Lethal;/* 3챕터 가게 총격전: 데저트 이글은 한 발에 쓰러뜨린다 */var robber=citizen.GetComponent<RobberAI>();if(robber)robber.DropLoot();citizen.ReceiveBullet(Combat,direction,damage);}else Hit(hit.collider,direction,damage);BulletImpactFeedback.Play(hit);}
   PrologueTracer.Spawn(start,end,new Color(1,.8f,.3f));GunShotFeedback.Fire(held,muzzle,cam);
  }
 

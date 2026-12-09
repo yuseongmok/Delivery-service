@@ -68,12 +68,14 @@ public sealed class CitizenCombat : MonoBehaviour {
         if(alreadyDown){DownedHitFeedback.Apply(npc,direction);return true;}
         npc.KnockDown(direction,7f);StartCoroutine(GetUp());return true;
     }
+    // 이 이상의 피해는 3챕터 가게 총격전의 '두 발에 쓰러짐' 규칙을 건너뛴다.
+    public const int Lethal = 999;
     public bool ReceiveBullet(PlayerCombat player,Vector3 direction,int damage){
         var prisonGuard=GetComponent<PrisonGuard>();if(prisonGuard){prisonGuard.Attacked(player);return true;}
         if(ParkEscapeSequence.Protects(this)){return ReceiveProtectedHit(direction);}
         if(player==null||damage<=0||Health<=0||npc.IsDead)return false;
         var siege=GetComponent<DeliveryService.Yun.SiegeCoverActor>();
-        if(siege)damage=siege.RegisterBulletHit(Health);
+        if(siege){int scaled=siege.RegisterBulletHit(Health);if(damage<Lethal)damage=scaled;}
         if(!GetComponent<StunStars>())gameObject.AddComponent<StunStars>();
         Health=Mathf.Max(0,Health-damage);CombatHitMarker.Confirm(player,Health==0);punching=false;Provoke(player);
         if(Health==0){target=null;npc.Die(direction,7f);if(!missionEnemy&&GetComponent<SlumRobberCombat>()==null)CitizenCrime.ReportPlayerKill(npc);return true;}
