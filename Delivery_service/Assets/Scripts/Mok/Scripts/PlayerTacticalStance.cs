@@ -62,7 +62,7 @@ public sealed class PlayerTacticalStance : MonoBehaviour {
         bool gun=prologue||(weapon&&weapon.HasInHand&&WeaponCatalog.IsFirearm(weapon.Equipped));
         bool aim=ready&&gun&&Mouse.current!=null&&Mouse.current.rightButton.isPressed;
         AimAmount=Mathf.Lerp(AimAmount,aim?1:0,t);
-        view.fieldOfView=Mathf.Lerp(baseFov,baseFov*.72f,AimAmount);
+        view.fieldOfView=Mathf.Lerp(baseFov,weapon&&weapon.Equipped==WeaponKind.M107?18f:baseFov*.72f,AimAmount);
         if(!ready){lean=0;pivot.localRotation=Quaternion.identity;pivot.localPosition=centerLocal;AimAmount=0;view.fieldOfView=baseFov;}
     }
     void LateUpdate(){if(!pivot||!WalkFeedback)return;WalkFeedback.Tick(Ready,body.isGrounded,IsCrouching,AimAmount,Time.deltaTime);pivot.localPosition+=WalkFeedback.CameraOffset;}

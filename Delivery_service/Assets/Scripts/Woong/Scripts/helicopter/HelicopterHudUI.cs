@@ -849,7 +849,7 @@ namespace DeliveryService.Woong.Helicopter
             hintTxt.lineSpacing = 1.15f;
             hintTxt.alignment = TextAnchor.MiddleRight;
             hintTxt.color = new Color(0.92f, 0.92f, 0.88f, 0.92f);
-            hintTxt.text = "F [다음 대사] / Space [건너뛰기]";
+            hintTxt.text = "";
             hintTxt.raycastTarget = false;
             AddSoftShadow(hintRt.gameObject);
             controlsHintRoot = hintRt.gameObject;

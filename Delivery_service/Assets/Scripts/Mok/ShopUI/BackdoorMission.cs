@@ -65,7 +65,7 @@ public sealed class BackdoorMission : MonoBehaviour {
   return !Physics.RaycastAll(origin,d.normalized,d.magnitude,~0,QueryTriggerInteraction.Ignore).Any(h=>!h.transform.IsChildOf(Player.transform)&&!h.transform.IsChildOf(root)&&!(inv&&inv.HoldPoint&&h.transform.IsChildOf(inv.HoldPoint)));
  }
  bool NearMingi()=>Player.CanAct&&Vector3.Distance(Player.transform.position,Mingi.position)<3.5f&&Clear(Mingi.position+Vector3.up*1.2f,Mingi);
- void ShowLine(){var lines=State==Phase.Briefing?briefing:debrief;subtitle.text=lines[line]+"\nF [다음 대사] / Space [건너뛰기]";}
+ void ShowLine(){StoryCutscene.ResetAutoAdvance(this);var lines=State==Phase.Briefing?briefing:debrief;subtitle.text=lines[line]+"";}
  public bool Talk(){if(State!=Phase.Return||Alerted||!NearMingi())return false;State=Phase.Debrief;line=0;ShowLine();return true;}
  public void AdvanceDialogue(bool skip=false){
   // 브리핑은 휴대폰으로 어디서든 시작하므로 거리와 상관없이 넘긴다(민기는 가게로 옮겨져 있어 가까이 있지 않을 수 있다).
@@ -110,7 +110,7 @@ public sealed class BackdoorMission : MonoBehaviour {
   if(Time.timeScale<=0)return;if(!Running){marker.gameObject.SetActive(false);if(Time.time>noticeUntil)ui.SetActive(false);return;}
   if(Player.HitsTaken>=3||Player.WaterRescueActive||PoliceControl.IsArrestInProgress){Fail("현장 조사를 계속할 수 없습니다.");return;}
   senseElapsed+=Time.deltaTime;if(senseElapsed>=.1f){Sense(senseElapsed);senseElapsed=0;}
-  if(InDialogue){if(PrologueKeyboard.Pressed(Key.F))AdvanceDialogue();else if(PrologueKeyboard.Pressed(Key.Space))AdvanceDialogue(true);}
+  if(InDialogue){if(StoryCutscene.AutoAdvance(this,subtitle.text))AdvanceDialogue();else if(PrologueKeyboard.Pressed(Key.Space))AdvanceDialogue(true);}
   else if(State==Phase.Return&&PrologueKeyboard.Pressed(Key.F))Talk();
   else if(State==Phase.Survey)Observe(Keyboard.current!=null&&Keyboard.current.fKey.isPressed,Time.deltaTime);
   if(!InDialogue&&Time.time>noticeUntil)subtitle.text="";

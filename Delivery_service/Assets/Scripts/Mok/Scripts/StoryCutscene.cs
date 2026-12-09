@@ -6,15 +6,24 @@ namespace DeliveryService.Mok {
 // JJinCity·교도소 컷신 공통 조작: F는 다음 대사, Space는 컷신 건너뛰기.
 // 컷신이 진행되는 동안에는 위아래 레터박스와 오른쪽 아래 조작 안내를 띄우고, 전투용 적 표시 같은 HUD는 숨긴다.
 public static class StoryCutscene {
- public const string Hint="F [다음 대사] / Space [건너뛰기]";
+ public const string Hint="";
+ public static float ReadingSeconds(string text)=>Mathf.Clamp(1.8f+(text??" ").Length*.065f,3f,10f);
+ sealed class AutoLine {public string Text;public float Time;}
+ static readonly Dictionary<Object,AutoLine> automaticLines=new Dictionary<Object,AutoLine>();
+ public static bool AutoAdvance(Object owner,string text){
+  if(!owner||Time.timeScale<=0)return false;
+  if(!automaticLines.TryGetValue(owner,out var line)||line.Text!=text){automaticLines[owner]=new AutoLine{Text=text,Time=Time.time};return false;}
+  if(Time.time-line.Time<ReadingSeconds(text))return false;line.Time=Time.time;return true;
+ }
+ public static void ResetAutoAdvance(Object owner){if(owner)automaticLines.Remove(owner);}
  static readonly HashSet<Object> owners=new HashSet<Object>();
  static int nextFrame=-1,skipFrame=-1;
  [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
- static void ResetSession(){owners.Clear();nextFrame=skipFrame=-1;lineUntil=-1;}
+ static void ResetSession(){automaticLines.Clear();owners.Clear();nextFrame=skipFrame=-1;lineUntil=-1;}
 
  // 컷신을 진행하는 스크립트가 시작·끝에서 호출한다. 오브젝트가 사라지면 자동으로 빠진다.
  public static void Enter(Object owner){if(owner){owners.Add(owner);StoryCutsceneOverlay.Ensure();}}
- public static void Exit(Object owner){owners.Remove(owner);}
+ public static void Exit(Object owner){owners.Remove(owner);ResetAutoAdvance(owner);}
  public static void Set(Object owner,bool active){if(active)Enter(owner);else Exit(owner);}
 
  // 대사 한 줄을 기다리는 동안 Active로 본다(코루틴 대사는 시작·끝 호출 없이도 안내가 뜬다).
@@ -54,6 +63,10 @@ public static class StoryCutscene {
 public sealed class StoryCutsceneOverlay : MonoBehaviour {
  static StoryCutsceneOverlay instance;
  CanvasGroup group;
+ void Awake(){UnityEngine.SceneManagement.SceneManager.sceneLoaded+=NormalizeHints;}
+ void Start(){NormalizeHints(default,default);}
+ void OnDestroy(){UnityEngine.SceneManagement.SceneManager.sceneLoaded-=NormalizeHints;}
+ void NormalizeHints(UnityEngine.SceneManagement.Scene scene,UnityEngine.SceneManagement.LoadSceneMode mode){foreach(var text in FindObjectsByType<Text>(FindObjectsInactive.Include,FindObjectsSortMode.None))if(text.text.Contains("F [다음 대사] / Space [건너뛰기]"))text.text=text.text.Replace("F [다음 대사] / Space [건너뛰기]",StoryCutscene.Hint); }
  // 컷신이 아닐 때는 투명하므로 처음부터 만들어 둔다(마지막 배달처럼 단계로 판단하는 컷신도 표시된다).
  [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)] static void Create()=>Ensure();
  public static void Ensure(){
@@ -76,6 +89,7 @@ public sealed class StoryCutsceneOverlay : MonoBehaviour {
   else if(!cutscene&&hidAim){if(aimDot)aimDot.SetActive(true);hidAim=false;}
  }
  void LateUpdate(){
+  StorySpeakerColors.RefreshSceneLabels();
   HideAimDot(StoryCutscene.Active);
   float target=StoryCutscene.Active?1:0;
   group.alpha=Mathf.MoveTowards(group.alpha,target,Time.unscaledDeltaTime*4);

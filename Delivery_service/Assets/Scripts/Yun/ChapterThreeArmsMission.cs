@@ -14,8 +14,15 @@ namespace DeliveryService.Yun
     // Saved UI and props live in the scene. Only chapter progress survives scene travel.
     public sealed class ChapterThreeArmsMission : MonoBehaviour, IInteractable
     {
-        public enum Stage { Meet, Choose, ReadSlip, Compare, Carry, Purchase, Complete, GatlingTravel, GatlingDelivery, GatlingArrived, GatlingReturn, GatlingComplete, GatlingChase, GatlingCargoReady, GatlingRetry }
+        public enum Stage { Meet, Choose, ReadSlip, Compare, Carry, Purchase, Complete, GatlingTravel, GatlingDelivery, GatlingArrived, GatlingReturn, GatlingComplete, GatlingChase, GatlingCargoReady, GatlingRetry, CargoSearch, CargoBattle }
         public enum ScreenKind { None, Dialogue, Candidates, Slip, Box, Purchase }
+        public ChapterThreeArmsPoint[] recoveryCrates;
+        public Transform recoveryCargoStand;
+        public CitizenCombat[] recoveryGuards;
+        static int recoveryMask;
+        static WeaponKind selectedRifle=WeaponKind.M107;
+        readonly List<CitizenCombat> recoveryAttackers=new List<CitizenCombat>();
+        public static bool HasM2=>progress==Stage.GatlingComplete;
         static bool unlocked;
         static Stage progress;
         static int credit;
@@ -27,7 +34,7 @@ namespace DeliveryService.Yun
         public int FragmentCount => ((fragmentMask & 1) != 0 ? 1 : 0) + ((fragmentMask & 2) != 0 ? 1 : 0) + ((fragmentMask & 4) != 0 ? 1 : 0);
         public static bool HasPurchasedWeapon => purchasedWeapon.HasValue;
         public static WeaponKind? PurchasedWeapon => purchasedWeapon;
-        public static bool Owns(WeaponKind kind) => purchasedWeapon.HasValue && purchasedWeapon.Value == kind;
+        public static bool Owns(WeaponKind kind) => (purchasedWeapon.HasValue && purchasedWeapon.Value == kind)||kind==WeaponKind.M2_50cal&&HasM2;
         public bool InvoiceAssembled => assembled;
         readonly List<int> assemblyOrder = new List<int>();
         public string[] fragmentTexts = { "318-", "B", "DS-" };
@@ -61,7 +68,7 @@ namespace DeliveryService.Yun
         float farTime, stuckTime;
         bool fleeing;
         public int ChaseWaypoint => chaseWaypoint;
-        bool ChasePhase => progress == Stage.GatlingArrived || progress == Stage.GatlingChase || progress == Stage.GatlingCargoReady || progress == Stage.GatlingRetry;
+        bool ChasePhase => progress == Stage.GatlingArrived || progress == Stage.GatlingChase || progress == Stage.GatlingCargoReady || progress == Stage.GatlingRetry || progress==Stage.CargoSearch || progress==Stage.CargoBattle;
         [TextArea(2, 5)] public string[] cargoBriefing = { "플레이어: 반송 상자는 안쪽에 있네. 앞에 쌓인 짐부터 옮겨야겠어.", "플레이어: 통로 쪽 작은 상자를 빼고, 옆의 적재물을 밀면 꺼낼 수 있겠어." };
         [Min(1)] public float parkingArrivalRadius = 7f, deliveryArrivalRadius = 3f;
         [TextArea(2, 5)] public string[] gatlingBriefing = {
@@ -161,7 +168,7 @@ namespace DeliveryService.Yun
             restartingChapter = true;
             unlocked = false; progress = Stage.Meet; credit = 0; granted = false; purchasedWeapon = null;
         }
-        static void ClearPuzzle() { searchedMask = fragmentMask = clearedBlockers = 0; carriedIndex = -1; assembled = false; }
+        static void ClearPuzzle() { recoveryMask=0;selectedRifle=WeaponKind.M107; searchedMask = fragmentMask = clearedBlockers = 0; carriedIndex = -1; assembled = false; }
         void ObserveIntroduction()
         {
             if (restartingChapter) return;
@@ -194,11 +201,12 @@ namespace DeliveryService.Yun
             if ((granted || progress == Stage.GatlingComplete) && player)
             {
                 var weapon = player.GetComponent<PlayerWeapon>();
-                if (weapon && !weapon.HasWeapon) weapon.Equip(progress == Stage.GatlingComplete ? WeaponKind.Gatling : WeaponKind.Pistol);
+                if (weapon && !weapon.HasWeapon) weapon.Equip(purchasedWeapon??selectedRifle);
             }
             if (handoffOnly) { ObserveIntroduction(); return; }
             RefreshAvailability();
             if (Available && progress == Stage.Carry) AttachCorrectBox();
+            if(Available&&(progress==Stage.CargoSearch||progress==Stage.CargoBattle||progress==Stage.GatlingCargoReady)){if(recoveryCargoStand)gatlingCargo.transform.SetPositionAndRotation(recoveryCargoStand.position,recoveryCargoStand.rotation);PrepareRecoveryGuards();if(progress==Stage.CargoBattle)BeginRecoveryBattle();}
         }
         void RefreshAvailability()
         {
@@ -225,13 +233,15 @@ namespace DeliveryService.Yun
                 case Stage.Purchase: ShowPurchase(); break;
                 case Stage.Complete: Talk(new[] { "무기상: 거래는 끝났어. 물건 잘 챙겨." }, Close); break;
                 case Stage.GatlingTravel:
-                case Stage.GatlingDelivery: Talk(new[] { "무기상: 서안골목에 잘못 간 상자야. 찍어 준 주소로 가 봐." }, Close); break;
+                case Stage.GatlingDelivery: Talk(new[] { "무기상: 서안골목 운반책을 찾아. 화물을 빼돌린 조직원들과 연결돼 있어." }, Close); break;
                 case Stage.GatlingArrived:
                 case Stage.GatlingChase:
                 case Stage.GatlingCargoReady:
+                case Stage.CargoSearch:
+                case Stage.CargoBattle:
                 case Stage.GatlingRetry: Talk(new[] { "무기상: 서안골목에서 반송 상자를 회수해 와." }, Close); break;
                 case Stage.GatlingReturn: StartCoroutine(ReturnGatlingCargo()); break;
-                case Stage.GatlingComplete: Talk(new[] { "무기상: 반송은 처리했어. 게틀링건은 네 몫이야." }, Close); break;
+                case Stage.GatlingComplete: Talk(new[] { "무기상: M2와 선택한 무기는 매장으로 보냈어." }, Close); break;
                 default: Talk(new[] { assembled ? "무기상: 전표와 상자 표식을 끝까지 대조해 봐." : "무기상: 옆에 있는 상자들을 흔들어 봐. 찢어진 전표 조각부터 찾아야 해." }, Close); break;
             }
         }
@@ -241,6 +251,7 @@ namespace DeliveryService.Yun
             if (inventory) player = inventory.GetComponent<PlayerCombat>();
             if (CanInteract() && point && point.mission == this)
             {
+                if(progress==Stage.CargoSearch){int n=point==gatlingCargo?0:Array.IndexOf(recoveryCrates,point);if(n>=0){InspectRecoveryCrate(n);return;}}
                 if (progress == Stage.GatlingDelivery && (point == gatlingCargo || point == thief)) { BeginChaseIntro(); return; }
                 if (progress == Stage.GatlingChase && point == thief) { TryCatchThief(); return; }
                 if (progress == Stage.GatlingCargoReady && point == gatlingCargo)
@@ -321,13 +332,13 @@ namespace DeliveryService.Yun
         public void ChoosePistol()
         {
             if (screen != ScreenKind.Candidates || progress != Stage.Choose || Time.timeScale <= 0) return;
-            Talk(briefing, () => { progress = Stage.ReadSlip; RefreshAvailability(); Close(); });
+            selectedRifle=WeaponKind.M107;ChooseGatling();
         }
         public void ChooseGatling()
         {
             if (screen != ScreenKind.Candidates || progress != Stage.Choose || Time.timeScale <= 0) return;
             if (!gatlingParking || !gatlingDestination) { notice.text = "배송지 연결을 확인해 주세요."; return; }
-            Talk(gatlingBriefing, () => { progress = Stage.GatlingTravel; Close(); RefreshAvailability(); });
+            Talk(gatlingBriefing, () => { progress = Stage.GatlingTravel; var loan=player?player.GetComponent<PlayerWeapon>():null;if(loan){loan.Equip(selectedRifle);loan.GrantMissionAmmo(selectedRifle==WeaponKind.M107?30:180);} Close(); RefreshAvailability(); });
         }
         // Match NewHarborCity MissionManager: dynamically spawned bikes may not be
         // present in PlayerCombat's initial bike snapshot, and riding disables the player.
@@ -380,9 +391,10 @@ namespace DeliveryService.Yun
             string markerTitle = target.displayName;
             if (ChasePhase)
             {
-                bool ready = progress == Stage.GatlingCargoReady;
+                bool ready = progress == Stage.GatlingCargoReady || progress==Stage.CargoSearch || progress==Stage.CargoBattle;
                 markerPosition = ready ? gatlingCargo.transform.position + Vector3.up * .7f : thief.transform.position + Vector3.up * 2.1f;
-                markerTitle = ready ? "반송 상자 회수" : "도둑 추격 · 가까이서 F";
+                if(progress==Stage.CargoSearch){int next=(recoveryMask&1)==0?0:(recoveryMask&2)==0?1:2;var targetPoint=next==0?gatlingCargo:recoveryCrates[next];markerPosition=targetPoint.transform.position+Vector3.up*.7f;}
+                markerTitle = ready ? (progress==Stage.CargoSearch?"조직원 화물 · 표식 조사":"M2 화물 회수") : "도둑 추격 · 가까이서 F";
             }
             if (destinationMarker && markerCamera) StoryTargetDiamond.Place(destinationMarker, markerCamera, markerPosition, observer, markerTitle);
             if (Time.timeScale <= 0 || ModalOpen || locked || player.IsDown || PoliceControl.IsArrestInProgress) return;
@@ -402,6 +414,7 @@ namespace DeliveryService.Yun
         {
             if (!Available || !player || chaseRoute == null || chaseRoute.Length < 2) return;
             progress = Stage.GatlingArrived; RefreshAvailability(); fleeing = false;
+            PrepareRecoveryGuards();
             thief.gameObject.SetActive(true); thiefAgent.enabled = true;
             thiefAgent.Warp(chaseRoute[0].position); thiefAgent.isStopped = true;
             thief.transform.rotation = Quaternion.LookRotation(chaseRoute[1].position - chaseRoute[0].position);
@@ -428,7 +441,7 @@ namespace DeliveryService.Yun
             if (progress != Stage.GatlingChase || !CanInteract() || player.RiddenBike || Vector3.Distance(player.transform.position, thief.transform.position) > catchDistance) return false;
             var start = player.View.transform.position;
             if (Physics.Linecast(start, thief.transform.position + Vector3.up, out var hit, ~0, QueryTriggerInteraction.Ignore) && !hit.transform.IsChildOf(thief.transform) && !hit.transform.IsChildOf(player.transform)) return false;
-            progress = Stage.GatlingCargoReady; thiefAgent.isStopped = true; thiefActor.walkSpeed = 0;
+            progress = Stage.CargoSearch; recoveryMask=0; thiefAgent.isStopped = true; thiefActor.walkSpeed = 0;
             StartCoroutine(DropStolenCargo()); return true;
         }
         IEnumerator DropStolenCargo()
@@ -446,7 +459,7 @@ namespace DeliveryService.Yun
             gatlingCargo.transform.position = end;
             foreach (var c in gatlingCargo.GetComponentsInChildren<Collider>()) c.enabled = true;
             handingOver = false;
-            Talk(chaseCaught, () => { Close(); fleeing = true; SetChaseDestination(chaseRoute[chaseRoute.Length - 1].position); });
+            Talk(chaseCaught, () => { Close(); fleeing = true; SetChaseDestination(chaseRoute[chaseRoute.Length - 1].position); if(recoveryCargoStand)gatlingCargo.transform.SetPositionAndRotation(recoveryCargoStand.position,recoveryCargoStand.rotation); });
         }
         bool SetChaseDestination(Vector3 destination)
         {
@@ -507,6 +520,32 @@ namespace DeliveryService.Yun
                 BeginChaseIntro();
             });
         }
+        int RecoveryCount=>((recoveryMask&1)!=0?1:0)+((recoveryMask&2)!=0?1:0)+((recoveryMask&4)!=0?1:0);
+        void InspectRecoveryCrate(int index){
+            if((recoveryMask&(1<<index))!=0){Talk(new[]{"플레이어: 이 화물은 확인했어. 나머지를 찾자."},Close);return;}
+            recoveryMask|=1<<index;
+            var text=new[]{"플레이어: M2 본체 번호가 맞아. 거치대와 탄약도 찾아야 해.","플레이어: 매장에 고정할 거치대야. 이게 없으면 설치할 수 없어.","플레이어: 탄약도 여기 있어. 이제 전부 챙길 수 있겠어."};
+            Talk(new[]{text[index]},()=>{Close();if(RecoveryCount==3)Talk(new[]{"조직원: 거기! 우리 물건에 손대지 마!","플레이어: 들켰어. 반출로부터 확보하자!"},BeginRecoveryBattle);});
+        }
+        void BeginRecoveryBattle(){
+            Close();progress=Stage.CargoBattle;
+            var gun=player.GetComponent<PlayerWeapon>();if(gun){gun.Equip(selectedRifle);gun.GrantMissionAmmo(120);}
+            if(recoveryAttackers.Count==0)PrepareRecoveryGuards();
+            foreach(var enemy in recoveryAttackers)if(enemy&&enemy.Health>0)enemy.Provoke(player);
+        }
+        void PrepareRecoveryGuards(){
+            foreach(var old in recoveryAttackers)if(old)Destroy(old.gameObject);recoveryAttackers.Clear();
+            foreach(var template in recoveryGuards??new CitizenCombat[0]){if(!template)continue;var enemy=Instantiate(template,template.transform.position,template.transform.rotation);enemy.missionEnemy=true;enemy.ExternalAttackControl=false;enemy.gameObject.SetActive(true);enemy.Npc.ExternalControl=true;var agent=enemy.GetComponent<NavMeshAgent>();if(agent&&agent.isOnNavMesh)agent.isStopped=true;recoveryAttackers.Add(enemy);}
+        }
+        void TickRecovery(){
+            bool searching=Available&&(progress==Stage.CargoSearch||progress==Stage.CargoBattle||progress==Stage.GatlingCargoReady);
+            foreach(var crate in recoveryCrates??new ChapterThreeArmsPoint[0])if(crate){bool visible=searching&&crate!=recoveryCrates[0];if(crate.gameObject.activeSelf!=visible)crate.gameObject.SetActive(visible);}
+            if(progress==Stage.CargoSearch&&player&&!ModalOpen){foreach(var enemy in recoveryAttackers)if(enemy&&enemy.Health>0&&Vector3.Distance(enemy.transform.position,player.transform.position)<5)enemy.Provoke(player);}
+            if(progress!=Stage.CargoBattle||ModalOpen||!player||Time.timeScale<=0)return;
+            if(player.IsDown){foreach(var enemy in recoveryAttackers)if(enemy)enemy.EndFight();return;}
+            int alive=0;foreach(var enemy in recoveryAttackers)if(enemy&&enemy.Health>0){alive++;if(!enemy.IsAggressive)enemy.Provoke(player);}
+            if(alive==0&&recoveryAttackers.Count>0){progress=Stage.GatlingCargoReady;Talk(new[]{"플레이어: 길은 확보했어. 화물을 챙겨 무기상에게 돌아가자."},Close);}
+        }
         void AttachGatlingCargo()
         {
             if (!gatlingCargo || carried) return;
@@ -527,12 +566,12 @@ namespace DeliveryService.Yun
             RestoreCarried(); progress = Stage.GatlingComplete; handingOver = false;
             // 권총 구매와 같은 방식으로 보상 무기를 손에 쥐여 준다. 다음 챕터 컷신은 들고 있던 무기를 보여 준다.
             var gatlingWeapon = player ? player.GetComponent<PlayerWeapon>() : null;
-            if (gatlingWeapon && WeaponCatalog.Model(WeaponKind.Gatling)) gatlingWeapon.Equip(WeaponKind.Gatling);
-            purchasedWeapon = WeaponKind.Gatling;
-            Talk(new[] { "무기상: 맞아. 잘못 배달됐던 물건이야.", "무기상: 일한 값이랑 게틀링건 값은 이걸로 정산하자.", "플레이어: 됐어. 가게 장부에 쓸 일도 아니고." },
+            if (gatlingWeapon && WeaponCatalog.Model(WeaponKind.Gatling)) {gatlingWeapon.Equip(selectedRifle);gatlingWeapon.GrantMissionAmmo(180);}
+            purchasedWeapon = selectedRifle;
+            Talk(new[] { "무기상: 본체, 거치대, 탄약까지 전부 돌아왔군.", "무기상: 약속한 무기와 M2 중기관총은 너희 매장으로 보내지.", "플레이어: 이번에는 우리가 지킬 차례야." },
                 () => { Close(); StorySceneFade.FadeOutAndLoad("YamajakiChapter"); });
         }
-        public void PreviewSmg() { if (screen == ScreenKind.Candidates) notice.text = "기관단총 · 거래는 취소야\n이 의뢰는 준비 중입니다. 권총 또는 게틀링건 의뢰를 선택해 주세요."; }
+        public void PreviewSmg() { if(screen!=ScreenKind.Candidates)return;selectedRifle=WeaponKind.M249;ChooseGatling(); }
         public void TakeInspectedBox()
         {
             if (screen != ScreenKind.Box || progress != Stage.Compare || !inspected || Time.timeScale <= 0) return;
@@ -603,16 +642,16 @@ namespace DeliveryService.Yun
             StopAllCoroutines(); RestoreShake(); RestoreCarried(); movingBlocker = false; handingOver = false;
             if (previewStage) previewStage.SetActive(false); if (chaseCamera) chaseCamera.enabled = false;
             ui.SetActive(false); if (dialoguePanel) dialoguePanel.SetActive(false); screen = ScreenKind.None; Unlock();
-            var kind = gatling ? WeaponKind.Gatling : WeaponKind.Pistol;
+            var kind = selectedRifle;
             var weapon = player ? player.GetComponent<PlayerWeapon>() : null;
             if (weapon && WeaponCatalog.Model(kind)) weapon.Equip(kind);
-            purchasedWeapon = kind; granted = !gatling; progress = gatling ? Stage.GatlingComplete : Stage.Complete;
+            purchasedWeapon = kind; granted = !gatling; progress = Stage.GatlingComplete;
             StorySceneFade.FadeOutAndLoad("YamajakiChapter");
             return true;
         }
         void Talk(string[] dialogue, Action completed)
         {
-            lines = dialogue; line = 0; afterDialogue = completed;
+            StoryCutscene.ResetAutoAdvance(this); lines = dialogue; line = 0; afterDialogue = completed;
             Show(ScreenKind.Dialogue);
             foreach (var barName in new[] { "Top letterbox", "Bottom letterbox", "Dialogue controls" })
             {
@@ -644,7 +683,7 @@ namespace DeliveryService.Yun
             purchasePanel.SetActive(kind == ScreenKind.Purchase);
             takeButton.gameObject.SetActive(kind == ScreenKind.Box);
             closeButton.gameObject.SetActive(kind != ScreenKind.Dialogue);
-            if (kind == ScreenKind.Candidates) notice.text = "의뢰 하나를 마치면 그 대금으로 선택한 무기를 구매합니다.";
+            if (kind == ScreenKind.Candidates) notice.text = "M107 또는 M249 선택 · 의뢰 완료 시 M2_50cal도 반드시 확보";
         }
         public void Close()
         {
@@ -700,6 +739,7 @@ namespace DeliveryService.Yun
             RefreshAvailability();
             UpdateGatlingTravel();
             TickChase();
+            TickRecovery();
             if (!Available) return;
             if (progress == Stage.Carry && !carried && player) AttachCorrectBox();
             objective.text = progress == Stage.Meet || progress == Stage.Choose ? "대비 · 무기상과 이야기하기" :
@@ -712,9 +752,12 @@ namespace DeliveryService.Yun
                 progress == Stage.GatlingArrived ? "반송된 상자 · 도둑 발견" :
                 progress == Stage.GatlingChase ? "반송된 상자 · 도둑 추격 (가까이서 F)" :
                 progress == Stage.GatlingRetry ? "반송된 상자 · 추격 다시 시작" :
-                progress == Stage.GatlingCargoReady ? "반송된 상자 · 떨어진 상자 회수" :
+                progress == Stage.CargoSearch ? $"도난 화물 회수 · 화물 표식 확인 ({RecoveryCount}/3)" :
+                progress == Stage.CargoBattle ? "도난 화물 회수 · 조직원들을 제압하고 반출로 확보" :
+                progress == Stage.GatlingCargoReady ? "도난 화물 회수 · M2 화물 챙기기" :
                 progress == Stage.GatlingReturn ? "반송된 상자 · 무기상에게 상자 반납" :
-                progress == Stage.GatlingComplete ? "반송된 상자 완료 · 게틀링건 확보" : "바뀐 전표 완료 · 권총 확보";
+                progress == Stage.GatlingComplete ? "도난 화물 회수 완료 · M2와 선택 무기 확보" : "바뀐 전표 완료 · 권총 확보";
+            int separator=objective.text.IndexOf(" · ",StringComparison.Ordinal);if(separator>=0)objective.text=objective.text.Substring(separator+3);
             prompt.text = "";
             if (player && (player.IsDown || PoliceControl.IsArrestInProgress) && (locked || handingOver))
             { StopAllCoroutines(); RestoreShake(); movingBlocker = false; handingOver = false; if (previewStage) previewStage.SetActive(false); if (chaseCamera) chaseCamera.enabled = false; if (ChasePhase) progress = Stage.GatlingRetry; ui.SetActive(false); if (dialoguePanel) dialoguePanel.SetActive(false); screen = ScreenKind.None; Unlock(); return; }
@@ -724,7 +767,7 @@ namespace DeliveryService.Yun
                 Cursor.lockState = CursorLockMode.None; Cursor.visible = true;
                 if (Time.frameCount <= openedFrame || Time.unscaledTime < inputAfter) return;
                 if (screen == ScreenKind.Dialogue)
-                { if (PrologueKeyboard.Pressed(Key.Space)) Skip(); else if (PrologueKeyboard.Pressed(Key.F)) Next(); }
+                { if (PrologueKeyboard.Pressed(Key.Space)) Skip(); else if (StoryCutscene.AutoAdvance(this,subtitle.text)) Next(); }
                 else if (PrologueKeyboard.Pressed(Key.Escape)) Close();
                 else if (screen == ScreenKind.Box)
                 {
@@ -732,12 +775,17 @@ namespace DeliveryService.Yun
                     if (keyboard != null) RotateInspection(new Vector2((keyboard.rightArrowKey.isPressed || keyboard.dKey.isPressed ? 1 : 0) - (keyboard.leftArrowKey.isPressed || keyboard.aKey.isPressed ? 1 : 0), (keyboard.upArrowKey.isPressed || keyboard.wKey.isPressed ? 1 : 0) - (keyboard.downArrowKey.isPressed || keyboard.sKey.isPressed ? 1 : 0)));
                 }
             }
-            else if (!handingOver && player && player.CanAct && player.View && Physics.Raycast(player.View.transform.position, player.View.transform.forward, out var hit, 3f))
+            else if (!handingOver && player && player.CanAct && player.View && TryArmsRay(out var hit))
             {
                 var point = hit.collider.GetComponentInParent<ChapterThreeArmsPoint>();
-                if (point && point.mission == this) prompt.text = ChasePhase ? (point == thief ? "[F] 도둑 붙잡기" : "[F] 반송 상자 회수") : point == slip ? "[F] 전표 작업대" : assembled ? "[F] 상자 돌려 보기" : "[F] 상자를 들어 흔들기";
+                if(point&&point.mission==this&&PrologueKeyboard.Pressed(Key.F)&&CanInteract())Inspect(point,player.GetComponent<ToppingInventory>());
+                if (point && point.mission == this) prompt.text = progress==Stage.CargoSearch ? "[F] 화물 표식 확인" : progress==Stage.CargoBattle ? "조직원을 제압해 반출로를 확보하세요" : ChasePhase ? (point == thief ? "[F] 도둑 붙잡기" : "[F] 반송 상자 회수") : point == slip ? "[F] 전표 작업대" : assembled ? "[F] 상자 돌려 보기" : "[F] 상자를 들어 흔들기";
                 else if (hit.collider.GetComponentInParent<ChapterThreeArmsMission>() == this) prompt.text = "[F] 무기상과 이야기하기";
             }
+        }
+        bool TryArmsRay(out RaycastHit hit){
+            hit=default;var hits=Physics.RaycastAll(player.View.transform.position,player.View.transform.forward,3f,~0,QueryTriggerInteraction.Ignore);Array.Sort(hits,(a,b)=>a.distance.CompareTo(b.distance));
+            foreach(var candidate in hits){if(candidate.transform.IsChildOf(player.transform))continue;hit=candidate;return true;}return false;
         }
         void LateUpdate()
         {

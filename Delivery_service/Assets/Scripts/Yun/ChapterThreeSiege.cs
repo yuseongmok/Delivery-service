@@ -216,6 +216,7 @@ namespace DeliveryService.Yun
         public void BeginSiege()
         {
             if (State != Phase.Idle || busy) return;
+            ApplySiegeNight();
             StartCoroutine(Begin());
         }
         bool BindGameplayPlayer()
@@ -241,6 +242,7 @@ namespace DeliveryService.Yun
         // half-finished fight, ragdoll, camera lock or destroyed reinforcement.
         public IEnumerator DeveloperPrepareDefense()
         {
+            ApplySiegeNight();
             previous.StopAllCoroutines();previous.enabled=false;
             var chapter=previous.chapter;chapter.StopAllCoroutines();chapter.enabled=false;
             StoryCutscene.Exit(previous);StoryCutscene.Exit(chapter);
@@ -271,11 +273,11 @@ namespace DeliveryService.Yun
             player.transform.LookAt(new Vector3(weaponPoint.position.x,player.transform.position.y,weaponPoint.position.z));
             player.View.transform.LookAt(weaponPoint);player.GetComponentInChildren<CameraMove>(true)?.SyncViewFromTransform();if(cc)cc.enabled=true;
             var movement=player.GetComponent<PlayerMove>();movement.enabled=true;movement.isControllable=true;
-            selected=ChapterThreeArmsMission.PurchasedWeapon??WeaponKind.Pistol;if(selected!=WeaponKind.Gatling)selected=WeaponKind.Pistol;
+            selected=ChapterThreeArmsMission.PurchasedWeapon??WeaponKind.M107;if(selected!=WeaponKind.M107&&selected!=WeaponKind.M249)selected=WeaponKind.M107;
             closedPositions=shutterPanels.Select(t=>t.localPosition).ToArray();
             SetEntranceClosed(1);foreach(var shutter in additionalShutters)shutter.SetClosed(1);
             previous.backDoorLeaf.localRotation=Quaternion.Euler(0,previous.backDoorClosedYaw,0);
-            pistolDisplay.SetActive(selected==WeaponKind.Pistol);gatlingDisplay.SetActive(selected==WeaponKind.Gatling);
+            pistolDisplay.SetActive(selected!=WeaponKind.M249&&selected!=WeaponKind.Gatling);gatlingDisplay.SetActive((selected==WeaponKind.Gatling||selected==WeaponKind.M249));
             player.GetComponent<PlayerWeapon>().Equip(WeaponKind.None);
             SetBattleCoverVisible(false);dialogueRoot.SetActive(false);State=Phase.Weapon;busy=false;
             SetObjective("매장 방어 · 보관함에서 "+WeaponCatalog.Names[(int)selected]+" 꺼내기");Physics.SyncTransforms();
@@ -295,11 +297,11 @@ namespace DeliveryService.Yun
             yield return null;
             if(!BindGameplayPlayer()){busy=false;yield break;}
             selected = ChapterThreeArmsMission.PurchasedWeapon ?? previous.chapter.fallbackWeapon;
-            if (selected != WeaponKind.Gatling) selected = WeaponKind.Pistol;
+            if (selected!=WeaponKind.M107 && selected!=WeaponKind.M249) selected = WeaponKind.M107;
             if (closedPositions == null) closedPositions = shutterPanels.Select(t => t.localPosition).ToArray();
             for (int i = 0; i < shutterPanels.Length; i++) shutterPanels[i].localPosition = closedPositions[i] + Vector3.up * shutterRise;
             SetEntranceClosed(0);
-            pistolDisplay.SetActive(selected == WeaponKind.Pistol); gatlingDisplay.SetActive(selected == WeaponKind.Gatling);
+            pistolDisplay.SetActive(selected != WeaponKind.M249 && selected != WeaponKind.Gatling); gatlingDisplay.SetActive((selected == WeaponKind.Gatling || selected == WeaponKind.M249));
             foreach (Transform t in previous.chapter.transform)
                 if (t.name.StartsWith("컷신 무기 · ")) t.gameObject.SetActive(false);
             player.GetComponent<PlayerWeapon>().Equip(WeaponKind.None);
@@ -327,8 +329,9 @@ namespace DeliveryService.Yun
             for(float t=0;t<.25f;t+=Time.deltaTime)
             { if(blackout)blackout.color=Color.Lerp(Color.black,stagingFadeOriginal,t/.25f);yield return null; }
             if(blackout)blackout.color=stagingFadeOriginal;stagingFade=false;
-            yield return Dialogue(openingLines,true,false);
-            State = Phase.Shutter; busy = false; SetObjective("매장 방어 · 셔터 스위치 작동");
+            yield return GangArrivalIntro();
+            yield return Dialogue(openingLines,false,false);
+            yield return MingiCloseShutters();
         }
         void Update()
         {
@@ -354,6 +357,7 @@ namespace DeliveryService.Yun
             }
             if (State == Phase.Defending)
             {
+                TickHeavyDefense();
                 KeepPlayerInside();
                 TickBattle();
                 if(State!=Phase.Defending)return;
@@ -368,7 +372,7 @@ namespace DeliveryService.Yun
                 }
                 DefenseRemaining = Mathf.Max(0, DefenseRemaining-Time.deltaTime);
                 SetObjective("매장 방어 · 박진웅 일행이 도착할 때까지 버티세요.\n" + Mathf.CeilToInt(DefenseRemaining) + "초 남음 · 탄약 무제한");
-                if(DefenseRemaining<=0) { State=Phase.Arrival; StartCoroutine(Arrival()); }
+                if(DefenseRemaining<=0) { DismountM2(); State=Phase.Arrival; StartCoroutine(Arrival()); }
                 else FillAttackers();
             }
         }
@@ -448,7 +452,7 @@ namespace DeliveryService.Yun
         IEnumerator PrepareDefense()
         {
             busy = true; Lock();
-            var visual = selected == WeaponKind.Gatling ? gatlingDisplay : pistolDisplay;
+            var visual = (selected == WeaponKind.Gatling || selected == WeaponKind.M249) ? gatlingDisplay : pistolDisplay;
             var start = visual.transform.position;
             for (float t = 0; t < .6f; t += Time.deltaTime)
             { visual.transform.position = Vector3.Lerp(start, player.View.transform.position + player.View.transform.forward * .45f - Vector3.up * .3f, t / .6f); yield return null; }
@@ -526,7 +530,7 @@ namespace DeliveryService.Yun
         void FillAttackers()
         {
             if(!reinforcementPrefab || defenseCoverPoints==null || defenseCoverPoints.Length==0) return;
-            for(int attempt=0;ActiveAttackers<Mathf.Clamp(maximumAttackers,1,6)&&attempt<defenseCoverPoints.Length;attempt++)
+            for(int attempt=0;ActiveAttackers<Mathf.Clamp(Elapsed>=m2UnlockSeconds?maximumAttackers:3,1,10)&&attempt<defenseCoverPoints.Length;attempt++)
             {
                 int index=spawnIndex++%defenseCoverPoints.Length;
                 if(!SlotUnlocked(index))continue;
@@ -535,9 +539,9 @@ namespace DeliveryService.Yun
                 bool replacement=occupiedSlots.Contains(point);
                 if(replacement){
                     if(!vacantSince.TryGetValue(point,out var since)){vacantSince[point]=Time.time;continue;}
-                    if(Time.time-since<5f)continue;
+                    if(Time.time-since<(Elapsed>=m2UnlockSeconds?2.5f:5f))continue;
                 }
-                var spawn=point.position;
+                var spawn=index>=6 && reinforcementPoints.Length>0?reinforcementPoints[index%reinforcementPoints.Length].position:point.position;
                 if(replacement && !TryReinforcementPosition(point,index,out spawn))continue;
                 if(!UnityEngine.AI.NavMesh.SamplePosition(spawn,out var hit,2,UnityEngine.AI.NavMesh.AllAreas)) continue;
                 var enemy=Instantiate(reinforcementPrefab,hit.position,point.rotation,transform);
@@ -654,6 +658,7 @@ namespace DeliveryService.Yun
         void SetObjective(string text) { objective.gameObject.SetActive(true); objective.text = text; }
         void LateUpdate()
         {
+            RefreshM2Hud();
             RefreshFightMarkers();
             TickFactionFight();
             UpdateEscapeMarker();
@@ -746,6 +751,8 @@ namespace DeliveryService.Yun
         }
         void OnDisable()
         {
+            convoyEngine.Stop();
+            DismountM2();
             StopFarewell();
             StopAlleySequence();
             StopRearEscape();

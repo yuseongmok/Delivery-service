@@ -14,7 +14,10 @@ public sealed class PlayerRagdoll : MonoBehaviour {
     Transform[] bones;Vector3[] positions;Quaternion[] rotations;Quaternion rootRotation;
     Vector3 cameraOffset;
     void Awake(){
-        root=GetComponentInParent<PlayerCombat>().transform;
+        var combat=GetComponentInParent<PlayerCombat>();
+        // Cinematic doubles do not carry gameplay combat components.
+        if(!combat){enabled=false;return;}
+        root=combat.transform;
         controller=root.GetComponent<CharacterController>();move=root.GetComponent<PlayerMove>();
         view=root.GetComponent<PlayerInteraction>().InteractionCamera;look=view.GetComponent<CameraMove>();
         bones=GetComponentsInChildren<Transform>();positions=new Vector3[bones.Length];rotations=new Quaternion[bones.Length];

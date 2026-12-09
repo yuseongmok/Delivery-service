@@ -203,9 +203,13 @@ namespace DeliveryService.Mok
             return Vector3.zero;
         }
 
+        private float automaticLineRemaining;
+        private Transform dialogueCameraTarget;
         private void Start()
         {
             currentState = MissionState.DeliverPizza;
+            requireInteractKeyForDelivery=true;
+            if(deliveryNpc)deliveryNpc.SetActive(true);
             UpdateObjectiveUI();
             UpdateMarkerUI();
         }
@@ -230,7 +234,9 @@ namespace DeliveryService.Mok
                     return;
                 }
 
-                if (PrologueKeyboard.Pressed(Key.F))
+                automaticLineRemaining-=Time.deltaTime;
+                if(activeSequence.cutsceneCamera && dialogueCameraTarget){var camera=activeSequence.cutsceneCamera.transform;float f=1-Mathf.Exp(-Time.deltaTime*5);camera.position=Vector3.Lerp(camera.position,dialogueCameraTarget.position,f);camera.rotation=Quaternion.Slerp(camera.rotation,dialogueCameraTarget.rotation,f);}
+                if (automaticLineRemaining<=0)
                 {
                     AdvanceCutsceneLine();
                 }
@@ -294,6 +300,7 @@ namespace DeliveryService.Mok
 
         private void OnDisable()
         {
+            StoryCutscene.Exit(this);
             if (navigation != null && navigationTarget != null) navigation.ClearStoryDelivery();
             navigationTarget = null;
         }
@@ -390,6 +397,7 @@ namespace DeliveryService.Mok
                 activeBike.ExitBike();
             }
 
+            StoryCutscene.Enter(this);
             currentState = cutsceneState;
             activeSequence = sequence;
             currentLineIndex = 0;
@@ -440,6 +448,7 @@ namespace DeliveryService.Mok
                 return;
 
             CutsceneLine line = activeSequence.lines[currentLineIndex];
+            automaticLineRemaining=StoryCutscene.ReadingSeconds(line.text);
 
             if (activeSequence.dialogueText != null)
             {
@@ -448,13 +457,14 @@ namespace DeliveryService.Mok
 
             if (activeSequence.cutsceneCamera != null && line.cameraPoint != null)
             {
-                activeSequence.cutsceneCamera.transform.position = line.cameraPoint.position;
-                activeSequence.cutsceneCamera.transform.rotation = line.cameraPoint.rotation;
+                dialogueCameraTarget=line.cameraPoint;
+                if(currentLineIndex==0)activeSequence.cutsceneCamera.transform.SetPositionAndRotation(line.cameraPoint.position,line.cameraPoint.rotation);
             }
         }
 
         public void FinishActiveCutscene()
         {
+            StoryCutscene.Exit(this);
             MissionState endedState = currentState;
             inputCooldownUntil = Time.unscaledTime + 0.35f;
 
@@ -642,7 +652,7 @@ namespace DeliveryService.Mok
             if (currentState == MissionState.DeliverPizza)
             {
                 target = GetDeliveryTransform();
-                label = deliveryMarkerLabel;
+                label = IsPlayerNear(target) ? "[F] \uC2E4\uC7A5\uACFC \uB300\uD654" : deliveryMarkerLabel;
             }
             else if (currentState == MissionState.ReturnToMingi)
             {

@@ -601,7 +601,7 @@ public class ChiefPhoneCallEvent : MonoBehaviour
         if (subtitleAreaRoot != null) subtitleAreaRoot.SetActive(true);
         if (bottomRightHintText != null)
         {
-            bottomRightHintText.text = "F [다음 대사] / Space [건너뛰기]";
+            bottomRightHintText.text = "";
             bottomRightHintText.gameObject.SetActive(true);
         }
 
@@ -645,7 +645,7 @@ public class ChiefPhoneCallEvent : MonoBehaviour
         }
 
         // F: 타이핑 중이면 즉시 완성, 완성 상태면 다음 대사
-        if (IsKeyPressedThisFrame(KeyCode.F, Key.F))
+        if (!isTyping && DeliveryService.Mok.StoryCutscene.AutoAdvance(this,currentLineIndex+":"+subtitleBodyText.text))
         {
             if (isTyping)
             {
@@ -1320,7 +1320,7 @@ public class ChiefPhoneCallEvent : MonoBehaviour
         bottomRightHintText.rectTransform.pivot = new Vector2(1f, 0f);
         bottomRightHintText.rectTransform.anchoredPosition = new Vector2(-36f, 20f);
         bottomRightHintText.rectTransform.sizeDelta = new Vector2(520f, 38f);
-        bottomRightHintText.text = "F [다음 대사] / Space [건너뛰기]";
+        bottomRightHintText.text = "";
         AddShadow(bottomRightHintText);
         bottomRightHintText.gameObject.SetActive(false);
 

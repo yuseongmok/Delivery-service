@@ -10,7 +10,7 @@ namespace DeliveryService.Woong.Ch4
     /// <summary>
     /// 챕터 4 전용 컷신·자막·페이드·레터박스 시퀀서.
     /// - 페이드 인/아웃, 상/하단 검은 레터박스 바, 장소 표제(예: '같은 시각, 회담장 안'),
-    ///   우측 하단 'F [다음 대사] / Space [건너뛰기]' 안내와 실제 F/Space 입력을 모두 지원한다.
+    ///   우측 하단 '자동 진행 / Space [건너뛰기]' 안내와 실제 F/Space 입력을 모두 지원한다.
     /// - 대사 종료 시 레터박스와 자막·안내를 함께 숨긴다.
     /// - Space 건너뛰기 시에도 남은 연출 비트 콜백을 누락 없이 반영해 스토리 상태를 보존한다.
     /// </summary>
@@ -196,7 +196,7 @@ namespace DeliveryService.Woong.Ch4
 
             subtitleRoot.SetActive(false);
 
-            // 우측 하단 조작 안내: F [다음 대사] / Space [건너뛰기]
+            // 우측 하단 조작 안내: 자동 진행 / Space [건너뛰기]
             var hintRect = CreateRect(canvasGo.transform, "ControlsHint", new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(1f, 0f));
             hintRect.anchoredPosition = new Vector2(-36f, 16f);
             hintRect.sizeDelta = new Vector2(460f, 36f);
@@ -207,7 +207,7 @@ namespace DeliveryService.Woong.Ch4
             controlsHintText.lineSpacing = 1.15f;
             controlsHintText.alignment = TextAnchor.MiddleRight;
             controlsHintText.color = new Color(0.92f, 0.92f, 0.88f, 0.92f);
-            controlsHintText.text = "F [다음 대사] / Space [건너뛰기]";
+            controlsHintText.text = "";
             controlsHintText.raycastTarget = false;
             AddShadow(hintRect.gameObject);
             controlsHintRoot = hintRect.gameObject;

@@ -514,7 +514,7 @@ namespace DeliveryService.Mok
 
         private void ShowConversation()
         {
-            subtitle.text = overheard[line] + "\nF [다음 대사] / Space [건너뛰기]";
+            subtitle.text = overheard[line] + "";
         }
 
         public void AdvanceConversation(bool skip = false)
@@ -997,6 +997,7 @@ namespace DeliveryService.Mok
 
         private void UpdateGameplay()
         {
+            if(State==Phase.Conversation&&StoryCutscene.AutoAdvance(this,subtitle.text))AdvanceConversation();
             if (PrologueKeyboard.Pressed(Key.F))
             {
                 Interact();

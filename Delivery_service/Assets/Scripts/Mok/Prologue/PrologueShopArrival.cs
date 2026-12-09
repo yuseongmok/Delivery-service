@@ -41,7 +41,7 @@ public sealed class PrologueShopArrival:MonoBehaviour {
     void Open(float p){opening=p;for(int i=0;i<slats.Length;i++)slats[i].localPosition=new Vector3(3.22f,Mathf.Min(3.07f,.09f+i*.16f+p*3.15f),3.15f);}
     public IEnumerator Play(){
         var d=director;var car=d.getawayCar;
-        d.prompt.text="F [다음 대사] / Space [건너뛰기]";
+        d.prompt.text="";
         if(d.accomplice)d.accomplice.gameObject.SetActive(false);
         carBody=car.GetComponent<Rigidbody>();if(carBody){carBody.interpolation=RigidbodyInterpolation.None;carBody.position=car.position;carBody.rotation=car.rotation;}
         Completed=false;Opened=false;if(conversationPlayer)conversationPlayer.gameObject.SetActive(false);Stage=1;carTravel=0;if(cabinLight)cabinLight.enabled=true;

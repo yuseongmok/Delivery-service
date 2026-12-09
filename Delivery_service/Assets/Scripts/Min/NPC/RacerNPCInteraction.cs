@@ -222,7 +222,7 @@ public class RacerNPCInteraction : MonoBehaviour
                 return;
             }
 
-            if (IsInteractKeyPressed())
+            if (DeliveryService.Mok.StoryCutscene.AutoAdvance(this,missionDialogueIndex+":"+missionDialogueLines[missionDialogueIndex]))
             {
                 AdvanceMissionDialogue();
             }
@@ -344,7 +344,7 @@ public class RacerNPCInteraction : MonoBehaviour
     {
         if (dialogueText != null && missionDialogueLines != null && missionDialogueIndex < missionDialogueLines.Length)
         {
-            dialogueText.text = missionDialogueLines[missionDialogueIndex] + "\n\nF [다음 대사] / Space [건너뛰기]";
+            dialogueText.text = missionDialogueLines[missionDialogueIndex] + "";
         }
     }
 

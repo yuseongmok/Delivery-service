@@ -231,7 +231,7 @@ namespace DeliveryService.Yun
             yield return FarewellBeat(.6f);
             if(farewellLoadNextScene && Application.CanStreamedLevelBeLoaded(farewellNextScene)){
                 RestoreFarewellNight();
-                StoryCutscene.Exit(this);SceneManager.LoadSceneAsync(farewellNextScene);
+                StoryCutscene.Exit(this);GameEndingCinematic.LoadStorySceneAfterBlack(farewellNextScene);
                 // 이전 코루틴이 제어를 풀거나 화면을 밝히지 않도록 씬 전환까지 유지한다.
                 while(true)yield return null;
             }

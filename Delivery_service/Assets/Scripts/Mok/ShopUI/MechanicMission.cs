@@ -342,7 +342,7 @@ namespace DeliveryService.Mok
         {
             var lines = GetCurrentDialogueLines();
             if (lines == null || lines.Length == 0) return;
-            subtitle.text = lines[line] + "\nF [다음 대사] / Space [건너뛰기]";
+            subtitle.text = lines[line] + "";
         }
 
         // 레이서 NPC에게 말을 걸었을 때 기존 레이서 대화창(DialoguePanel)으로 대사 출력
@@ -653,7 +653,8 @@ namespace DeliveryService.Mok
                 return;
             }
 
-            if (PrologueKeyboard.Pressed(Key.F)) Interact();
+            if(InDialogue&&StoryCutscene.AutoAdvance(this,subtitle.text))AdvanceDialogue();
+            else if (!InDialogue&&PrologueKeyboard.Pressed(Key.F)) Interact();
             if (PrologueKeyboard.Pressed(Key.Space)) AdvanceDialogue(true);
 
             // 부품 건네기 연출 (기존 기능 유지)

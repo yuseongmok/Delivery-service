@@ -29,6 +29,10 @@ namespace DeliveryService.Yun.Editor
         static int nextFrame;
         static ChapterThreeArmsSetup()
         {
+            EditorApplication.update+=PollDialogueReview;
+            EditorApplication.update+=PollArmsExpansion;
+            EditorApplication.update+=PollArmsFix;
+            EditorApplication.update+=PollExpansionCheck;
             EditorApplication.playModeStateChanged += state =>
             {
                 if (!SessionState.GetBool("Yun.Arms.Check", false)) return;
@@ -37,6 +41,169 @@ namespace DeliveryService.Yun.Editor
                 if (state == PlayModeStateChange.EnteredEditMode)
                 { SessionState.SetBool("Yun.Arms.Check", false); EditorApplication.Exit(SessionState.GetInt("Yun.Arms.Result", 1)); }
             };
+        }
+
+        static double dialogueCheckStarted;
+        static MissionManager dialogueCheckManager;
+        static void PollDialogueReview()
+        {
+            if(EditorApplication.isCompiling||EditorApplication.isUpdating)return;
+            if(EditorApplication.isPlaying && SessionState.GetBool("DialogueReview.Check",false))
+            {
+                if(!dialogueCheckManager){dialogueCheckManager=UnityEngine.Object.FindFirstObjectByType<MissionManager>();dialogueCheckStarted=EditorApplication.timeSinceStartup;return;}
+                var m=dialogueCheckManager;
+                if(EditorApplication.timeSinceStartup-dialogueCheckStarted<3)return;
+                if(!SessionState.GetBool("DialogueReview.Started",false))
+                {
+                    File.WriteAllText("Logs/dialogue-play-result.txt","Waiting broker visible="+m.deliveryNpc.activeInHierarchy+"; state="+m.State+"; F required="+m.requireInteractKeyForDelivery+"\n");
+                    typeof(MissionManager).GetMethod("StartCutscene",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(m,new object[]{m.deliveryCutscene,MissionManager.MissionState.DeliveryCutscene});
+                    SessionState.SetBool("DialogueReview.Started",true);return;
+                }
+                if(m.State==MissionManager.MissionState.ReturnToMingi){File.AppendAllText("Logs/dialogue-play-result.txt","PASS automatic conversation completed without next-line input; player active="+m.player.activeInHierarchy+"; camera disabled="+!m.deliveryCutscene.cutsceneCamera.activeSelf+"; cutscene lock="+StoryCutscene.Active+"\n");SessionState.SetBool("DialogueReview.Check",false);EditorApplication.ExitPlaymode();}
+                else if(EditorApplication.timeSinceStartup-dialogueCheckStarted>180){File.AppendAllText("Logs/dialogue-play-result.txt","FAIL timeout");SessionState.SetBool("DialogueReview.Check",false);EditorApplication.ExitPlaymode();}
+                return;
+            }
+            if(EditorApplication.isPlayingOrWillChangePlaymode||!File.Exists("Logs/dialogue-review.txt"))return;
+            File.Delete("Logs/dialogue-review.txt");
+            var current=SceneManager.GetActiveScene();
+            if(current.isDirty)EditorSceneManager.SaveScene(current,"Assets/_Recovery/BeforeDialogueReview.unity",true);
+            File.Copy("Assets/Scenes/NewHarborCity.unity","Logs/NewHarborCity-before-dialogue.unity",true);
+            var scene=EditorSceneManager.OpenScene("Assets/Scenes/NewHarborCity.unity");
+            var manager=UnityEngine.Object.FindFirstObjectByType<MissionManager>(FindObjectsInactive.Include);
+            manager.deliveryNpc.SetActive(true);manager.requireInteractKeyForDelivery=true;
+            EditorSceneManager.MarkSceneDirty(scene);EditorSceneManager.SaveScene(scene);
+            SessionState.SetBool("DialogueReview.Check",true);SessionState.SetBool("DialogueReview.Started",false);EditorApplication.EnterPlaymode();
+        }
+        static int expansionStep;static double expansionAt;static ChapterThreeArmsMission expansionMission;
+        static void PollExpansionCheck(){
+            if(EditorApplication.isCompiling||EditorApplication.isUpdating)return;
+            if(!EditorApplication.isPlaying){if(EditorApplication.isPlayingOrWillChangePlaymode||!File.Exists("Logs/arms-check.txt"))return;File.Delete("Logs/arms-check.txt");SessionState.SetBool("ArmsExpansion.Check",true);EditorApplication.EnterPlaymode();return;}
+            if(!SessionState.GetBool("ArmsExpansion.Check",false)||EditorApplication.timeSinceStartup<expansionAt)return;expansionAt=EditorApplication.timeSinceStartup+3;
+            try{
+                var m=expansionMission;if(!m){expansionMission=UnityEngine.Object.FindFirstObjectByType<ChapterThreeArmsMission>();expansionStep=0;return;}
+                var player=UnityEngine.Object.FindFirstObjectByType<PlayerCombat>();if(!player)return;
+                void RequireExpansion(bool ok,string text){File.AppendAllText("Logs/arms-check-result.txt",(ok?"PASS ":"FAIL ")+text+"\n");if(!ok)throw new Exception(text);}
+                switch(expansionStep++){
+                case 0: UnityEngine.InputSystem.InputSystem.QueueStateEvent(UnityEngine.InputSystem.Keyboard.current,new UnityEngine.InputSystem.LowLevel.KeyboardState());File.WriteAllText("Logs/arms-check-result.txt","");m.enableStandaloneTest=true;EditorWindow.GetWindow(typeof(UnityEditor.Editor).Assembly.GetType("UnityEditor.GameView")).maximized=true;DeveloperCheats.SetInvincible(true);StandNear(player,m.transform.position,Vector3.forward*1.5f);FocusPlayer(player);m.Interact(player.GetComponent<ToppingInventory>());break;
+                case 1:m.Skip();break;
+                case 2:RequireExpansion(m.CurrentScreen==ChapterThreeArmsMission.ScreenKind.Candidates,"weapon choices open");CaptureArmsUI(m);break;
+                case 3:m.ChoosePistol();break;
+                case 4:m.Skip();RequireExpansion(m.State==ChapterThreeArmsMission.Stage.GatlingTravel,"M107 selection starts recovery mission");RequireExpansion(player.GetComponent<PlayerWeapon>().Equipped==WeaponKind.M107,"loan M107 equipped");foreach(var k in new[]{WeaponKind.M107,WeaponKind.M249,WeaponKind.M2_50cal})RequireExpansion(WeaponCatalog.Model(k)!=null,"model resource "+k);m.BeginChaseIntro();break;
+                case 5:m.Skip();break;
+                case 6:RequireExpansion(m.State==ChapterThreeArmsMission.Stage.GatlingChase,"chase starts after dialogue");var controller=player.GetComponent<CharacterController>();controller.enabled=false;player.transform.position=m.thief.transform.position-m.thief.transform.forward*1.2f+Vector3.up*.1f;controller.enabled=true;player.View.transform.LookAt(m.thief.transform.position+Vector3.up);RequireExpansion(m.TryCatchThief(),"catch uses distance and visibility");break;
+                case 7:m.Skip();break;
+                case 8:RequireExpansion(m.State==ChapterThreeArmsMission.Stage.CargoSearch,"catch leads to three cargo checks");PressRecoveryPoint(player,m.gatlingCargo);break;
+                case 9:UnityEngine.InputSystem.InputSystem.QueueStateEvent(UnityEngine.InputSystem.Keyboard.current,new UnityEngine.InputSystem.LowLevel.KeyboardState());RequireExpansion(((int)typeof(ChapterThreeArmsMission).GetField("recoveryMask",BindingFlags.Static|BindingFlags.NonPublic).GetValue(null)&1)!=0,"F key completes cargo inspection 9 state="+m.State+" screen="+m.CurrentScreen);m.Skip();break;
+                case 10:PressRecoveryPoint(player,m.recoveryCrates[1]);break;
+                case 11:UnityEngine.InputSystem.InputSystem.QueueStateEvent(UnityEngine.InputSystem.Keyboard.current,new UnityEngine.InputSystem.LowLevel.KeyboardState());RequireExpansion(((int)typeof(ChapterThreeArmsMission).GetField("recoveryMask",BindingFlags.Static|BindingFlags.NonPublic).GetValue(null)&2)!=0,"F key completes cargo inspection 11 state="+m.State+" screen="+m.CurrentScreen);m.Skip();break;
+                case 12:PressRecoveryPoint(player,m.recoveryCrates[2]);break;
+                case 13:UnityEngine.InputSystem.InputSystem.QueueStateEvent(UnityEngine.InputSystem.Keyboard.current,new UnityEngine.InputSystem.LowLevel.KeyboardState());RequireExpansion(((int)typeof(ChapterThreeArmsMission).GetField("recoveryMask",BindingFlags.Static|BindingFlags.NonPublic).GetValue(null)&4)!=0,"F key completes cargo inspection 13 state="+m.State+" screen="+m.CurrentScreen);m.Skip();break;
+                case 14:m.Skip();break;
+                case 15:RequireExpansion(m.State==ChapterThreeArmsMission.Stage.CargoBattle,"verified cargo triggers encounter");var attackers=(System.Collections.Generic.List<CitizenCombat>)typeof(ChapterThreeArmsMission).GetField("recoveryAttackers",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(m);RequireExpansion(attackers.Count==3,"three hostile actors spawned");foreach(var enemy in attackers)enemy.ReceiveBullet(player,Vector3.forward,CitizenCombat.Lethal);break;
+                case 16:RequireExpansion(m.State==ChapterThreeArmsMission.Stage.GatlingCargoReady,"defeated guards unlock pickup");m.Skip();break;
+                case 17:m.Inspect(m.gatlingCargo,player.GetComponent<ToppingInventory>());RequireExpansion(m.State==ChapterThreeArmsMission.Stage.GatlingReturn,"cargo pickup enables return navigation");m.Interact(player.GetComponent<ToppingInventory>());break;
+                case 18:RequireExpansion(ChapterThreeArmsMission.HasM2&&ChapterThreeArmsMission.PurchasedWeapon==WeaponKind.M107,"M2 plus selected weapon reward");m.Close();break;
+                case 19:player.GetComponentInChildren<CameraMove>().enabled=true;FocusPlayer(player);UnityEngine.InputSystem.InputSystem.QueueStateEvent(UnityEngine.InputSystem.Mouse.current,new UnityEngine.InputSystem.LowLevel.MouseState{buttons=2});break;
+                case 20:RequireExpansion(player.View.fieldOfView<25,"M107 right click sniper zoom");UnityEngine.InputSystem.InputSystem.QueueStateEvent(UnityEngine.InputSystem.Mouse.current,new UnityEngine.InputSystem.LowLevel.MouseState());break;
+                case 21:RequireExpansion(player.View.fieldOfView>40,"right click release restores view");SessionState.SetBool("ArmsExpansion.Check",false);EditorApplication.ExitPlaymode();break;
+                }
+            }catch(Exception e){File.AppendAllText("Logs/arms-check-result.txt",e.ToString());SessionState.SetBool("ArmsExpansion.Check",false);EditorApplication.ExitPlaymode();}
+        }
+        static void PressRecoveryPoint(PlayerCombat player,ChapterThreeArmsPoint point){
+            var center=point.GetComponentInChildren<Collider>().bounds.center;
+            foreach(var offset in new[]{Vector3.back,Vector3.left,Vector3.right,Vector3.forward}){
+                StandNear(player,Walkable(point.transform.position+offset*1.7f),Vector3.zero);FocusPlayer(player);var facing=center-player.transform.position;facing.y=0;if(facing.sqrMagnitude>.01f)player.transform.rotation=Quaternion.LookRotation(facing);player.View.transform.LookAt(center);player.GetComponentInChildren<CameraMove>()?.SyncViewFromTransform();Physics.SyncTransforms();
+                var hit=Physics.RaycastAll(player.View.transform.position,player.View.transform.forward,3f,~0,QueryTriggerInteraction.Ignore).OrderBy(h=>h.distance).FirstOrDefault(h=>!h.transform.IsChildOf(player.transform));
+                File.AppendAllText("Logs/arms-check-result.txt","VISIBLE RAY "+(hit.collider?hit.collider.name:"none")+" target="+point.name+"\n");
+                if(!hit.collider||hit.collider.GetComponentInParent<ChapterThreeArmsPoint>()!=point)continue;
+                player.GetComponentInChildren<CameraMove>().enabled=false; // Keep automated aiming stable across editor focus/mouse-lock changes.
+                player.StartCoroutine(PressAfterSettling(player,center));return;
+            }
+            throw new Exception("No reachable F interaction face: "+point.name);
+        }
+        static IEnumerator PressAfterSettling(PlayerCombat player,Vector3 center){
+            yield return new WaitForSeconds(.5f);
+            var facing=center-player.transform.position;facing.y=0;player.transform.rotation=Quaternion.LookRotation(facing);
+            player.View.transform.LookAt(center);player.GetComponentInChildren<CameraMove>()?.SyncViewFromTransform();Physics.SyncTransforms();
+            UnityEngine.InputSystem.InputSystem.QueueStateEvent(UnityEngine.InputSystem.Keyboard.current,new UnityEngine.InputSystem.LowLevel.KeyboardState(UnityEngine.InputSystem.Key.F));
+        }
+        static void CaptureArmsUI(ChapterThreeArmsMission m){
+            var canvas=m.ui.GetComponentInParent<Canvas>();var mode=canvas.renderMode;var oldCamera=canvas.worldCamera;var distance=canvas.planeDistance;
+            var go=new GameObject("UI review camera");var camera=go.AddComponent<Camera>();go.transform.position=new Vector3(-10000,-10000,-10000);camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=new Color(.035f,.045f,.055f);camera.nearClipPlane=.01f;camera.farClipPlane=10;camera.cullingMask=1<<5;
+            var rt=new RenderTexture(1280,720,24);var oldRT=RenderTexture.active;camera.targetTexture=rt;
+            try{canvas.renderMode=RenderMode.ScreenSpaceCamera;canvas.worldCamera=camera;canvas.planeDistance=1;Canvas.ForceUpdateCanvases();camera.Render();RenderTexture.active=rt;var tex=new Texture2D(1280,720,TextureFormat.RGB24,false);tex.ReadPixels(new Rect(0,0,1280,720),0,0);tex.Apply();File.WriteAllBytes("Logs/arms-new-selection.png",tex.EncodeToPNG());UnityEngine.Object.DestroyImmediate(tex);}
+            finally{canvas.renderMode=mode;canvas.worldCamera=oldCamera;canvas.planeDistance=distance;RenderTexture.active=oldRT;camera.targetTexture=null;UnityEngine.Object.DestroyImmediate(rt);UnityEngine.Object.DestroyImmediate(go);}
+        }
+        static void PollArmsFix(){
+            if(EditorApplication.isCompiling||EditorApplication.isUpdating||EditorApplication.isPlayingOrWillChangePlaymode||!File.Exists("Logs/arms-fix.txt"))return;File.Delete("Logs/arms-fix.txt");
+            try{
+                var scene=SceneManager.GetActiveScene();if(scene.isDirty)EditorSceneManager.SaveScene(scene,"Assets/_Recovery/BeforeArmsFix.unity",true);
+                File.Copy("Assets/Scenes/JJinCity.unity","Logs/JJinCity-before-arms-fix.unity",true);
+                foreach(var name in new[]{"M107","M249","M2_50cal"}){
+                    var path="Assets/Resources/MokWeapons/"+name+".prefab";var root=PrefabUtility.LoadPrefabContents(path);
+                    try{var model=root.transform.GetChild(0);if(!root.transform.Find("Forward corrected")){model.localRotation=Quaternion.Euler(0,180,0)*model.localRotation;var rs=model.GetComponentsInChildren<Renderer>();var bounds=rs[0].bounds;foreach(var r in rs)bounds.Encapsulate(r.bounds);model.localPosition-=new Vector3(bounds.center.x,bounds.center.y,bounds.min.z);new GameObject("Forward corrected").transform.SetParent(root.transform,false);}
+                    if(name=="M107"&&!root.transform.Find("Sniper scope")){var scope=(GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Low Poly Weapons VOL.1/Prefabs/SR_Scope_00.prefab"));scope.name="Sniper scope";scope.transform.SetParent(root.transform,false);var rs=scope.GetComponentsInChildren<Renderer>();var b=rs[0].bounds;foreach(var r in rs)b.Encapsulate(r.bounds);if(b.size.x>b.size.z)scope.transform.localRotation=Quaternion.Euler(0,90,0);scope.transform.localScale=Vector3.one*(.28f/Mathf.Max(b.size.x,b.size.y,b.size.z));scope.transform.localPosition=new Vector3(0,.115f,.39f);}
+                    PrefabUtility.SaveAsPrefabAsset(root,path);}finally{PrefabUtility.UnloadPrefabContents(root);}
+                }
+                EditorSceneManager.OpenScene("Assets/Scenes/JJinCity.unity");var m=UnityEngine.Object.FindFirstObjectByType<ChapterThreeArmsMission>(FindObjectsInactive.Include);
+                var panel=m.objectivePanel.GetComponent<RectTransform>();panel.anchorMin=panel.anchorMax=panel.pivot=new Vector2(0,1);panel.anchoredPosition=new Vector2(20,-20);panel.sizeDelta=new Vector2(360,82);
+                var title=m.objectivePanel.transform.Find("Chapter").GetComponent<Text>();title.text="무기상 의뢰";title.font=MokUIFont.Font;title.fontSize=18;var tr=title.rectTransform;tr.anchorMin=tr.anchorMax=tr.pivot=new Vector2(0,1);tr.anchoredPosition=new Vector2(16,-10);tr.sizeDelta=new Vector2(330,23);
+                var body=m.objective.rectTransform;body.anchorMin=body.anchorMax=body.pivot=new Vector2(0,1);body.anchoredPosition=new Vector2(16,-36);body.sizeDelta=new Vector2(330,40);m.objective.fontSize=20;m.objective.font=MokUIFont.Font;
+                foreach(var point in m.recoveryCrates){foreach(var c in point.GetComponentsInChildren<Collider>(true)){c.enabled=true;c.isTrigger=false;c.gameObject.layer=0;}point.gameObject.layer=0;}
+                var merchant=m.legacyMerchant.transform;var old=merchant.Find("Synty arms dealer");if(!old){foreach(var r in merchant.GetComponentsInChildren<Renderer>(true))r.enabled=false;var npc=(GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Synty/PolygonCity/Prefabs/Characters/Character_BusinessMan_Shirt.prefab"));npc.name="Synty arms dealer";npc.transform.SetParent(merchant,false);var rs=npc.GetComponentsInChildren<Renderer>();var b=rs[0].bounds;foreach(var r in rs)b.Encapsulate(r.bounds);npc.transform.localScale*=1.8f/b.size.y;npc.transform.localPosition=Vector3.zero;var anim=npc.GetComponent<Animator>();var oldAnimator=merchant.GetComponentInChildren<Animator>();if(anim&&m.thiefActor&&m.thiefActor.animator)anim.runtimeAnimatorController=m.thiefActor.animator.runtimeAnimatorController;}
+                EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());EditorSceneManager.SaveScene(SceneManager.GetActiveScene());AssetDatabase.SaveAssets();File.WriteAllText("Logs/arms-fix-result.txt","PASS applied scene and weapon corrections");
+            }catch(Exception e){File.WriteAllText("Logs/arms-fix-result.txt",e.ToString());Debug.LogException(e);}
+        }
+        static void PollArmsExpansion(){
+            if(EditorApplication.isCompiling||EditorApplication.isUpdating||EditorApplication.isPlayingOrWillChangePlaymode||!File.Exists("Logs/arms-expansion.txt"))return;
+            File.Delete("Logs/arms-expansion.txt");try{BuildArmsExpansion();File.WriteAllText("Logs/arms-expansion-result.txt","PASS saved models, UI, search crates and encounter");}catch(Exception e){File.WriteAllText("Logs/arms-expansion-result.txt",e.ToString());Debug.LogException(e);}
+        }
+        static void BuildArmsExpansion(){
+            var active=SceneManager.GetActiveScene();if(active.isDirty)EditorSceneManager.SaveScene(active,"Assets/_Recovery/BeforeArmsExpansion.unity",true);
+            Directory.CreateDirectory("Logs/ArmsExpansionBackup");
+            foreach(var name in new[]{"JJinCity","YamajakiChapter"})if(!File.Exists("Logs/ArmsExpansionBackup/"+name+".unity"))File.Copy("Assets/Scenes/"+name+".unity","Logs/ArmsExpansionBackup/"+name+".unity");
+            Directory.CreateDirectory("Assets/Resources/MokWeapons");Directory.CreateDirectory("Assets/Scripts/Yun/ChapterThreeArmsArt");
+            var icons=new Sprite[3];var names=new[]{"M107","M2_50cal","M249"};
+            for(int i=0;i<3;i++){
+                var source=AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Low Poly Weapons VOL.1/Prefabs/"+names[i]+".prefab");if(!source)throw new Exception("Missing "+names[i]);
+                var root=new GameObject(names[i]);var model=(GameObject)PrefabUtility.InstantiatePrefab(source);model.transform.SetParent(root.transform,false);
+                var renderers=model.GetComponentsInChildren<Renderer>();var bounds=renderers[0].bounds;foreach(var r in renderers)bounds.Encapsulate(r.bounds);
+                if(bounds.size.x>bounds.size.z)model.transform.localRotation=Quaternion.Euler(0,90,0);
+                bounds=renderers[0].bounds;foreach(var r in renderers)bounds.Encapsulate(r.bounds);
+                float length=names[i]=="M107"?1.25f:names[i]=="M249"?1f:1.65f;float scale=length/Mathf.Max(.01f,bounds.size.z);model.transform.localScale*=scale;model.transform.localPosition=-new Vector3(bounds.center.x,bounds.center.y,bounds.min.z)*scale;
+                foreach(var c in root.GetComponentsInChildren<Collider>())UnityEngine.Object.DestroyImmediate(c);
+                PrefabUtility.SaveAsPrefabAsset(root,"Assets/Resources/MokWeapons/"+names[i]+".prefab");
+                var preview=new PreviewRenderUtility();preview.BeginStaticPreview(new Rect(0,0,640,360));preview.AddSingleGO(root);preview.camera.transform.position=new Vector3(2,1.1f,2)*length+Vector3.forward*length*.5f;preview.camera.transform.LookAt(Vector3.forward*length*.5f);preview.camera.nearClipPlane=.01f;preview.camera.farClipPlane=30;preview.camera.orthographic=true;preview.camera.orthographicSize=length*.34f;preview.camera.clearFlags=CameraClearFlags.SolidColor;preview.camera.backgroundColor=new Color(.08f,.1f,.12f,1);preview.camera.fieldOfView=28;preview.lights[0].intensity=1.5f;preview.lights[0].transform.rotation=Quaternion.Euler(40,40,0);preview.lights[1].intensity=1;preview.ambientColor=new Color(.4f,.4f,.4f);preview.camera.Render();var tex=preview.EndStaticPreview();
+                var path="Assets/Scripts/Yun/ChapterThreeArmsArt/"+names[i]+"_Card.png";File.WriteAllBytes(path,tex.EncodeToPNG());UnityEngine.Object.DestroyImmediate(tex);preview.Cleanup();AssetDatabase.ImportAsset(path);var importer=(TextureImporter)AssetImporter.GetAtPath(path);importer.textureType=TextureImporterType.Sprite;importer.spriteImportMode=SpriteImportMode.Single;importer.alphaIsTransparency=true;importer.SaveAndReimport();icons[i]=AssetDatabase.LoadAssetAtPath<Sprite>(path);
+            }
+            EditorSceneManager.OpenScene("Assets/Scenes/YamajakiChapter.unity");var siege=UnityEngine.Object.FindFirstObjectByType<ChapterThreeSiege>(FindObjectsInactive.Include);var enemyPrefab=siege.reinforcementPrefab;
+            var enemyPath=AssetDatabase.GetAssetPath(enemyPrefab);if(string.IsNullOrEmpty(enemyPath))throw new Exception("Reinforcement must be saved prefab");
+            ReplaceWeaponDisplay(siege.pistolDisplay,"M107");ReplaceWeaponDisplay(siege.gatlingDisplay,"M249");var oldM2=GameObject.Find("M2_50cal - mandatory shop equipment");if(oldM2)UnityEngine.Object.DestroyImmediate(oldM2);var m2=(GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Resources/MokWeapons/M2_50cal.prefab"));m2.name="M2_50cal - mandatory shop equipment";m2.transform.position=siege.gatlingDisplay.transform.position+siege.gatlingDisplay.transform.right*1.7f;m2.transform.rotation=siege.gatlingDisplay.transform.rotation;EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());EditorSceneManager.SaveScene(SceneManager.GetActiveScene());
+            EditorSceneManager.OpenScene("Assets/Scenes/JJinCity.unity");var m=UnityEngine.Object.FindFirstObjectByType<ChapterThreeArmsMission>(FindObjectsInactive.Include);
+            var buttons=new[]{m.pistolButton,m.gatlingButton,m.smgButton};
+            for(int i=0;i<3;i++){
+                var card=buttons[i].transform.parent;foreach(var t in card.GetComponentsInChildren<Text>(true)){if(t.transform.IsChildOf(buttons[i].transform))t.text=i==1?"필수 보상": "선택 후 의뢰 시작";else if(t.name.Contains("Name")||t.text=="권총"||t.text=="게틀링건"||t.text=="기관단총")t.text=names[i];else if(t.name.Contains("Request")||t.text.Contains("반자동")||t.text.Contains("고중량")||t.text.Contains("거래 취소"))t.text=i==0?"장거리 정밀 사격":i==1?"매장 고정 설치 · 반드시 확보":"이동 가능한 지원화기";}
+                foreach(var image in card.GetComponentsInChildren<Image>(true)){if(image.name=="Placeholder image"||(image.sprite&&image.sprite.texture.width>100)){image.sprite=icons[i];image.color=Color.white;image.preserveAspect=true;}}
+                buttons[i].interactable=i!=1;if(i==2)buttons[i].colors=buttons[0].colors;
+            }
+            foreach(var t in m.candidatesPanel.GetComponentsInChildren<Text>(true))if(t.text.Contains("의뢰 하나"))t.text="M107 또는 M249 선택 + M2_50cal 필수 확보";
+            m.gatlingBriefing=new[]{"무기상: 조직원들이 M2 본체와 거치대, 탄약까지 빼돌렸어.","무기상: 서안골목 운반책부터 잡아. 놈이 화물 위치를 알고 있을 거야.","무기상: 선택한 총은 시험용으로 빌려주지. 전부 회수하면 네 총과 M2를 매장으로 보내마.","플레이어: 물건을 찾고 돌아오면, 방어 준비까지 해주는 거지?","무기상: 약속하지. 골목 입구에 오토바이를 세우고 들어가."};
+            m.chaseCaught=new[]{"도둑: 난 운반만 했어! 화물은 골목 끝 조직원들 적재장에 있어!","플레이어: 본체, 거치대, 탄약. 표식을 확인하고 전부 회수하자."};
+            foreach(var t in m.candidatesPanel.GetComponentsInChildren<Transform>(true))if(t.name.ToLowerInvariant().Contains("lock"))t.gameObject.SetActive(false);
+            m.greeting=new[]{"무기상: 실장이 보냈지? 돈 대신 일 하나 해줘.","무기상: 도난당한 화물을 되찾으면 M2는 반드시 매장에 설치해주지.","무기상: 함께 쓸 총은 M107과 M249 중 하나 골라."};
+            var old=GameObject.Find("Arms recovery encounter");if(old)UnityEngine.Object.DestroyImmediate(old);var encounter=new GameObject("Arms recovery encounter");
+            var origin=m.chaseRoute[Mathf.Max(0,m.chaseRoute.Length-2)].position;var forward=m.chaseRoute[m.chaseRoute.Length-1].position-origin;forward.y=0;forward.Normalize();var right=Vector3.Cross(Vector3.up,forward);
+            m.recoveryCrates=new ChapterThreeArmsPoint[3];
+            for(int i=0;i<3;i++){var crate=UnityEngine.Object.Instantiate(m.gatlingCargo,encounter.transform);crate.name="화물 확인 - "+new[]{"M2 본체","고정 거치대","탄약"}[i];crate.mission=m;crate.transform.position=Walkable(origin+forward*(i*2)+right*1.1f);crate.code=new[]{"M2 본체","고정 거치대","탄약"}[i];m.recoveryCrates[i]=crate;crate.gameObject.SetActive(false);}
+            var stand=new GameObject("M2 recovery stand").transform;stand.SetParent(encounter.transform);stand.position=Walkable(origin);m.recoveryCargoStand=stand;
+            m.recoveryGuards=new CitizenCombat[3];for(int i=0;i<3;i++){var prefab=AssetDatabase.LoadAssetAtPath<GameObject>(enemyPath).GetComponent<CitizenCombat>();var guard=(CitizenCombat)PrefabUtility.InstantiatePrefab(prefab);guard.transform.SetParent(encounter.transform);guard.transform.position=Walkable(m.chaseRoute[m.chaseRoute.Length-1].position+forward*(2+i*2));guard.missionEnemy=true;guard.usesFirearm=i==2;guard.maximumHealth=i==2?100:80;guard.gameObject.SetActive(false);m.recoveryGuards[i]=guard;}
+            EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());EditorSceneManager.SaveScene(SceneManager.GetActiveScene());AssetDatabase.SaveAssets();
+        }
+        static Vector3 Walkable(Vector3 point){if(NavMesh.SamplePosition(point,out var hit,4,NavMesh.AllAreas))return hit.position;throw new Exception("No navigation surface at "+point);}
+        static void ReplaceWeaponDisplay(GameObject display,string name){
+            foreach(Transform child in display.transform.Cast<Transform>().ToArray())UnityEngine.Object.DestroyImmediate(child.gameObject);
+            foreach(var r in display.GetComponents<Renderer>())UnityEngine.Object.DestroyImmediate(r);
+            var prefab=AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Resources/MokWeapons/"+name+".prefab");display.transform.localScale=Vector3.one;var model=(GameObject)PrefabUtility.InstantiatePrefab(prefab);model.transform.SetParent(display.transform,false);
         }
         public static void RunPlayBatch()
         {

@@ -34,10 +34,11 @@ namespace DeliveryService.Yun
         int mingiCorner;
         string tacticalWarning="";
         float Elapsed=>Mathf.Max(0,defenseSeconds-DefenseRemaining);
-        bool SlotUnlocked(int slot)=>slot<3 || slot<5 && Elapsed>=distantArrival || slot==5 && Elapsed>=sideArrival;
+        bool SlotUnlocked(int slot)=>slot<3 || slot<5 && Elapsed>=distantArrival || slot==5 && Elapsed>=sideArrival || slot>=6 && Elapsed>=m2UnlockSeconds;
 
         void InitializeBattle()
         {
+            DismountM2();m2Heat=0;m2Overheated=false;m2Announced=false;
             DefenseIntegrity=maximumDefense;PlayerKnockdowns=0;Breaches=0;MingiShots=0;
             player.ResetAfterWaterRescue();mingiCorner=mingiBattlePath!=null && mingiBattlePath.Length>0?Enumerable.Range(0,mingiBattlePath.Length).OrderBy(i=>Vector3.Distance(previous.chapter.mingiActor.transform.position,mingiBattlePath[i].position)).First():0;
             pressure.Clear();FailureReason="";tacticalWarning=$"정면을 막으세요 · {PlayerHitLimit}회 피격 시 방어 실패";
@@ -102,7 +103,7 @@ namespace DeliveryService.Yun
             }
             if(agent && agent.enabled && agent.isOnNavMesh){agent.isStopped=true;agent.ResetPath();}actor.walkSpeed=0;
             MingiReloading=Elapsed>=sideArrival && Mathf.Repeat(Elapsed-sideArrival,12)>6;
-            var target=coverActors.FirstOrDefault(p=>p.Key && p.Key.Health>0 && p.Value && p.Value.SideGuard);
+            var target=coverActors.Where(p=>p.Key && p.Key.Health>0 && p.Value).OrderByDescending(p=>p.Value.SideGuard).FirstOrDefault();
             if(!target.Key || !target.Value || !mingiPistol)return;
             var head=target.Key.GetComponentInChildren<Animator>().GetBoneTransform(HumanBodyBones.Head);
             var delta=Vector3.ProjectOnPlane(head.position-actor.transform.position,Vector3.up);
@@ -129,19 +130,19 @@ namespace DeliveryService.Yun
             if(defenseFill){defenseFill.fillAmount=DefenseIntegrity/Mathf.Max(1,maximumDefense);defenseFill.color=DefenseIntegrity<=35?new Color(1,.23f,.15f):new Color(.1f,.75f,.78f);}
             float worst=pressure.Count>0?pressure.Values.Max():0;
             string imminent=worst>=breachGrace?$"진입 준비 중! · {Mathf.Max(1,Mathf.CeilToInt(breachGrace+(Elapsed>=finalPressure?breachPreparation*.75f:breachPreparation)-worst))}초 안에 가까운 적을 처치하세요":"";
-            if(battleWarning)battleWarning.text=State==Phase.Failed?"":Time.time<warningUntil?tacticalWarning:imminent.Length>0?imminent:MingiReloading?"민기 재장전 중 · 측면을 지원하세요":"엄폐하며 적의 진입을 저지하세요";
+            if(battleWarning)battleWarning.text=State==Phase.Failed?"":Time.time<warningUntil?tacticalWarning:imminent.Length>0?imminent:MingiReloading?"민기 재장전 중 · 측면을 지원하세요":"1 M107 · 2 M249 · 엄폐하며 진입을 저지하세요";
             if(dangerTint)dangerTint.color=new Color(.8f,.06f,.02f,active && (DefenseIntegrity<=35 || worst>=breachGrace)?(.035f+.025f*Mathf.Sin(Time.time*7)):0);
             if(retryButton)retryButton.interactable=!player.IsDown;
             if(State==Phase.Failed && move)move.isControllable=false;
             if(active && previous.chapter.mingiActor && mingiPistol && mingiBattleStand && Vector3.Distance(previous.chapter.mingiActor.transform.position,mingiBattleStand.position)<.7f){
-                var enemy=coverActors.FirstOrDefault(p=>p.Key && p.Key.Health>0 && p.Value.SideGuard).Key;
+                var enemy=coverActors.Where(p=>p.Key && p.Key.Health>0 && p.Value).OrderByDescending(p=>p.Value.SideGuard).FirstOrDefault().Key;
                 if(enemy)ArmedHandPose.Apply(previous.chapter.mingiActor.animator,mingiPistol.transform,enemy.transform.position+Vector3.up*1.4f,!MingiReloading,false);
             }
         }
         public void FailDefense(string reason)
         {
             if(State!=Phase.Defending)return;
-            State=Phase.Failed;FailureReason=reason;busy=true;
+            DismountM2();State=Phase.Failed;FailureReason=reason;busy=true;
             foreach(var actor in coverActors.Values)if(actor){actor.Stop();actor.enabled=false;}
             StopBattlePresentation();Lock();Cursor.lockState=CursorLockMode.None;Cursor.visible=true;
             if(failureText)failureText.text=reason+"\n총격전 시작부터 다시 도전할 수 있습니다.";

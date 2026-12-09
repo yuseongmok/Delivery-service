@@ -43,7 +43,7 @@ namespace DeliveryService.Mok
             SetCinematic(true);
             director.fade.alpha = 1;
             director.objective.text = director.story.title;
-            director.prompt.text = "Space  컷신 건너뛰기";
+            director.prompt.text = "";
             director.filmCamera.transform.SetPositionAndRotation(director.shots[0].position, director.shots[0].rotation);
             for (float t = 0; t < 1.2f && !director.CinematicSkipRequested; t += Time.deltaTime)
             {
@@ -107,7 +107,7 @@ namespace DeliveryService.Mok
             director.objective.text = "";
             director.ammo.text = "";
             director.health.text = "";
-            director.prompt.text = "Space  컷신 건너뛰기";
+            director.prompt.text = "";
             var escapePerformance = director.GetComponent<PrologueEscapePerformance>();
             if (escapePerformance)
             {
@@ -126,7 +126,7 @@ namespace DeliveryService.Mok
             director.objective.text = "";
             director.ammo.text = "";
             director.health.text = "";
-            director.prompt.text = "Space  컷신 건너뛰기";
+            director.prompt.text = "";
             director.subtitle.text = "";
             for (float t = 0; t < 1; t += Time.deltaTime)
             {

@@ -53,7 +53,7 @@ public sealed class SpecialOrderMission : MonoBehaviour {
  void Set(Phase phase){State=phase;line=0;entered=Time.time;}
  void Notice(string text){subtitle.text=text;noticeUntil=Time.time+7;}
  string[] Lines=>State==Phase.Briefing?briefing:State==Phase.Approval?approval:ending;
- void ShowLine(){var lines=Lines;subtitle.text=(lines!=null&&line<lines.Length?lines[line]:"")+"\nF [다음 대사] / Space [건너뛰기]";}
+ void ShowLine(){var lines=Lines;subtitle.text=(lines!=null&&line<lines.Length?lines[line]:"")+"";}
  bool Near(Transform target){
   var p=broker.player;if(!p.CanAct||Vector3.Distance(p.transform.position,target.position)>interactionRange)return false;
   Vector3 from=p.View.transform.position,to=target.position+Vector3.up*1.1f;
@@ -91,7 +91,7 @@ public sealed class SpecialOrderMission : MonoBehaviour {
   if(Time.timeScale<=0)return;
   if(!Running){marker.gameObject.SetActive(false);if(Time.time>noticeUntil)ui.SetActive(false);return;}
   if(broker.player.HitsTaken>=3||broker.player.WaterRescueActive||PoliceControl.IsArrestInProgress){Fail("안전하게 납품하지 못했습니다.");return;}
-  if(PrologueKeyboard.Pressed(Key.F))Interact();if(PrologueKeyboard.Pressed(Key.Space))AdvanceDialogue(true);
+  if(InDialogue&&StoryCutscene.AutoAdvance(this,subtitle.text))AdvanceDialogue();else if(!InDialogue&&PrologueKeyboard.Pressed(Key.F))Interact();if(PrologueKeyboard.Pressed(Key.Space))AdvanceDialogue(true);
   if(State==Phase.Handover){float t=Mathf.Clamp01((Time.time-entered)/Mathf.Max(.3f,handoverSeconds));box.transform.position=Vector3.Lerp(boxStart,boxRest.position,Mathf.SmoothStep(0,1,t))+Vector3.up*Mathf.Sin(t*Mathf.PI)*.18f;box.transform.rotation=Quaternion.Slerp(boxRotation,boxRest.rotation,t);if(t>=1){approvalPaper.SetActive(true);Set(Phase.Approval);ShowLine();}}
   if(!InDialogue&&Time.time>noticeUntil)subtitle.text="";
   Transform target=State==Phase.Return||State==Phase.Debrief?kitchen.actor:attendant;

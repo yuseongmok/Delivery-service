@@ -49,7 +49,7 @@ public sealed class BrokerMission : MonoBehaviour {
   SetPhase(Phase.Conversation);ShowLine();return true;
  }
  bool VisibleBroker(){var from=player.View.transform.position;var to=broker.position+Vector3.up*1.2f;return !Physics.RaycastAll(from,(to-from).normalized,Vector3.Distance(from,to),~0,QueryTriggerInteraction.Ignore).Any(h=>!h.transform.IsChildOf(player.transform)&&!h.transform.IsChildOf(broker));}
- void ShowLine(){var lines=State==Phase.Conversation?meetingLines:endingLines;subtitle.text=lines!=null&&line<lines.Length?lines[line]+"\nF [다음 대사] / Space [건너뛰기]":"";}
+ void ShowLine(){StoryCutscene.ResetAutoAdvance(this);var lines=State==Phase.Conversation?meetingLines:endingLines;subtitle.text=lines!=null&&line<lines.Length?lines[line]+"":"";}
  public void AdvanceDialogue(bool skip=false){
   if(State!=Phase.Conversation&&State!=Phase.Debrief)return;if(Vector3.Distance(player.transform.position,broker.position)>5)return;
   var lines=State==Phase.Conversation?meetingLines:endingLines;line++;
@@ -74,7 +74,8 @@ public sealed class BrokerMission : MonoBehaviour {
   if(player.HitsTaken>=3||player.WaterRescueActive||PoliceControl.IsArrestInProgress){Fail("추격을 벗어나지 못했습니다.");return;}
   if(Time.time>messageUntil&&State!=Phase.Conversation&&State!=Phase.Debrief)subtitle.text="";
   if(player.CanAct){
-   if(PrologueKeyboard.Pressed(Key.F)){if(State==Phase.Find)Talk();else AdvanceDialogue();}
+   if(PrologueKeyboard.Pressed(Key.F)&&State==Phase.Find)Talk();
+   if((State==Phase.Conversation||State==Phase.Debrief)&&StoryCutscene.AutoAdvance(this,subtitle.text))AdvanceDialogue();
    if(PrologueKeyboard.Pressed(Key.Space))AdvanceDialogue(true);
   }
   if(State==Phase.Conversation||State==Phase.Debrief){if(!passenger||!passenger.IsRiding)FacePlayer();objective.text=State==Phase.Conversation?"실장에게 연락이 끊긴 사정 묻기":player.RiddenBike?"오토바이에서 내려 확보한 정보 확인하기":"확보한 정보 확인하기";}

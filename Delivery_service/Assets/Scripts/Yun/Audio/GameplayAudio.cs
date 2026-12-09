@@ -28,6 +28,8 @@ namespace DeliveryService.Yun.Audio
         public static SoundHandle FarewellTrack(SoundId id) => AudioManager.Instance ? AudioManager.Instance.Play(id) : SoundHandle.Invalid;
         public static SoundHandle StartShopDefenseMusic() => AudioManager.Instance ? AudioManager.Instance.Play(SoundId.ShopDefenseMusic) : SoundHandle.Invalid;
         public static SoundHandle StartShopArrivalMusic() => AudioManager.Instance ? AudioManager.Instance.Play(SoundId.ShopArrivalMusic) : SoundHandle.Invalid;
+        public static void SiegeM2Shot(GameObject host) => GunshotSound.Play(host,false,.78f);
+        public static SoundHandle SiegeConvoyEngine(Vector3 at) => AudioManager.Instance ? AudioManager.Instance.PlayAt(SoundId.VehicleEngineLoop,at) : SoundHandle.Invalid;
         public static void ShopDefenseWarning(){if(AudioManager.Instance)AudioManager.Instance.Play(SoundId.ShopDefenseWarning);}
         public static void RearEscapeDoor(Vector3 position){if(AudioManager.Instance)AudioManager.Instance.PlayAt(SoundId.RearEscapeDoor,position);}
         public static void AlleyShot(Vector3 position){if(AudioManager.Instance)AudioManager.Instance.PlayAt(SoundId.AlleyShot,position);}

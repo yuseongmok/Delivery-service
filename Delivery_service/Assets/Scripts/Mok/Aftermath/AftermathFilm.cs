@@ -71,7 +71,7 @@ namespace DeliveryService.Mok
             oldLock = Cursor.lockState; oldCursor = Cursor.visible;
             Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false;
             StoryCutscene.Enter(this);
-            // 오른쪽 아래는 공통 'F [다음 대사] / Space [건너뛰기]' 안내 자리이므로 일시 정지 안내는 왼쪽 아래로 옮긴다.
+            // 오른쪽 아래는 공통 '자동 진행 / Space [건너뛰기]' 안내 자리이므로 일시 정지 안내는 왼쪽 아래로 옮긴다.
             if (hint) { var r = hint.rectTransform; r.anchorMin = new Vector2(.03f, r.anchorMin.y); r.anchorMax = new Vector2(.5f, r.anchorMax.y); hint.alignment = TextAnchor.MiddleLeft; }
             if (autoStart) StartCoroutine(Play());
         }

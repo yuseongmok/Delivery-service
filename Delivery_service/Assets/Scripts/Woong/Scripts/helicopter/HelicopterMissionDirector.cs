@@ -373,7 +373,7 @@ namespace DeliveryService.Woong.Helicopter
                     if (playerRotorAudio != null) playerRotorAudio.Stop();
                     if (enemyRotorAudio != null) enemyRotorAudio.Stop();
                     Time.timeScale = 1f;
-                    SceneManager.LoadScene("GameEnding");
+                    DeliveryService.Yun.GameEndingCinematic.LoadStorySceneAfterBlack("GameEnding");
                     yield break;
                 }
                 if (playerHeli.IsDestroyed || playerHeli.IsChaseFailed)

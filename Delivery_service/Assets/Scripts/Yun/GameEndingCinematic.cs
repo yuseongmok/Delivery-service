@@ -51,6 +51,15 @@ namespace DeliveryService.Yun {
  if(UnityEditor.SessionState.GetBool("Yun.Ending.Capture",false)||UnityEditor.SessionState.GetBool("Yun.Ending.LobbyTest",false))return;
 #endif
  BeginFilm();}
+ // Only called after the outgoing cinematic has fully faded to black. No preload holds memory during gameplay.
+ public static bool LoadStorySceneAfterBlack(string scene){
+  double started=Time.realtimeSinceStartupAsDouble;var priority=Application.backgroundLoadingPriority;
+  bool accepted=DeliveryService.Woong.Ch4.Ch4AsyncSceneLoader.ActivatePreloadedOrLoad(scene,"다음 이야기","장면을 준비하고 있습니다",true,success=>{
+   Debug.Log("[StoryTransition] "+scene+" success="+success+" seconds="+(Time.realtimeSinceStartupAsDouble-started).ToString("F3")+" priorityRestored="+(Application.backgroundLoadingPriority==priority));
+  });
+  if(!accepted)Debug.LogError("[StoryTransition] Unable to start transition to "+scene);
+  return accepted;
+ }
  public void BeginFilm(){routine=StartCoroutine(Film());}
  // Called by the actual boss victory branch before the coastal scene is loaded.
  public static IEnumerator PursueDisabledHelicopter(EnemyHelicopterAI enemy,PlayerHelicopterController player,MonoBehaviour hud){

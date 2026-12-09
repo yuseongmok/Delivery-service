@@ -82738,6 +82738,7 @@ MonoBehaviour:
   forwardLean: 0
   lookTarget: {fileID: 0}
   lookWeight: 0
+  holdUpperBody: 0
 --- !u!95 &813224776
 Animator:
   serializedVersion: 7
@@ -154417,7 +154418,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 0
+  m_IsActive: 1
 --- !u!136 &1476977842
 CapsuleCollider:
   m_ObjectHideFlags: 0
