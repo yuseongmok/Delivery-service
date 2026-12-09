@@ -220,6 +220,8 @@ namespace DeliveryService.Yun.Audio
         FarewellParkFootstep = 951,
         SafehouseMusic = 952,
         SafehouseRoom = 953,
-        SafehouseDrip = 954
+        SafehouseDrip = 954,
+        EndingCrashImpact = 955,
+        EndingLanding = 956, EndingBirds = 957, EndingMusic = 958, EndingFire = 959, EndingSteps = 960, EndingShutter = 961
     }
 }

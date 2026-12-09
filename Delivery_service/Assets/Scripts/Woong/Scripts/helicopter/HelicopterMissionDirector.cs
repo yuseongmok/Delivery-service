@@ -362,6 +362,20 @@ namespace DeliveryService.Woong.Helicopter
             bool victoryBannerShown = false;
             while (true)
             {
+                // The ending owns the defeated helicopter before the legacy ocean crash starts.
+                if (enemyHeli.IsDead && Application.CanStreamedLevelBeLoaded("GameEnding"))
+                {
+                    playerHeli.ControlsLocked = true;
+                    enemyHeli.enabled = false;
+                    hud.SetObjective("격추 성공", "");
+                    yield return StartCoroutine(DeliveryService.Yun.GameEndingCinematic.PursueDisabledHelicopter(enemyHeli, playerHeli, hud));
+                    yield return StartCoroutine(hud.FadeOut(1.1f));
+                    if (playerRotorAudio != null) playerRotorAudio.Stop();
+                    if (enemyRotorAudio != null) enemyRotorAudio.Stop();
+                    Time.timeScale = 1f;
+                    SceneManager.LoadScene("GameEnding");
+                    yield break;
+                }
                 if (playerHeli.IsDestroyed || playerHeli.IsChaseFailed)
                 {
                     string failTitle = playerHeli.IsDestroyed ? "임무 실패 · 기체 파괴" : "임무 실패 · 추격 실패";

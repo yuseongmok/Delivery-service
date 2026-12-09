@@ -32,6 +32,9 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scripts/Woong/Scripts/helicopter/Helicopter.unity
     guid: 6c775db351c594b4e9f00076346c501d
+  - enabled: 1
+    path: Assets/Scenes/GameEnding.unity
+    guid: 837d04a348202c6469a4e71780112667
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
   m_UseUCBPForAssetBundles: 0

@@ -10,6 +10,18 @@ namespace DeliveryService.Yun.Audio
     [DisallowMultipleComponent]
     public sealed class GameplayAudio : MonoBehaviour
     {
+        public static SoundHandle EndingTrack(SoundId id) => AudioManager.Instance ? AudioManager.Instance.Play(id) : SoundHandle.Invalid;
+        public static void EndingCrashImpact(){if(AudioManager.Instance)AudioManager.Instance.Play(SoundId.EndingCrashImpact);}
+        public static AudioSource StartEndingRotor(GameObject host)
+        {
+            var source = host.AddComponent<AudioSource>();
+            source.clip = DeliveryService.Woong.Ch4.Ch4SharedAssets.RotorLoopClip;
+            source.loop = true;
+            source.playOnAwake = false;
+            source.volume = .2f;
+            source.Play();
+            return source;
+        }
         public static SoundHandle SafehouseSound(SoundId id) => AudioManager.Instance ? AudioManager.Instance.Play(id) : SoundHandle.Invalid;
         public static SoundHandle FarewellSound(SoundId id, Vector3 position) => AudioManager.Instance ? AudioManager.Instance.PlayAt(id, position) : SoundHandle.Invalid;
         // Cinematic score and subjective heartbeat use the library's 2D placement.
