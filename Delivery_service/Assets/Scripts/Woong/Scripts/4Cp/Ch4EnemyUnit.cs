@@ -1250,10 +1250,17 @@ namespace DeliveryService.Woong.Ch4
                 ? 1.85f
                 : (playerMotor != null && playerMotor.IsSprinting ? 1.45f : 1.0f);
 
+            bool intendedBlastHit = Random.value < Mathf.Lerp(0.55f, 0.25f, Mathf.InverseLerp(5f, 24f, dist)) / spreadMult;
+            Vector3 blastAim = playerAim;
+            if (!intendedBlastHit)
+            {
+                Vector3 side = Vector3.Cross(Vector3.up, (playerAim - origin).normalized).normalized;
+                blastAim += side * (Random.value < 0.5f ? -1f : 1f) * (1.2f + 1.55f * spreadMult);
+            }
             for (int i = 0; i < pellets; i++)
             {
                 Vector3 spreadOffset = Random.insideUnitSphere * (Mathf.Lerp(0.45f, 1.55f, Mathf.Clamp01(dist / 24f)) * spreadMult);
-                Vector3 dir = (playerAim + spreadOffset - origin).normalized;
+                Vector3 dir = (blastAim + spreadOffset - origin).normalized;
                 Vector3 end = origin + dir * maxRange;
 
                 if (TryRaycastIgnoringSelf(origin, dir, maxRange, out RaycastHit hit))
@@ -1280,7 +1287,7 @@ namespace DeliveryService.Woong.Ch4
                 PrologueTracer.Spawn(origin, end, new Color(1f, 0.52f, 0.15f));
             }
 
-            if (damagedPlayer && playerTf != null && !IsSegmentBlockedByWall(chestOrigin, GetPlayerTargetPoint(), playerTf, out _))
+            if (intendedBlastHit && damagedPlayer && playerTf != null && !IsSegmentBlockedByWall(chestOrigin, GetPlayerTargetPoint(), playerTf, out _))
             {
                 int dmg = dist < 9f ? 15 : 13;
                 Ch4CombatCoordinator.Instance?.PlayerVitality?.ReceiveDamage(dmg, (playerAim - origin).normalized, false);
@@ -1313,7 +1320,8 @@ namespace DeliveryService.Woong.Ch4
                                      && !IsSegmentBlockedByWall(origin, currentPlayerAim, playerTf, out _);
 
             // 플레이어가 달리기(Shift) 또는 슬라이드(Z) 중일 때 적 명중률을 추가로 크게 낮춘다.
-            float hitChance = baseHitChance;
+            float targetDistance = Vector3.Distance(origin, currentPlayerAim);
+            float hitChance = baseHitChance * Mathf.Lerp(1f, 0.55f, Mathf.InverseLerp(8f, 40f, targetDistance));
             float effectiveMissRadius = missRadius;
             if (playerMotor != null)
             {
@@ -1335,9 +1343,12 @@ namespace DeliveryService.Woong.Ch4
             }
 
             bool intendedHit = !isSuppressive && clearToLivePlayer && Random.value < hitChance;
-            Vector3 targetPoint = intendedHit
-                ? currentPlayerAim
-                : aimPos + transform.right * Random.Range(-effectiveMissRadius, effectiveMissRadius) + Vector3.up * Random.Range(-0.22f, 0.48f);
+            // Misses pass outside the player's body instead of rolling another accidental hit near the centre.
+            Vector3 lateral = Vector3.Cross(Vector3.up, (currentPlayerAim - origin).normalized).normalized;
+            float missSide = Random.value < 0.5f ? -1f : 1f;
+            Vector3 targetPoint = intendedHit ? currentPlayerAim
+                : currentPlayerAim + lateral * missSide * Random.Range(0.85f, Mathf.Max(1.2f, effectiveMissRadius * 1.5f))
+                  + Vector3.up * Random.Range(-0.15f, 0.4f);
 
             Vector3 dir = (targetPoint - origin).normalized;
             float dist = Vector3.Distance(origin, targetPoint) + 2f;
@@ -1383,7 +1394,7 @@ namespace DeliveryService.Woong.Ch4
             PrologueTracer.Spawn(origin, end, tracerColor);
 
             // 오직 벽/엄폐물 차폐가 없는 상태에서 실제로 플레이어에 도달한 탄환만 대미지 적용
-            if (actuallyHitPlayer && clearToLivePlayer)
+            if (intendedHit && actuallyHitPlayer && clearToLivePlayer)
             {
                 Ch4CombatCoordinator.Instance?.PlayerVitality?.ReceiveDamage(damage, dir, false);
             }
@@ -1788,6 +1799,7 @@ namespace DeliveryService.Woong.Ch4
 
             int dmg = IsAmbushVulnerable ? Mathf.Max(info.Damage, CurrentHealth) : info.Damage;
             CurrentHealth = Mathf.Max(0, CurrentHealth - dmg);
+            if (!info.IsMelee && info.Damage > 0) Ch4CombatCoordinator.Instance?.FlashBulletHit(transform);
 
             if (CurrentHealth <= 0)
             {

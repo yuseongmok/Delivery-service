@@ -5,7 +5,7 @@ using UnityEngine.InputSystem;
 namespace DeliveryService.Mok
 {
     [RequireComponent(typeof(Rigidbody))]
-    public sealed class PlayerHelicopterController : MonoBehaviour, IInteractable
+    public sealed partial class PlayerHelicopterController : MonoBehaviour, IInteractable
     {
         public static PlayerHelicopterController Current { get; private set; }
 
@@ -528,6 +528,7 @@ namespace DeliveryService.Mok
         public void TakeDamage(float dmg, bool fromMissile)
         {
             if (!IsPiloting || IsChaseFailed || IsDestroyed || ControlsLocked || DeveloperCheats.Invincible) return;
+            DeliveryService.Yun.Audio.GameplayAudio.HelicopterPlayerImpact();
             CurrentHealth = Mathf.Max(0f, CurrentHealth - dmg);
             damageFlashTimer = fromMissile ? 0.45f : 0.2f;
             cameraShakePower = Mathf.Max(cameraShakePower, fromMissile ? 0.7f : 0.25f);
@@ -580,14 +581,13 @@ namespace DeliveryService.Mok
                 currentSpreadBloom = Mathf.MoveTowards(currentSpreadBloom, 0f, bloomRecoverySpeed * Time.deltaTime);
             }
 
-            UpdateMouseFreeLook();
-            UpdateSpoolAndFlightInputs();
-            UpdateTurboBoostInput();
+            if (DoorGunnerMode) UpdateDoorGunner();
+            else { UpdateMouseFreeLook(); UpdateSpoolAndFlightInputs(); UpdateTurboBoostInput(); }
             UpdateFlareCountermeasure();
             UpdateIncomingRadarWarningBeep();
-            UpdateRightClickMissileLockAndFire();
+            if (!DoorGunnerMode) UpdateRightClickMissileLockAndFire();
             UpdateOverheatAndCooling();
-            UpdateGatlingWeapons();
+            if (!DoorGunnerMode) UpdateGatlingWeapons();
             UpdateChaseDistanceCheck();
         }
 
@@ -945,6 +945,7 @@ namespace DeliveryService.Mok
         private void LateUpdate()
         {
             if (!IsPiloting || helicopterCamera == null) return;
+            if (DoorGunnerMode) { UpdateDoorCamera(); if (Time.timeScale > 0 && !ControlsLocked && !DeliveryService.Woong.Ch4.Ch4SharedAssets.IsBlockingOverlayOpen()) { UpdateRightClickMissileLockAndFire(); UpdateGatlingWeapons(); } return; }
 
             Quaternion orbitRot = Quaternion.Euler(camOrbitPitch, currentYaw + camOrbitYaw, 0f);
             Vector3 pivot = transform.position + Vector3.up * 2.2f;
@@ -1251,12 +1252,13 @@ namespace DeliveryService.Mok
 
             if (mouse.leftButton.isPressed && Time.time >= nextFireTime)
             {
-                nextFireTime = Time.time + fireInterval;
+                nextFireTime = Time.time + (DoorGunnerMode ? doorShotInterval : fireInterval);
                 Transform homingRef = locked ? currentLockedTarget : null;
                 float homing = locked ? bulletMagnetismRate : 0f;
 
                 FireFromMuzzle(leftMuzzle, aimPoint, homingRef, homing);
-                FireFromMuzzle(rightMuzzle, aimPoint, homingRef, homing);
+                if (!DoorGunnerMode) FireFromMuzzle(rightMuzzle, aimPoint, homingRef, homing);
+                if(DoorGunnerMode) DoorShot();
                 OnGatlingFired?.Invoke();
 
                 currentSpreadBloom = Mathf.Min(gatlingMaxBloom, currentSpreadBloom + bloomPerShot);
@@ -1277,12 +1279,13 @@ namespace DeliveryService.Mok
             lockedOn = false;
             hasPredictedLead = false;
             currentLockedTarget = null;
+            if (DoorGunnerMode) return DoorAimPoint(out lockedOn);
 
             Vector3 camPos = helicopterCamera.transform.position;
             Vector3 camFwd = helicopterCamera.transform.forward;
 
             Vector3 heliFwd = transform.forward;
-            Vector3 fireAimDir = Vector3.Angle(heliFwd, camFwd) <= 40f
+            Vector3 fireAimDir = DoorGunnerMode || Vector3.Angle(heliFwd, camFwd) <= 40f
                 ? camFwd
                 : Vector3.RotateTowards(heliFwd, camFwd, 40f * Mathf.Deg2Rad, 0f);
 
@@ -1338,7 +1341,7 @@ namespace DeliveryService.Mok
             Vector3 spawnPos = muzzle != null ? muzzle.position : (transform.position + transform.forward * 2.5f);
             Vector3 baseDir = (targetPoint - spawnPos).normalized;
 
-            float totalSpread = gatlingBaseSpread + currentSpreadBloom;
+            float totalSpread = DoorGunnerMode ? 0f : gatlingBaseSpread + currentSpreadBloom;
             float spreadX = Random.Range(-totalSpread, totalSpread);
             float spreadY = Random.Range(-totalSpread, totalSpread);
             Vector3 fireDir = Quaternion.LookRotation(baseDir) * Quaternion.Euler(spreadX, spreadY, 0f) * Vector3.forward;
@@ -1347,13 +1350,14 @@ namespace DeliveryService.Mok
             {
                 GameObject obj = Instantiate(bulletPrefab, spawnPos, Quaternion.LookRotation(fireDir));
                 var proj = obj.GetComponent<HelicopterCombatProjectile>() ?? obj.AddComponent<HelicopterCombatProjectile>();
-                proj.Launch(fireDir, true, false, gatlingDamage, bulletSpeed, homingTarget, homingRate);
+                proj.Launch(fireDir, true, false, DoorGunnerMode ? doorShotDamage : gatlingDamage, bulletSpeed, homingTarget, homingRate);
             }
             else
             {
-                HelicopterCombatProjectile.SpawnFallback(spawnPos, fireDir, true, false, gatlingDamage, bulletSpeed, homingTarget, homingRate);
+                HelicopterCombatProjectile.SpawnFallback(spawnPos, fireDir, true, false, DoorGunnerMode ? doorShotDamage : gatlingDamage, bulletSpeed, homingTarget, homingRate);
             }
-            HelicopterCombatProjectile.SpawnMuzzleFlash(spawnPos, Quaternion.LookRotation(fireDir), new Color(1f, 0.88f, 0.36f), 0.72f);
+            if(DoorGunnerMode) DeliveryService.Yun.HelicopterBattleEffects.Muzzle(leftMuzzle);
+            else HelicopterCombatProjectile.SpawnMuzzleFlash(spawnPos, Quaternion.LookRotation(fireDir), new Color(1f, 0.78f, 0.26f), .72f);
         }
 
         private static Texture2D CreateRedArrowTexture()

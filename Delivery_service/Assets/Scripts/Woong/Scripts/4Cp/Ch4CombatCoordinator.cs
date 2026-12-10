@@ -6,7 +6,7 @@ namespace DeliveryService.Woong.Ch4
     /// <summary>
     /// 챕터 4 각 전투 파트별 적/중간보스 활성화, 생존 수 집계, 동시 사격 상한(페이싱), 엄폐물 배정을 담당한다.
     /// </summary>
-    public sealed class Ch4CombatCoordinator : MonoBehaviour
+    public sealed partial class Ch4CombatCoordinator : MonoBehaviour
     {
         public static Ch4CombatCoordinator Instance { get; private set; }
 

@@ -458,7 +458,7 @@ namespace DeliveryService.Mok
             };
 
             playerHeli?.NotifyMissileIncoming(warningText);
-            yield return new WaitForSeconds(0.55f);
+            yield return new WaitForSeconds(0.85f);
 
             if (IsDead || playerHeli == null) { isFiringPattern = false; yield break; }
 
@@ -609,6 +609,7 @@ namespace DeliveryService.Mok
 
         private void UpdateProgressiveDamageSmoke()
         {
+            if (GetComponent<DeliveryService.Yun.HelicopterBattleEffects>()) return;
             float hp = HealthRatio;
             if (hp > 0.72f) return;
 

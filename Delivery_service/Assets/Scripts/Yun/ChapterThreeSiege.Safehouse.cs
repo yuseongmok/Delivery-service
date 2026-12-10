@@ -30,7 +30,7 @@ namespace DeliveryService.Yun
                 if(!safehouseMuted.ContainsKey(source))safehouseMuted.Add(source,source.mute);source.mute=true;
             }
         }
-        void EndSafehouseAudio(){safehouseMusic.Stop();safehouseRoom.Stop();safehouseDripSound.Stop();foreach(var pair in safehouseMuted)if(pair.Key)pair.Key.mute=pair.Value;safehouseMuted.Clear();}
+        void EndSafehouseAudio(){if(!ChapterFourArrivalPending){departureCity.Stop();departureCity=SoundHandle.Invalid;}safehouseMusic.Stop();safehouseRoom.Stop();safehouseDripSound.Stop();foreach(var pair in safehouseMuted)if(pair.Key)pair.Key.mute=pair.Value;safehouseMuted.Clear();}
         bool safehousePhonePlaced;
         int safehouseCameraMask;
         bool safehouseMaskCaptured;
@@ -120,12 +120,13 @@ namespace DeliveryService.Yun
             for(float t=0;t<.7f&&!FarewellSkip();t+=Time.deltaTime){float f=Mathf.SmoothStep(0,1,t/.7f);safehouseManager.reach=1-f;safehouseManager.forwardLean=16*(1-f);yield return null;}safehouseManager.reach=0;safehouseManager.forwardLean=0;
             subtitle.text="";
             for(int i=2;i<safehousePlan.Length;i++)yield return SafehouseLine(safehousePlan[i],safehouseDialogueSeconds);
-            yield return FarewellBeat(.6f);
+            yield return SafehouseDeparture();
             safehouseAudioEnding=true;
             yield return SafehouseFade(true,1.5f);
+            CloseDepartureDoor();
             safehouseMusic.Stop();safehouseRoom.Stop();safehouseDripSound.Stop();
-            safehouseTitle.text=safehouseChapterCard;safehouseTitle.gameObject.SetActive(true);
-            yield return FarewellBeat(3);
+            safehouseTitle.text=safehouseChapterCard;safehouseTitle.gameObject.SetActive(false);
+            yield return FarewellBeat(.7f);
             safehouseTitle.gameObject.SetActive(false);
             subtitle.text="";safehouseRoot.SetActive(false);SafehouseRunning=false;EndSafehouseAudio();SafehouseFinished=true;
         }

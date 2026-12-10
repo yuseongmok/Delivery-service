@@ -10,7 +10,7 @@ namespace DeliveryService.Woong.Ch4
     /// JJinCity의 CompactHUD / StoryObjectiveCard와 동일한 비주얼 언어(둥근 다크 슬레이트 카드,
     /// 오렌지 아이콘·슬림 게이지 바, 크림색 BMJUA 주아체)로 통일한다.
     /// </summary>
-    public sealed class Ch4HudUI : MonoBehaviour
+    public sealed partial class Ch4HudUI : MonoBehaviour
     {
         // JJinCity CompactHUD / StoryObjectiveCard 공용 컬러 팔레트
         private static readonly Color CardBg = new Color(0.055f, 0.10f, 0.15f, 0.86f);
@@ -587,7 +587,8 @@ namespace DeliveryService.Woong.Ch4
             slideCooldownFill.raycastTarget = false;
 
             // 하단 간결 조작 안내
-            playerActionHintText = MakeText(card, "ActionHints", new Vector2(16f, -104f), new Vector2(316f, 22f), bodyFont, 14, MutedCream, TextAnchor.MiddleLeft);
+            BuildBulletTimeRow(card, font);
+            playerActionHintText = MakeText(card, "ActionHints", new Vector2(16f, -148f), new Vector2(316f, 22f), bodyFont, 14, MutedCream, TextAnchor.MiddleLeft);
             playerActionHintText.supportRichText = true;
             playerActionHintText.text = "[Shift+Z] 슬라이드  ·  [Q/E] 피킹  ·  [Ctrl] 앉기";
         }
@@ -768,6 +769,7 @@ namespace DeliveryService.Woong.Ch4
             UpdateAmbushGuardMarkers();
             UpdateBossBar();
             UpdatePlayerStatus();
+            UpdateBulletTimeRow();
             UpdateWeaponStatus();
             UpdateHitmarkerAndVignette();
         }
@@ -1068,7 +1070,7 @@ namespace DeliveryService.Woong.Ch4
 
             if (crosshairRoot != null)
             {
-                crosshairRoot.SetActive(playerWeapon.IsWeaponDrawn && (playerMotor == null || !playerMotor.ControlLocked));
+                crosshairRoot.SetActive(!playerWeapon.SniperScopeVisible && playerWeapon.IsWeaponDrawn && (playerMotor == null || !playerMotor.ControlLocked));
             }
 
             if (!playerWeapon.IsWeaponDrawn)
@@ -1088,6 +1090,7 @@ namespace DeliveryService.Woong.Ch4
                 return;
             }
 
+            if (playerWeapon.IsChapterThreeGun) { UpdateRifleHud(); return; }
             weaponHolsterHintText.text = "[X] 무기 넣기";
 
             if (playerWeapon.SelectedWeapon == WeaponKind.Gatling)

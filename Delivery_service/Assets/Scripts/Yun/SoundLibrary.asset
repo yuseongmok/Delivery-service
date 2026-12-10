@@ -1321,3 +1321,51 @@ MonoBehaviour:
     spatialMode: 1
     minDistance: 8
     maxDistance: 75
+  - id: 966
+    category: 0
+    clips:
+    - {fileID: 8300000, guid: 8c5efb80b30aefb4eb1a201460abf297, type: 3}
+    volume: 0.48
+    pitchRange: {x: 1, y: 1}
+    loop: 1
+    startSeconds: 0
+    durationSeconds: 0
+    spatialMode: 0
+    minDistance: 35
+    maxDistance: 260
+  - id: 967
+    category: 1
+    clips:
+    - {fileID: 8300000, guid: 8c170d05e327f124dbdb68692a5c9f6b, type: 3}
+    volume: 0.42
+    pitchRange: {x: 1, y: 1}
+    loop: 0
+    startSeconds: 0
+    durationSeconds: 0
+    spatialMode: 1
+    minDistance: 35
+    maxDistance: 260
+  - id: 968
+    category: 1
+    clips:
+    - {fileID: 8300000, guid: 81d66517dfbfd614fb3e247c189a32d3, type: 3}
+    volume: 0.42
+    pitchRange: {x: 1, y: 1}
+    loop: 0
+    startSeconds: 0
+    durationSeconds: 0
+    spatialMode: 1
+    minDistance: 35
+    maxDistance: 260
+  - id: 969
+    category: 1
+    clips:
+    - {fileID: 8300000, guid: b2423096142e3b841a571cf6059203e0, type: 3}
+    volume: 0.3
+    pitchRange: {x: 1, y: 1}
+    loop: 0
+    startSeconds: 0
+    durationSeconds: 0
+    spatialMode: 0
+    minDistance: 35
+    maxDistance: 260

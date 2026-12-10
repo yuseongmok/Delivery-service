@@ -34,12 +34,20 @@ namespace DeliveryService.Yun.Audio
             if(phase == YamajakiCaptivityMission.Phase.Chase) return SoundId.CaptivityTension;
             return SoundId.CaptivityTension;
         }
+        public static SoundHandle StartHelicopterMusic() => AudioManager.Instance ? AudioManager.Instance.Play(SoundId.HelicopterBossMusic) : SoundHandle.Invalid;
+        static float nextHelicopterHit, nextHelicopterBuilding, nextHelicopterMissile;
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetHelicopterAudio() { nextHelicopterHit=nextHelicopterBuilding=nextHelicopterMissile=0; }
+        public static void HelicopterPlayerImpact(){if(Time.unscaledTime<nextHelicopterHit)return;nextHelicopterHit=Time.unscaledTime+.25f;if(AudioManager.Instance)AudioManager.Instance.Play(SoundId.HelicopterPlayerHit);}
+        public static void HelicopterBlast(Vector3 position,bool building){float now=Time.unscaledTime;if(building){if(now<nextHelicopterBuilding)return;nextHelicopterBuilding=now+.12f;}else{if(now<nextHelicopterMissile)return;nextHelicopterMissile=now+.08f;}if(AudioManager.Instance)AudioManager.Instance.PlayAt(building?SoundId.HelicopterBuildingBlast:SoundId.HelicopterMissileBlast,position);}
+        public static SoundHandle StartChapterFourCombatMusic() => AudioManager.Instance ? AudioManager.Instance.Play(SoundId.ShopDefenseMusic) : SoundHandle.Invalid;
         public static SoundHandle StartShopDefenseMusic() => AudioManager.Instance ? AudioManager.Instance.Play(SoundId.ShopDefenseMusic) : SoundHandle.Invalid;
         public static SoundHandle StartShopArrivalMusic() => AudioManager.Instance ? AudioManager.Instance.Play(SoundId.ShopArrivalMusic) : SoundHandle.Invalid;
         public static SoundHandle SiegeAssaultEngine(Transform car)=>AudioManager.Instance?AudioManager.Instance.PlayFollow(SoundId.VehicleEngineLoop,car):SoundHandle.Invalid;
         public static void SiegeVehicleExplosion(Vector3 at){if(AudioManager.Instance)AudioManager.Instance.PlayAt(SoundId.SiegeVehicleExplosion,at);}
         public static void SiegeEmptyBelt(){if(AudioManager.Instance)AudioManager.Instance.Play(SoundId.FarewellDryFire);}
         public static void M107Shot(){if(AudioManager.Instance)AudioManager.Instance.Play(SoundId.FarewellFinalShot);}
+        public static void HelicopterM2Shot(GameObject host){if(AudioManager.Instance){var shot=AudioManager.Instance.Play(SoundId.FarewellFinalShot);shot.SetPitch(.76f);shot.SetVolume(.85f);}else GunshotSound.Play(host,false,.65f);}
         public static void SiegeM2Shot(GameObject host) => GunshotSound.Play(host,false,.78f);
         public static SoundHandle SiegeConvoyEngine(Vector3 at) => AudioManager.Instance ? AudioManager.Instance.PlayAt(SoundId.VehicleEngineLoop,at) : SoundHandle.Invalid;
         public static void ShopDefenseWarning(){if(AudioManager.Instance)AudioManager.Instance.Play(SoundId.ShopDefenseWarning);}

@@ -369,7 +369,8 @@ namespace DeliveryService.Woong.Ch4
             if (Cursor.lockState != CursorLockMode.Locked) return;
 
             Vector2 look = Ch4Input.LookDelta();
-            float sens = mouseSensitivity * Ch4Input.SettingsMouseSensitivity();
+            float zoomSensitivity = weaponController != null && weaponController.SelectedWeapon == WeaponKind.M107 ? Mathf.Lerp(1f, 0.22f, AimBlend) : Mathf.Lerp(1f, 0.65f, AimBlend);
+            float sens = mouseSensitivity * Ch4Input.SettingsMouseSensitivity() * zoomSensitivity;
             // 슬로우 모션(Time.timeScale < 1)에서도 부드럽게 조준 가능하도록 보정
             float scale = Time.timeScale < 0.95f ? 0.9f : 1f;
 

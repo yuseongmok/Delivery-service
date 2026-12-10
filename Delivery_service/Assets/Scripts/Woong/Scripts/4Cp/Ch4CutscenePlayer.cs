@@ -14,7 +14,7 @@ namespace DeliveryService.Woong.Ch4
     /// - 대사 종료 시 레터박스와 자막·안내를 함께 숨긴다.
     /// - Space 건너뛰기 시에도 남은 연출 비트 콜백을 누락 없이 반영해 스토리 상태를 보존한다.
     /// </summary>
-    public sealed class Ch4CutscenePlayer : MonoBehaviour
+    public sealed partial class Ch4CutscenePlayer : MonoBehaviour
     {
         [Header("연출 카메라 (비우면 자동 생성)")]
         public Camera cutsceneCamera;
@@ -194,6 +194,7 @@ namespace DeliveryService.Woong.Ch4
             bodyText.raycastTarget = false;
             AddShadow(bodyRect.gameObject);
 
+            dialoguePushActive = false;
             subtitleRoot.SetActive(false);
 
             // 우측 하단 조작 안내: 자동 진행 / Space [건너뛰기]
@@ -368,7 +369,7 @@ namespace DeliveryService.Woong.Ch4
             WasSkipped = false;
             SetLetterbox(true);
             subtitleRoot.SetActive(true);
-            controlsHintRoot.SetActive(true);
+            controlsHintRoot.SetActive(false);
 
             string activeHeader = "";
 
@@ -388,26 +389,27 @@ namespace DeliveryService.Woong.Ch4
                     onBeat?.Invoke(line.beatTag, false);
                 }
 
-                string fullText = line.text ?? "";
+                string fullText = ChapterOneLine(line);
+                BeginChapterOneShot(line, lockAsCutscene);
                 string speaker = line.speaker ?? "";
                 bool isNarration = speaker.Contains("상황");
-                bool useBlips = enableElectronicVoiceBlip && voiceBlipVolume > 0.01f && (!isNarration || playBlipForNarration);
+                bool useBlips = false; // Chapter 1 presents complete sentences without synthetic typing audio.
                 bool useRadioTone = speaker.Contains("무전") || speaker.Contains("실장") || speaker.Contains("조종사");
                 float speakerBasePitch = ResolveSpeakerVoicePitch(speaker);
 
-                int totalLen = fullText.Length;
+                int totalLen = (line.text ?? "").Length;
                 int revealed = 0;
                 float charAccum = 0f;
                 float punctPause = 0f;
                 float nextBlipAt = 0f;
-                bool typingFinished = totalLen == 0;
+                bool typingFinished = true;
                 bodyText.text = typingFinished ? fullText : "";
 
                 float estimatedTypeDur = totalLen / Mathf.Max(8f, typewriterCharsPerSecond);
                 float configuredAuto = line.autoAdvanceSeconds > 0.5f
                     ? line.autoAdvanceSeconds
                     : Mathf.Clamp(2.8f + totalLen * 0.065f, 3.4f, 8.5f);
-                float autoSeconds = Mathf.Max(configuredAuto, estimatedTypeDur + 1.85f);
+                float autoSeconds = Mathf.Max(line.autoAdvanceSeconds, StoryCutscene.ReadingSeconds(line.text));
 
                 float shownAt = Time.unscaledTime;
                 float elapsed = 0f;
@@ -516,6 +518,7 @@ namespace DeliveryService.Woong.Ch4
             }
 
             // 자막 및 안내 숨김 (레터박스는 keepLetterboxAfter가 false면 함께 숨김)
+            dialoguePushActive = false;
             subtitleRoot.SetActive(false);
             controlsHintRoot.SetActive(false);
             locationBadgeRoot.SetActive(false);
@@ -536,6 +539,7 @@ namespace DeliveryService.Woong.Ch4
 
         public void EndCutsceneOverlay()
         {
+            dialoguePushActive = false;
             subtitleRoot.SetActive(false);
             controlsHintRoot.SetActive(false);
             locationBadgeRoot.SetActive(false);
@@ -552,31 +556,7 @@ namespace DeliveryService.Woong.Ch4
 
         private void DisplayLineHeaderAndStyle(Ch4DialogueLine line)
         {
-            string speaker = line.speaker ?? "";
-            speakerText.text = speaker;
-
-            if (speaker.Contains("무전") || speaker.Contains("실장") || speaker.Contains("조종사"))
-            {
-                speakerText.color = new Color(0.45f, 0.88f, 1f);
-            }
-            else if (speaker.Contains("박진웅") || speaker.Contains("김평오"))
-            {
-                speakerText.color = new Color(1f, 0.36f, 0.32f);
-            }
-            else if (speaker.Contains("야마자키") || speaker.Contains("두목") || speaker.Contains("경비"))
-            {
-                speakerText.color = new Color(1f, 0.72f, 0.28f);
-            }
-            else if (speaker.Contains("상황"))
-            {
-                speakerText.color = new Color(0.76f, 0.82f, 0.90f);
-            }
-            else
-            {
-                speakerText.color = new Color(0.95f, 0.95f, 0.95f);
-            }
-
-            bodyText.color = speaker.Contains("상황") ? new Color(0.86f, 0.89f, 0.94f) : Color.white;
+            ApplyChapterOneSubtitleLayout();
         }
 
         private void PlayVoiceBlip(float basePitch, bool radioTone, bool isNarration, char ch)
@@ -635,12 +615,12 @@ namespace DeliveryService.Woong.Ch4
                         Mathf.Sin(Time.unscaledTime * 68f) * amt * 0.12f,
                         Mathf.Cos(Time.unscaledTime * 79f) * amt * 0.12f,
                         0f);
-                    cutsceneCamera.transform.SetPositionAndRotation(cameraAnchorPos + shakeOffset, cameraAnchorRot);
+                    cutsceneCamera.transform.SetPositionAndRotation(cameraAnchorPos + ChapterOneCameraOffset() + shakeOffset, cameraAnchorRot);
                 }
                 else
                 {
                     cameraShakeIntensity = 0f;
-                    cutsceneCamera.transform.SetPositionAndRotation(cameraAnchorPos, cameraAnchorRot);
+                    cutsceneCamera.transform.SetPositionAndRotation(cameraAnchorPos + ChapterOneCameraOffset(), cameraAnchorRot);
                 }
             }
         }

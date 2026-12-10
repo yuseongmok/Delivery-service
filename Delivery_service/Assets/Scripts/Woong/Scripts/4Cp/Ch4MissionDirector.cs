@@ -298,23 +298,23 @@ namespace DeliveryService.Woong.Ch4
             parkHeliEscapeLines = new[]
             {
                 new Ch4DialogueLine("상황", "박진웅을 태운 헬기가 회담장을 벗어난다.", "", 3.8f, "Scene04_ParkHeliTakeoff"),
-                new Ch4DialogueLine("플레이어", "실장. 헬기 어디야.", "", 3.2f),
-                new Ch4DialogueLine("실장 [무전]", "아직 착륙하지 못했어 아직 못 내려. 그쪽부터 정리해야 해!", "", 4.4f)
+                new Ch4DialogueLine("플레이어", "젠장… 저걸 어떻게 쫓아가…", "", 3.2f),
+                new Ch4DialogueLine("실장 [무전]", "일단 살아남아. 아직 끝난 거 아니야.", "", 4.4f)
             };
 
             midBossIntroLines = CreateDefaultMidBossIntroLines();
 
             allyHeliArrivalRadioLines = new[]
             {
-                new Ch4DialogueLine("조종사 [무전]", "내려갑니다. 이쪽으로 와요!", "", 3.6f)
+                new Ch4DialogueLine("실장 [무전]", "포기하긴 아직 일러. 어서 타!", "", 3.6f)
             };
 
             allyHeliBoardingLines = new[]
             {
                 new Ch4DialogueLine("상황", "확보한 착륙 구역에 헬기가 내려온다. 플레이어가 탑승한다.", "", 3.8f),
-                new Ch4DialogueLine("조종사", "빠져나갑니다. 앉아요!", "", 3.2f),
-                new Ch4DialogueLine("플레이어", "아니요. 저 헬기 따라가요.", "", 3.2f),
-                new Ch4DialogueLine("조종사", "가까이 붙일 테니까 앞에 있는 장비 잡아요!", "", 3.8f)
+                new Ch4DialogueLine("실장", "어서 타. 여기서 빠져나가자!", "", 3.2f),
+                new Ch4DialogueLine("플레이어", "아니. 저 헬기 따라가.", "", 3.2f),
+                new Ch4DialogueLine("실장", "알았어. 조종은 내가 할게. 넌 옆문 기총 잡아!", "", 3.8f)
             };
         }
 
@@ -348,8 +348,9 @@ namespace DeliveryService.Woong.Ch4
 
             // 화면 페이드인으로 자연스럽게 시작
             cutscenePlayer.SetBlackImmediate(1f);
-            playerMotor.SetControlLocked(false);
-            yield return StartCoroutine(cutscenePlayer.FadeIn(0.8f));
+            if (DeliveryService.Yun.ChapterThreeSiege.ChapterFourArrivalPending)
+                yield return DeliveryService.Yun.ChapterThreeSiege.PlayChapterFourArrival(playerMotor, cutscenePlayer, entranceDestinationPoint);
+            else { playerMotor.SetControlLocked(false); yield return StartCoroutine(cutscenePlayer.FadeIn(0.8f)); }
 
             // 1단계: 회담장 입구까지 이동
             yield return StartCoroutine(Phase_ApproachEntrance());
@@ -1558,7 +1559,7 @@ namespace DeliveryService.Woong.Ch4
             // 조종사 무전: "내려갑니다. 이쪽으로 와요!"
             playerMotor.SetControlLocked(true);
             playerWeapon.WeaponsLocked = true;
-            yield return StartCoroutine(cutscenePlayer.PlayDialogueSequence(allyHeliArrivalRadioLines, null, keepLetterboxAfter: false));
+            yield return StartCoroutine(cutscenePlayer.PlayDialogueSequence(new[]{new Ch4DialogueLine("플레이어", "젠장… 저걸 어떻게 쫓아가…")}, null, keepLetterboxAfter: true));
 
             // 아군 헬기 착륙 연출
             Transform landTf = allyHeliLandingPoint != null ? allyHeliLandingPoint : scene04HelipadTriggerPoint;
@@ -1567,14 +1568,19 @@ namespace DeliveryService.Woong.Ch4
 
             allyHeliInstance = heliSequence.SpawnOrBindHelicopter(allyRescueHeliPrefab, landPos + Vector3.up * 35f, landRot, "Ch4_AllyRescueHeli");
             StartCoroutine(heliSequence.PlayAllyDescendToPad(allyHeliInstance.transform, landPos, landRot, 34f, 24f, 4.2f));
+            Vector3 revealView=playerMotor.PlayerCamera.transform.position;
+            cutscenePlayer.ActivateCutsceneCamera(playerMotor.PlayerCamera,revealView,Quaternion.LookRotation(allyHeliInstance.transform.position-revealView),58);
+            float revealTime=0;while(revealTime<4.3f){revealTime+=Time.deltaTime;cutscenePlayer.LookCutsceneCameraAt(allyHeliInstance.transform.position);yield return null;}
+            yield return StartCoroutine(cutscenePlayer.PlayDialogueSequence(allyHeliArrivalRadioLines,null,keepLetterboxAfter:false));
+            cutscenePlayer.RestorePlayerCamera();
 
             // 플레이어가 탑승 지점으로 이동해 [F] 상호작용
             playerMotor.SetControlLocked(false);
             playerWeapon.WeaponsLocked = false;
 
             Transform boardTf = boardingInteractPoint != null ? boardingInteractPoint : landTf;
-            hud.SetObjective("착륙 구역 확보 완료", "아군 헬기 탑승 지점으로 이동해 [F] 키로 탑승하세요.");
-            if (boardTf != null) hud.SetWaypoint(boardTf, "아군 헬기 탑승", Vector3.up * 2.2f);
+            hud.SetObjective("착륙 구역 확보 완료", "실장의 헬기 탑승 지점으로 이동해 [F] 키로 탑승하세요.");
+            if (boardTf != null) hud.SetWaypoint(boardTf, "실장의 헬기 탑승", Vector3.up * 2.2f);
 
             while (boardTf != null)
             {
@@ -1628,24 +1634,7 @@ namespace DeliveryService.Woong.Ch4
                 Ch4AsyncSceneLoader.PreloadScene(targetScene);
             }
 
-            // 헬리콥터가 플레이어 최초 스폰 방향의 하늘쪽으로 날아가는 엔딩 샷
-            if (allyHeliFlyawayCameraAnchor != null)
-            {
-                cutscenePlayer.MoveCutsceneCamera(allyHeliFlyawayCameraAnchor.position, allyHeliFlyawayCameraAnchor.rotation, 54f);
-            }
-
-            if (allyHeliInstance != null)
-            {
-                yield return StartCoroutine(heliSequence.PlayAllyFlyawayTowardSpawnSky(
-                    allyHeliInstance.transform,
-                    landPos,
-                    initialPlayerSpawnPos,
-                    flyawaySkyAltitude,
-                    flyawayDistance,
-                    flyawayDuration,
-                    cutscenePlayer));
-            }
-
+            // Continue in the gunner seat from this same landing pad, without a second flyaway.
             yield return StartCoroutine(cutscenePlayer.FadeOut(1.1f));
             cutscenePlayer.EndCutsceneOverlay();
             cutscenePlayer.SetBlackImmediate(1f);

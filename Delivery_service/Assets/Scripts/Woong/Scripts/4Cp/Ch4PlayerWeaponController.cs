@@ -9,17 +9,14 @@ using UnityEngine.InputSystem;
 namespace DeliveryService.Woong.Ch4
 {
     /// <summary>
-    /// 챕터 4 전용 플레이어 무기 컨트롤러.
-    /// - ChapterThreeArmsMission에서 획득한 무기를 자동 로드하며, 챕터 3을 건너뛴 단독 테스트 시 기본 게틀링건으로 설정된다.
-    /// - X 키: 빈손 ↔ 챕터 3 무기 토글 (빈손일 때는 무기 이동속도 버프/디버프가 모두 해제된다).
-    /// - 권총 장착 시: 이동속도 버프, 정밀 단발 사격, R 재장전.
-    /// - 게틀링건 장착 시: 이동속도 디버프, 강력한 연사 화력, 강한 반동 + 진동 화면 흔들림 + 과열 쿨다운 시스템.
-    /// - 슬로우 모션 구간에서도 원활히 조준·발사할 수 있도록 unscaled 연사 타이밍을 지원한다.
+    /// Chapter 4 uses the Chapter 3 M107 / M249 loadout (Yun/ChapterFourWeapons.cs).
+    /// Number keys and wheel switch weapons; empty magazines reload from unlimited reserve.
+    /// Existing mission locks, slow-motion timing and Chapter 4 damage interfaces remain shared.
     /// </summary>
-    public sealed class Ch4PlayerWeaponController : MonoBehaviour
+    public sealed partial class Ch4PlayerWeaponController : MonoBehaviour
     {
         [Header("챕터 3 무기 연동 / 테스트 설정")]
-        [Tooltip("AutoFromChapter3: 챕터 3 획득 무기 사용 (미획득/단독 테스트 시 게틀링건 자동 선택)")]
+        [Tooltip("이전 씬 데이터 호환용. 현재 4챕터에서는 M107 / M249를 모두 지급합니다.")]
         public Ch4WeaponChoiceOverride weaponChoiceOverride = Ch4WeaponChoiceOverride.AutoFromChapter3;
 
         [Header("무기별 이동속도 버프/디버프 (무기를 손에 들고 있을 때만 적용)")]
@@ -112,28 +109,8 @@ namespace DeliveryService.Woong.Ch4
 
         public void ResolveWeaponFromChapterThree()
         {
-            if (weaponChoiceOverride == Ch4WeaponChoiceOverride.ForcePistol)
-            {
-                SelectedWeapon = WeaponKind.Pistol;
-            }
-            else if (weaponChoiceOverride == Ch4WeaponChoiceOverride.ForceGatling)
-            {
-                SelectedWeapon = WeaponKind.Gatling;
-            }
-            else
-            {
-                WeaponKind? ch3Weapon = ChapterThreeArmsMission.PurchasedWeapon;
-                if (ch3Weapon.HasValue && (ch3Weapon.Value == WeaponKind.Pistol || ch3Weapon.Value == WeaponKind.Gatling))
-                {
-                    SelectedWeapon = ch3Weapon.Value;
-                }
-                else
-                {
-                    // 3챕터를 건너뛰고 4챕터에서 바로 테스트할 때는 게틀링건 기본 적용
-                    SelectedWeapon = WeaponKind.Gatling;
-                }
-            }
-
+            SelectedWeapon = WeaponKind.M249;
+            rifleAmmo = 10; machineAmmo = 100;
             PistolAmmo = pistolMagazineSize;
             GatlingHeat = 0f;
             IsOverheated = false;
@@ -163,6 +140,7 @@ namespace DeliveryService.Woong.Ch4
             IsReloading = false;
             ReloadProgress = 0f;
             PistolAmmo = pistolMagazineSize;
+            rifleAmmo=10; machineAmmo=100; switchingUntil=0;
             GatlingHeat = 0f;
             IsOverheated = false;
             overheatTimer = 0f;
@@ -197,7 +175,8 @@ namespace DeliveryService.Woong.Ch4
             }
 
             GameObject prefab = null;
-            if (Ch4WeaponPrefabLibrary.Instance != null)
+            if (IsChapterThreeGun) prefab = WeaponCatalog.Model(SelectedWeapon);
+            if (!IsChapterThreeGun && Ch4WeaponPrefabLibrary.Instance != null)
             {
                 prefab = SelectedWeapon == WeaponKind.Gatling
                     ? Ch4WeaponPrefabLibrary.Instance.playerGatlingPrefabOverride
@@ -226,7 +205,12 @@ namespace DeliveryService.Woong.Ch4
             foreach (var rb in heldModel.GetComponentsInChildren<Rigidbody>(true)) Destroy(rb);
             foreach (var tr in heldModel.GetComponentsInChildren<Transform>(true)) tr.gameObject.layer = 2; // Ignore Raycast
 
-            if (SelectedWeapon == WeaponKind.Gatling)
+            if (IsChapterThreeGun)
+            {
+                restPosition = new Vector3(.22f,-.24f,.25f); restRotation = Quaternion.identity;
+                muzzleLocal = ComputeForwardMuzzle(heldModel,Vector3.forward); barrelSpinner=null;
+            }
+            else if (SelectedWeapon == WeaponKind.Gatling)
             {
                 restPosition = new Vector3(0.30f, -0.44f, 0.34f);
                 restRotation = Quaternion.Euler(-2f, -6f, 0f);
@@ -304,9 +288,11 @@ namespace DeliveryService.Woong.Ch4
             float now = weaponClock;
 
             UpdateGatlingCooling(dt, now);
-            UpdateHeldVisual(dt, now);
+            if (IsChapterThreeGun) UpdateRifleVisual(dt, now); else UpdateHeldVisual(dt, now);
 
             if (WeaponsLocked || motor == null || motor.ControlLocked) return;
+
+            if (IsChapterThreeGun) { UpdateRifleInput(now); return; }
 
             // X 키: 빈손 ↔ 무기 꺼내기 토글 (슬로우 모션 암살 중에는 실수로 넣지 않도록 제한)
             if (!AllowUnscaledSlowMoFire && Ch4Input.KeyPressed(Key.X, KeyCode.X))

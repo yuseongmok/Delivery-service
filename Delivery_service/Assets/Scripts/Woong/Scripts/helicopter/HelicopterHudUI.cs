@@ -233,7 +233,7 @@ namespace DeliveryService.Woong.Helicopter
             WasSkipped = false;
             letterboxActive = true;
             subtitleRoot.SetActive(true);
-            controlsHintRoot.SetActive(true);
+            controlsHintRoot.SetActive(false);
 
             string activeHeader = "";
 
@@ -246,25 +246,25 @@ namespace DeliveryService.Woong.Helicopter
                 if (showLoc) locationHeaderText.text = activeHeader;
 
                 string speaker = line.speaker ?? "";
-                string fullText = line.text ?? "";
-                speakerText.text = speaker;
+                string fullText = StorySpeakerColors.Format(speaker.Replace(" [무전]", "") + ": " + GameDialogue.Resolve(line.text ?? ""));
+                speakerText.gameObject.SetActive(false);
                 speakerText.color = ResolveSpeakerColor(speaker);
-                bodyText.color = speaker.Contains("상황") ? MutedCream : Cream;
+                bodyText.color = Color.white; bodyText.supportRichText=true; StorySpeakerColors.ApplySize(bodyText);
 
                 bool isNarration = speaker.Contains("상황");
                 bool useRadio = speaker.Contains("무전") || speaker.Contains("실장") || speaker.Contains("조종사");
                 float basePitch = ResolveLowVoicePitch(speaker);
 
-                int totalLen = fullText.Length;
+                int totalLen = (line.text ?? "").Length;
                 int revealed = 0;
                 float charAccum = 0f;
                 float punctPause = 0f;
                 float nextBlipAt = 0f;
-                bool typingDone = totalLen == 0;
+                bool typingDone = true;
                 bodyText.text = typingDone ? fullText : "";
 
                 float typeDur = totalLen / 26f;
-                float autoSec = Mathf.Max(line.autoAdvanceSeconds > 0.5f ? line.autoAdvanceSeconds : Mathf.Clamp(2.8f + totalLen * 0.065f, 3.2f, 7.5f), typeDur + 1.6f);
+                float autoSec = Mathf.Max(line.autoAdvanceSeconds, StoryCutscene.ReadingSeconds(line.text));
                 float shownAt = Time.unscaledTime;
                 float elapsed = 0f;
 
@@ -578,7 +578,7 @@ namespace DeliveryService.Woong.Helicopter
             rpmBarFill.raycastTarget = false;
 
             var hint = MakeText(card, "FlightHint", new Vector2(16f, -104f), new Vector2(350f, 22f), bodyFont, 14, MutedCream, TextAnchor.MiddleLeft);
-            hint.text = "[W/A/S/D] 기동 · [Space/Shift] 고도 · [C] 터보";
+            hint.text = "실장 자동 조종 · 마우스로 기총 조준";
         }
 
         private void BuildHeliWeaponCard(Transform parent, Font font, Font bodyFont)
@@ -805,9 +805,8 @@ namespace DeliveryService.Woong.Helicopter
             locationBadgeRoot = locRt.gameObject;
             locationBadgeRoot.SetActive(false);
 
-            var subRt = MakeRect(go.transform, "SubtitleArea", new Vector2(0.10f, 0f), new Vector2(0.90f, 0f), new Vector2(0.5f, 0f));
-            subRt.anchoredPosition = new Vector2(0f, 16f);
-            subRt.sizeDelta = new Vector2(0f, 138f);
+            var subRt = MakeRect(go.transform, "SubtitleArea", new Vector2(0.10f, .09f), new Vector2(0.90f, .19f), new Vector2(0.5f, 0f));
+            subRt.offsetMin = subRt.offsetMax = Vector2.zero;
             subtitleRoot = subRt.gameObject;
 
             var spkRt = MakeRect(subRt, "Speaker", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f));
@@ -824,19 +823,22 @@ namespace DeliveryService.Woong.Helicopter
             AddSoftShadow(spkRt.gameObject);
 
             var bodyRt = MakeRect(subRt, "Body", Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f));
-            bodyRt.offsetMin = new Vector2(20f, 6f);
-            bodyRt.offsetMax = new Vector2(-20f, -36f);
+            bodyRt.offsetMin = new Vector2(20f, 0f);
+            bodyRt.offsetMax = new Vector2(-20f, 0f);
             bodyText = bodyRt.gameObject.AddComponent<Text>();
             bodyText.font = subFont;
             bodyText.fontStyle = FontStyle.Normal;
             bodyText.fontSize = 32;
             bodyText.lineSpacing = 1.15f;
-            bodyText.alignment = TextAnchor.UpperCenter;
+            bodyText.alignment = TextAnchor.MiddleCenter;
             bodyText.horizontalOverflow = HorizontalWrapMode.Wrap;
             bodyText.verticalOverflow = VerticalWrapMode.Overflow;
             bodyText.color = new Color(1f, 0.97f, 0.90f);
             bodyText.raycastTarget = false;
             AddSoftShadow(bodyRt.gameObject);
+            var subtitleOutline = bodyRt.gameObject.AddComponent<UnityEngine.UI.Outline>();
+            subtitleOutline.effectColor = new Color(0, 0, 0, .8f);
+            subtitleOutline.effectDistance = new Vector2(1, -1);
             subtitleRoot.SetActive(false);
 
             var hintRt = MakeRect(go.transform, "ControlsHint", new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(1f, 0f));
@@ -870,8 +872,8 @@ namespace DeliveryService.Woong.Helicopter
             {
                 letterboxBlend = Mathf.MoveTowards(letterboxBlend, targetLb, Time.unscaledDeltaTime * 4.5f);
                 float sm = Mathf.SmoothStep(0f, 1f, letterboxBlend);
-                topLetterbox.sizeDelta = new Vector2(0f, 1080f * 0.105f * sm);
-                bottomLetterbox.sizeDelta = new Vector2(0f, 1080f * 0.145f * sm);
+                topLetterbox.sizeDelta = new Vector2(0f, 1080f * 0.09f * sm);
+                bottomLetterbox.sizeDelta = new Vector2(0f, 1080f * 0.09f * sm);
             }
 
             if (centerBannerTimer > 0f)

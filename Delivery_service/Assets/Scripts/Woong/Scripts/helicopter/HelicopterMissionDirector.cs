@@ -16,7 +16,7 @@ namespace DeliveryService.Woong.Helicopter
     /// - 튜토리얼 완료 후 뒤쫓고 있던 박진웅 헬기를 상공에 등장시키고 기존 EnemyHelicopterAI 보스전으로 돌입한다.
     /// - 내구도 0(기체 파괴) 또는 추격 실패 시 튜토리얼 직후 보스전 시작 지점으로 즉시 리트라이한다.
     /// </summary>
-    public sealed class HelicopterMissionDirector : MonoBehaviour
+    public sealed partial class HelicopterMissionDirector : MonoBehaviour
     {
         public static HelicopterMissionDirector Instance { get; private set; }
 
@@ -116,6 +116,7 @@ namespace DeliveryService.Woong.Helicopter
 
         private void Update()
         {
+            if (enemyHeli != null && enemyHeli.IsDead) gunnerMusic.Stop();
             if (suppressSweepTimer > 0f)
             {
                 suppressSweepTimer -= Time.unscaledDeltaTime;
@@ -152,10 +153,13 @@ namespace DeliveryService.Woong.Helicopter
 
             // 플레이어 헬기 내구도 500 적용
             playerHeli.maxHealth = 500f;
+            playerHeli.DoorGunnerMode = true;
+            var presentation = playerHeli.GetComponent<DeliveryService.Yun.HelicopterBattleEffects>() ?? playerHeli.gameObject.AddComponent<DeliveryService.Yun.HelicopterBattleEffects>(); presentation.player=playerHeli;
 
             if (enemyHeli != null)
             {
                 playerHeli.enemyHelicopter = enemyHeli;
+                var visual = enemyHeli.GetComponent<DeliveryService.Yun.HelicopterBattleEffects>() ?? enemyHeli.gameObject.AddComponent<DeliveryService.Yun.HelicopterBattleEffects>(); visual.enemy=enemyHeli;
                 if (playerHeli.domeCenter == null) playerHeli.domeCenter = enemyHeli.domeCenter;
                 enemyHeli.gameObject.SetActive(false);
             }
@@ -173,7 +177,11 @@ namespace DeliveryService.Woong.Helicopter
             Vector3 skyStartPos = new Vector3(cityCenter.x, tutorialStartAltitude, cityCenter.z + tutorialOffsetZFromCenter);
             Quaternion skyStartRot = Quaternion.LookRotation(new Vector3(0f, 0f, -1f), Vector3.up);
 
+            var openingTargets = FindObjectsByType<DeliveryService.Yun.HelicopterGroundTarget>(FindObjectsSortMode.None);
+            Vector3 openingCenter = Vector3.zero;
+            if (playerHeli.DoorGunnerMode && openingTargets.Length > 0) { int count=0;foreach (var target in openingTargets) if(target.required){ openingCenter += target.transform.position;count++;} openingCenter /= Mathf.Max(1,count); skyStartPos = playerHeli.DoorFlybyStart; skyStartRot=playerHeli.DoorFlybyStartRotation; }
             playerHeli.BoardAirborneImmediate(playerRoot, skyStartPos, skyStartRot, startEnemyImmediately: false);
+            if (playerHeli.DoorGunnerMode && openingTargets.Length > 0) playerHeli.BeginGroundSweep(openingCenter);
             playerHeli.ControlsLocked = true;
             SetupPlayerRotorAudio();
 
@@ -183,8 +191,8 @@ namespace DeliveryService.Woong.Helicopter
             // 2) 상공 진입 무전 브리핑
             var introLines = new[]
             {
-                new Ch4DialogueLine("조종사 [무전]", "도시 상공입니다! 박진웅의 헬기가 전방 도심으로 달아나고 있습니다.", "도시 상공", 3.8f),
-                new Ch4DialogueLine("조종사 [무전]", "교전에 돌입하기 전에 먼저 기체 조종과 게틀링 기관포 사격 감각을 익혀두세요!", "도시 상공", 4.0f)
+                new Ch4DialogueLine("실장 [무전]", "꽉 잡아. 낮게 돌아서 박진웅을 쫓는다.", "회담장 상공", 3.8f),
+                new Ch4DialogueLine("실장 [무전]", "계속 쫓아간다! 지나가는 동안 아래 놈들을 막아 줘!", "회담장 상공", 4.0f)
             };
             yield return StartCoroutine(hud.PlayDialogueSequence(introLines, keepLetterboxAfter: false));
 
@@ -193,7 +201,7 @@ namespace DeliveryService.Woong.Helicopter
             Cursor.lockState = CursorLockMode.Locked;
             Cursor.visible = false;
 
-            yield return StartCoroutine(RunFlightAndWeaponTutorial());
+            yield return StartCoroutine(RunDoorGunnerTutorial());
 
             // 4) 튜토리얼 종료 → 뒤쫓고 있던 박진웅 헬기 등장 컷신 + 본격적인 헬기 보스전 시작
             yield return StartCoroutine(PlayBossArrivalAndStartCombat());
@@ -330,21 +338,9 @@ namespace DeliveryService.Woong.Helicopter
 
             playerHeli.ControlsLocked = true;
 
-            Vector3 arrivePos = ComputeSafeEnemyArrivalPos(out Quaternion arriveRot);
-            enemyHeli.gameObject.SetActive(true);
-            enemyHeli.PrepareForAirborneArrival(arrivePos, arriveRot);
-            SetupEnemyRotorAudio();
+            yield return StartCoroutine(PlayDoorPursuit());
 
-            ActivateBossIntroCamera(arrivePos);
-
-            var arrivalLines = new[]
-            {
-                new Ch4DialogueLine("조종사 [무전]", "전방 포착! 뒤쫓고 있던 박진웅의 헬기가 시야에 들어왔습니다!", "도시 상공 · 박진웅 헬기 조우", 3.6f),
-                new Ch4DialogueLine("박진웅 [무전]", "끈질기게 여기까지 쫓아왔나… 좋다. 이 하늘에서 끝내주지.", "도시 상공 · 박진웅 헬기 조우", 4.0f),
-                new Ch4DialogueLine("플레이어", "도망칠 곳은 없어, 박진웅. 여기서 끝낸다!", "도시 상공 · 박진웅 헬기 조우", 3.2f)
-            };
-            yield return StartCoroutine(hud.PlayDialogueSequence(arrivalLines, keepLetterboxAfter: false));
-
+            playerHeli.EnterDoorFormation();
             RestorePlayerHeliCamera();
             playerHeli.ResetForBossFight();
             playerHeli.ControlsLocked = false;
@@ -352,7 +348,7 @@ namespace DeliveryService.Woong.Helicopter
             Cursor.visible = false;
 
             enemyHeli.StartEscapeSequence(playerHeli);
-            hud.ShowCenterBanner("박진웅 헬기 격추전 시작!  ([우클릭] 락온 유도 미사일 · [F] 플레어 · [C] 터보)", 3.2f);
+            hud.ShowCenterBanner("박진웅 헬기 격추전 시작!  ([우클릭] 락온 유도 미사일 · [F] 플레어)", 3.2f);
         }
 
         private IEnumerator MonitorBossFightLoop()
@@ -396,10 +392,10 @@ namespace DeliveryService.Woong.Helicopter
                 {
                     case EnemyHelicopterAI.AIState.TakeoffEscape:
                     case EnemyHelicopterAI.AIState.Phase1_Combat:
-                        hud.SetObjective("1페이즈 · 도시 상공 추격전", "[우클릭] 적 헬기 락온 후 유도 미사일 발사 · 적 미사일은 [F] 플레어 교란(냉각+락온 2배) 또는 [C] 터보 회피!");
+                        hud.SetObjective("1페이즈 · 도시 상공 추격전", "[우클릭] 적 헬기 락온 후 유도 미사일 발사 · 적 미사일은 [F] 플레어 교란(냉각+락온 2배) 또는 기총으로 요격!");
                         break;
                     case EnemyHelicopterAI.AIState.Phase2_RetreatToOcean:
-                        hud.SetObjective("2페이즈 전환 · 바다로 도주", "박진웅 헬기가 바다 상공으로 도주 중입니다! [C] 터보 부스터로 거리를 좁히세요!");
+                        hud.SetObjective("2페이즈 전환 · 바다로 도주", "박진웅 헬기가 바다 상공으로 도주 중입니다! 실장이 거리를 좁히는 동안 계속 사격하세요!");
                         break;
                     case EnemyHelicopterAI.AIState.Phase2_OceanBoss:
                         hud.SetObjective("2페이즈 결전 · 바다 상공", "[F] 플레어로 포위 미사일을 교란하고 [우클릭] 락온 유도 미사일로 격추하세요!");
@@ -537,7 +533,7 @@ namespace DeliveryService.Woong.Helicopter
         private void HandlePlayerGatlingFired()
         {
             tutorialShotsFired++;
-            if (Time.time - lastGunSoundAt >= 0.085f && playerHeli != null)
+            if (Time.time - lastGunSoundAt >= 0.085f && playerHeli != null && !playerHeli.DoorGunnerMode)
             {
                 lastGunSoundAt = Time.time;
                 GunshotSound.Play(playerHeli.gameObject, false);

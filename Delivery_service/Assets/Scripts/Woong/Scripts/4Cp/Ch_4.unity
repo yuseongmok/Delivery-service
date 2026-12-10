@@ -13460,6 +13460,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::DeliveryService.Woong.Ch4.Ch4CombatCoordinator
   maxSimultaneousShooters: 3
   minGlobalShotInterval: 0.28
+  bulletTimeDuration: 4
+  bulletTimeCooldown: 18
 --- !u!114 &159857591
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -13472,7 +13474,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 400eb075cdfeac147b7a57a39f0d2df9, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::DeliveryService.Woong.Ch4.Ch4MissionDirector
-  playerPrefab: {fileID: 2863836061113131103, guid: f6935f66a386ceb4ba2a2e035ee831c0, type: 3}
+  playerPrefab: {fileID: 4226244422206513067, guid: eed490609a4973f4fb99413209bb617e, type: 3}
   playerSpawnPoint: {fileID: 848030536}
   entranceDestinationPoint: {fileID: 240658835}
   entranceTriggerRadius: 6.5
@@ -13515,7 +13517,7 @@ MonoBehaviour:
   midBossArenaBarriers:
   - {fileID: 755881449}
   unlockArenaBarriersAfterMidBoss: 1
-  allyRescueHeliPrefab: {fileID: 3045367696001476004, guid: 7bb75cf41292c114b86067c03415cf9f, type: 3}
+  allyRescueHeliPrefab: {fileID: 1033994213108544214, guid: 6a6c1aecaf0ab2c43822fba6c1242021, type: 3}
   allyHeliLandingPoint: {fileID: 1243172561}
   boardingInteractPoint: {fileID: 1047033344}
   boardingInteractRadius: 4.2
@@ -13691,23 +13693,16 @@ MonoBehaviour:
     autoAdvanceSeconds: 3.2
     beatTag: 
   parkHeliEscapeLines:
-  - speaker: "\uD50C\uB808\uC774\uC5B4"
-    text: "\uB188\uC774 \uD5EC\uAE30\uB97C \uD0C0\uACE0 \uB2EC\uC544\uB098\uACE0
-      \uC788\uC5B4!"
+  - speaker: "\uC0C1\uD669"
+    text: "\uBC15\uC9C4\uC6C5\uC744 \uD0DC\uC6B4 \uD5EC\uAE30\uAC00 \uD68C\uB2F4\uC7A5\uC744
+      \uBC97\uC5B4\uB09C\uB2E4."
     locationHeader: 
     autoAdvanceSeconds: 3.8
     beatTag: Scene04_ParkHeliTakeoff
   - speaker: "\uD50C\uB808\uC774\uC5B4"
-    text: "\uC2E4\uC7A5. \uB188\uC744 \uCAD3\uC544\uAC00\uC57C\uD574 \uD5EC\uAE30
-      \uC5B4\uB514\uC57C!"
+    text: "\uC548 \uB3FC\u2026 \uC5EC\uAE30\uAE4C\uC9C0 \uC654\uB294\uB370\u2026"
     locationHeader: 
-    autoAdvanceSeconds: 3.2
-    beatTag: 
-  - speaker: "\uC2E4\uC7A5 [\uBB34\uC804]"
-    text: "\uC544\uC9C1 \uCC29\uB959\uD558\uC9C0 \uBABB\uD588\uC5B4 \uC544\uC9C1
-      \uBABB \uB0B4\uB824. \uADF8\uCABD\uBD80\uD130 \uC815\uB9AC\uD574\uC57C \uD574!"
-    locationHeader: 
-    autoAdvanceSeconds: 4.4
+    autoAdvanceSeconds: 3.4
     beatTag: 
   midBossIntroLines:
   - speaker: "\uAE40\uD3C9\uC624"
@@ -13717,32 +13712,42 @@ MonoBehaviour:
     autoAdvanceSeconds: 3.8
     beatTag: 
   allyHeliArrivalRadioLines:
-  - speaker: "\uC870\uC885\uC0AC [\uBB34\uC804]"
-    text: "\uC774\uC81C \uAC00\uB2A5\uD569\uB2C8\uB2E4! \uCC29\uB959 \uC900\uBE44
-      \uD569\uB2C8\uB2E4!"
+  - speaker: "\uC2E4\uC7A5 [\uBB34\uC804]"
+    text: "\uD3EC\uAE30\uD558\uAE34 \uC544\uC9C1 \uC77C\uB7EC. \uC5B4\uC11C \uD0C0!"
+    locationHeader: 
+    autoAdvanceSeconds: 3.6
+    beatTag: 
+  - speaker: "\uD50C\uB808\uC774\uC5B4"
+    text: "\uC2E4\uC7A5\u2026? \uC774\uAC78 \uC5B4\uB5BB\uAC8C\u2026"
+    locationHeader: 
+    autoAdvanceSeconds: 3.2
+    beatTag: 
+  - speaker: "\uC2E4\uC7A5"
+    text: "\uC598\uAE30\uB294 \uB098\uC911\uC5D0. \uBC15\uC9C4\uC6C5 \uC7A1\uC73C\uB7EC
+      \uAC00\uC790!"
     locationHeader: 
     autoAdvanceSeconds: 3.6
     beatTag: 
   allyHeliBoardingLines:
-  - speaker: "\uC870\uC885\uC0AC [\uBB34\uC804]"
+  - speaker: "\uC2E4\uC7A5 [\uBB34\uC804]"
     text: "\uCC29\uB959\uC644\uB8CC!"
     locationHeader: 
     autoAdvanceSeconds: 3.8
     beatTag: 
-  - speaker: "\uC870\uC885\uC0AC"
-    text: "\uBE60\uC838\uB098\uAC11\uB2C8\uB2E4. \uC549\uC544\uC694!"
+  - speaker: "\uC2E4\uC7A5"
+    text: "\uC5B4\uC11C \uD0C0. \uC5EC\uAE30\uC11C \uBE60\uC838\uB098\uAC00\uC790!"
     locationHeader: 
     autoAdvanceSeconds: 3.2
     beatTag: 
   - speaker: "\uD50C\uB808\uC774\uC5B4"
-    text: "\uC55E\uC5D0 \uB0A0\uC544\uAC00\uB294 \uC800 \uD5EC\uAE30 \uB530\uB77C\uAC00\uC694!
+    text: "\uC55E\uC5D0 \uB0A0\uC544\uAC00\uB294 \uC800 \uD5EC\uAE30 \uB530\uB77C\uAC00!
       \uBE68\uB9AC!"
     locationHeader: 
     autoAdvanceSeconds: 3.2
     beatTag: 
-  - speaker: "\uC870\uC885\uC0AC"
-    text: "\uC54C\uACA0\uC2B5\uB2C8\uB2E4! \uAC00\uAE4C\uC774 \uBD99\uC77C \uD14C\uB2C8\uAE4C
-      \uC55E\uC5D0 \uC788\uB294 \uC7A5\uBE44 \uC7A1\uC544\uC694!"
+  - speaker: "\uC2E4\uC7A5"
+    text: "\uC54C\uC558\uC5B4. \uC870\uC885\uC740 \uB0B4\uAC00 \uD560\uAC8C. \uB10C
+      \uC606\uBB38 \uAE30\uCD1D \uC7A1\uC544!"
     locationHeader: 
     autoAdvanceSeconds: 3.8
     beatTag: 
@@ -13802,8 +13807,8 @@ MonoBehaviour:
     twoHanded: 1
     leftHandForendLocalOffset: {x: -0.02, y: 0.01, z: 0.4}
   defaultEnemyAnimatorController: {fileID: 9100000, guid: cfcb4e5fc75731b4a9597321e625ca22, type: 2}
-  playerPistolPrefabOverride: {fileID: 0}
-  playerGatlingPrefabOverride: {fileID: 0}
+  playerPistolPrefabOverride: {fileID: 6581585288770290803, guid: 5a4ff6041d1d82a4c887db9454cd6e44, type: 3}
+  playerGatlingPrefabOverride: {fileID: 2933073227656945146, guid: a3fde7f7ab626974ba00053c3f70f115, type: 3}
 --- !u!4 &159857593
 Transform:
   m_ObjectHideFlags: 0
@@ -165718,6 +165723,62 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 5431227363236238610, guid: 815748b4ba10461429f4ff02414cde47, type: 3}
   m_PrefabInstance: {fileID: 1907215052}
   m_PrefabAsset: {fileID: 0}
+--- !u!1 &1907526089
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1907526091}
+  - component: {fileID: 1907526090}
+  m_Layer: 0
+  m_Name: Chapter 4 Audio
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1907526090
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1907526089}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 53f24b925cda47ccb32536b372869be4, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::DeliveryService.Yun.Audio.AudioManager
+  library: {fileID: 11400000, guid: 8d0c4058827bdca42876b775f52a4f62, type: 2}
+  maxVoices: 32
+  masterVolume: 1
+  masterMuted: 0
+  bgmVolume: 1
+  bgmMuted: 0
+  sfxVolume: 1
+  sfxMuted: 0
+  uiVolume: 1
+  uiMuted: 0
+  ambienceVolume: 1
+  ambienceMuted: 0
+--- !u!4 &1907526091
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1907526089}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1001 &1907978336
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -185870,3 +185931,4 @@ SceneRoots:
   - {fileID: 773745310}
   - {fileID: 311852624}
   - {fileID: 755881453}
+  - {fileID: 1907526091}

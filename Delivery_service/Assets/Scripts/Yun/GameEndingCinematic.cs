@@ -63,15 +63,17 @@ namespace DeliveryService.Yun {
  public void BeginFilm(){routine=StartCoroutine(Film());}
  // Called by the actual boss victory branch before the coastal scene is loaded.
  public static IEnumerator PursueDisabledHelicopter(EnemyHelicopterAI enemy,PlayerHelicopterController player,MonoBehaviour hud){
-  enemy.StopAllCoroutines();enemy.enabled=false;player.ControlsLocked=true;player.enabled=false;
+  enemy.StopAllCoroutines();enemy.enabled=false;player.ControlsLocked=true;player.enabled=false;if(player.doorStation)player.doorStation.gameObject.SetActive(false);
   var body=player.GetComponent<Rigidbody>();if(body)body.isKinematic=true;
   hud.enabled=false;foreach(var canvas in hud.GetComponentsInChildren<Canvas>(true))if(canvas.name=="Helicopter_GameplayHUD")canvas.gameObject.SetActive(false);
   foreach(var r in hud.GetComponentsInChildren<RectTransform>(true))if(r.name=="TopLetterbox"||r.name=="BottomLetterbox")r.sizeDelta=new Vector2(0,80);
   var firePrefab=Resources.Load<GameObject>("EndingEngineFire");if(firePrefab){var fx=Instantiate(firePrefab,enemy.transform);fx.transform.localPosition=new Vector3(0,2,-1);fx.transform.localScale=Vector3.one*.7f;}
-  var smokePrefab=Resources.Load<GameObject>("EndingDamageSmoke");if(smokePrefab){var fx=Instantiate(smokePrefab,enemy.transform);fx.transform.localPosition=new Vector3(0,2,-1);foreach(var ps in fx.GetComponentsInChildren<ParticleSystem>())ps.Play();}
+  if(!enemy.transform.Find("Engine smoke")){var smoke=HelicopterBattleEffects.Plume(enemy.transform,"Engine smoke",new Vector3(0,2,-1),true);var emission=smoke.emission;emission.rateOverTime=24;}if(enemy.phase2SmokeEffect)enemy.phase2SmokeEffect.SetActive(false);
   var start=enemy.transform.position;var rot=enemy.transform.rotation;var forward=Vector3.ProjectOnPlane(enemy.transform.forward,Vector3.up).normalized;var p0=player.transform.position;var c0=player.helicopterCamera.transform.position;var cr=player.helicopterCamera.transform.rotation;
   for(float t=0;t<4.8f;t+=Time.deltaTime){float f=t/4.8f;enemy.transform.SetPositionAndRotation(start+forward*(75*f)+Vector3.down*(7*f+19*f*f),rot*Quaternion.Euler(14*f,Mathf.Sin(t*1.1f)*6,Mathf.Sin(t*2.2f)*12+18*f));
    player.transform.position=Vector3.Lerp(p0,enemy.transform.position-forward*43+Vector3.up*9,Mathf.SmoothStep(0,1,f));player.transform.rotation=Quaternion.Slerp(player.transform.rotation,Quaternion.LookRotation(forward),Time.deltaTime*2);
+   if(player.mainRotor)player.mainRotor.Rotate(player.transform.up,1350*Time.deltaTime,Space.World);if(player.tailRotor)player.tailRotor.Rotate(player.transform.right,2000*Time.deltaTime,Space.World);
+   if(enemy.mainRotor)enemy.mainRotor.Rotate(enemy.transform.up,850*Time.deltaTime,Space.World);if(enemy.tailRotor)enemy.tailRotor.Rotate(enemy.transform.right,1400*Time.deltaTime,Space.World);
    var camera=player.helicopterCamera;var target=player.transform.position-forward*16+Vector3.up*6;camera.transform.SetPositionAndRotation(Vector3.Lerp(c0,target,Mathf.SmoothStep(0,1,Mathf.Min(1,f*2))),Quaternion.Slerp(cr,Quaternion.LookRotation(enemy.transform.position+Vector3.up*1-camera.transform.position),Mathf.SmoothStep(0,1,Mathf.Min(1,f*2))));
    if(Keyboard.current!=null&&Keyboard.current.spaceKey.wasPressedThisFrame)break;yield return null;
   }

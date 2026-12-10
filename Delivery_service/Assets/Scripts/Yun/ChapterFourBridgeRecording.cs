@@ -1,0 +1,15 @@
+#if UNITY_EDITOR
+using System;using System.IO;using System.Collections;using System.Collections.Generic;using UnityEngine;using UnityEditor;using Unity.Collections;
+namespace DeliveryService.Yun.Editor {
+public sealed class ChapterFourBridgeRecording : MonoBehaviour {
+ const string Output="../Documents/Chapter4_Arrival_Preview";
+ System.Diagnostics.Process encoder;RenderTexture screen,output;Texture2D pixels;readonly List<float> audio=new List<float>();int frames;bool finished;
+ public static void Begin(){Directory.CreateDirectory(Output);var host=new GameObject("Chapter bridge preview recorder");DontDestroyOnLoad(host);host.AddComponent<ChapterFourBridgeRecording>();}
+ IEnumerator Start(){Application.runInBackground=true;Time.captureFramerate=24;
+ encoder=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo{FileName=Path.GetFullPath("../.codex-work/video-tools/ffmpeg-9.0.2-essentials_build/bin/ffmpeg.exe"),Arguments="-y -v error -f rawvideo -pixel_format rgb24 -video_size 1280x720 -framerate 24 -i pipe:0 -vf vflip -c:v libx264 -preset ultrafast -crf 20 -pix_fmt yuv420p \""+Path.GetFullPath(Output+"/bridge-silent.mp4")+"\"",UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true});
+ screen=new RenderTexture(Screen.width,Screen.height,0);output=new RenderTexture(1280,720,0);pixels=new Texture2D(1280,720,TextureFormat.RGB24,false);AudioRenderer.Start();
+ while(true){yield return new WaitForEndOfFrame();ScreenCapture.CaptureScreenshotIntoRenderTexture(screen);Graphics.Blit(screen,output);var old=RenderTexture.active;RenderTexture.active=output;pixels.ReadPixels(new Rect(0,0,1280,720),0,0);pixels.Apply();RenderTexture.active=old;var bytes=pixels.GetRawTextureData();encoder.StandardInput.BaseStream.Write(bytes,0,bytes.Length);int count=AudioRenderer.GetSampleCountForCaptureFrame()*2;using(var samples=new NativeArray<float>(count,Allocator.Temp)){if(AudioRenderer.Render(samples))audio.AddRange(samples.ToArray());}frames++;if(frames%120==0)File.WriteAllText(Output+"/progress.txt","Recorded "+(frames/24f).ToString("F1")+" seconds");}
+ }
+ void OnDisable(){if(finished)return;finished=true;Time.captureFramerate=0;AudioRenderer.Stop();if(encoder!=null){encoder.StandardInput.Close();encoder.WaitForExit(10000);encoder.Dispose();}Directory.CreateDirectory(Output);using(var w=new BinaryWriter(File.Create(Output+"/bridge.wav"))){int size=audio.Count*2;w.Write(System.Text.Encoding.ASCII.GetBytes("RIFF"));w.Write(36+size);w.Write(System.Text.Encoding.ASCII.GetBytes("WAVEfmt "));w.Write(16);w.Write((short)1);w.Write((short)2);w.Write(AudioSettings.outputSampleRate);w.Write(AudioSettings.outputSampleRate*4);w.Write((short)4);w.Write((short)16);w.Write(System.Text.Encoding.ASCII.GetBytes("data"));w.Write(size);foreach(float a in audio)w.Write((short)(Mathf.Clamp(a,-1,1)*32767));}File.WriteAllText(Output+"/result.txt","Frames="+frames+" duration="+(frames/24f));if(screen)Destroy(screen);if(output)Destroy(output);if(pixels)Destroy(pixels);}
+}}
+#endif

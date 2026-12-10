@@ -1645,6 +1645,7 @@ namespace DeliveryService.Woong.Ch4
 
             int finalDamage = Mathf.Max(1, Mathf.RoundToInt(info.Damage * dmgScale));
             CurrentHealth = Mathf.Max(0, CurrentHealth - finalDamage);
+            if (!info.IsMelee && info.Damage > 0) Ch4CombatCoordinator.Instance?.FlashBulletHit(transform);
 
             if (!IsInSuperArmorState)
             {

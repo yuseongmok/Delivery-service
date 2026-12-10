@@ -222,6 +222,6 @@ namespace DeliveryService.Yun.Audio
         SafehouseRoom = 953,
         SafehouseDrip = 954,
         EndingCrashImpact = 955,
-        EndingLanding = 956, EndingBirds = 957, EndingMusic = 958, EndingFire = 959, EndingSteps = 960, EndingShutter = 961, CaptivityTension = 962, CaptivityEscape = 963, CaptivityReturn = 964, SiegeVehicleExplosion = 965
+        EndingLanding = 956, EndingBirds = 957, EndingMusic = 958, EndingFire = 959, EndingSteps = 960, EndingShutter = 961, CaptivityTension = 962, CaptivityEscape = 963, CaptivityReturn = 964, SiegeVehicleExplosion = 965, HelicopterBossMusic = 966, HelicopterBuildingBlast = 967, HelicopterMissileBlast = 968, HelicopterPlayerHit = 969
     }
 }

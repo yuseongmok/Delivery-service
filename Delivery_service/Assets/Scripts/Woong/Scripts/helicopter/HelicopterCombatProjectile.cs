@@ -147,6 +147,7 @@ namespace DeliveryService.Mok
             initialArcDir = arcDir.sqrMagnitude > 0.001f ? arcDir.normalized : Vector3.zero;
             arcDuration = arcTime;
             spawnTime = Time.time;
+            if(missile) DeliveryService.Yun.HelicopterBattleEffects.Missile(this);
             IsDiverted = false;
 
             if (byPlayer && missile)
@@ -295,7 +296,7 @@ namespace DeliveryService.Mok
                 }
             }
 
-            if (Physics.SphereCast(startPos, isMissile ? 1.15f : 0.65f, transform.forward, out RaycastHit hit, step + 0.65f, ~0, QueryTriggerInteraction.Ignore))
+            if (Physics.SphereCast(startPos, isMissile ? 1.15f : (fromPlayer ? .08f : .65f), transform.forward, out RaycastHit hit, step + 0.65f, ~0, QueryTriggerInteraction.Ignore))
             {
                 if (TryApplyHit(hit.collider, hit.point))
                 {
@@ -340,7 +341,7 @@ namespace DeliveryService.Mok
             }
             else
             {
-                SpawnHitSpark(hitPos, 0.9f);
+                DeliveryService.Yun.HelicopterBattleEffects.ExplosiveImpact(hitPos,null);
             }
         }
 
@@ -348,6 +349,8 @@ namespace DeliveryService.Mok
         {
             if (fromPlayer)
             {
+                var ground = col.GetComponentInParent<DeliveryService.Yun.HelicopterGroundTarget>();
+                if (ground != null) { if(!isMissile) DeliveryService.Yun.HelicopterBattleEffects.ExplosiveImpact(hitPoint,col); ground.Hit(damage, hitPoint); return true; }
                 var enemy = col.GetComponentInParent<EnemyHelicopterAI>();
                 if (enemy != null)
                 {
@@ -373,6 +376,7 @@ namespace DeliveryService.Mok
                 if (col.GetComponentInParent<EnemyHelicopterAI>() != null) return false;
             }
 
+            if(fromPlayer&&!isMissile&&!col.isTrigger) DeliveryService.Yun.HelicopterBattleEffects.ExplosiveImpact(hitPoint,col);
             if (!col.isTrigger && isMissile)
             {
                 SpawnExplosionVfx(hitPoint, 1.2f, playAudio: true);
@@ -394,56 +398,11 @@ namespace DeliveryService.Mok
         /// </summary>
         public static void SpawnExplosionVfx(Vector3 pos, float scale = 1.6f, bool playAudio = true)
         {
-            var root = new GameObject("Heli_ExplosionVfx");
-            root.transform.position = pos;
-
-            // 1) 중심 백열 섬광
-            var core = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            core.transform.SetParent(root.transform, false);
-            Destroy(core.GetComponent<Collider>());
-            ConfigureUnlitRenderer(core, GetBurstCoreMaterial());
-
-            // 2) 외곽 주황 화염구
-            var fire = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            fire.transform.SetParent(root.transform, false);
-            Destroy(fire.GetComponent<Collider>());
-            ConfigureUnlitRenderer(fire, GetBurstFireMaterial());
-
-            // 3) 수평 팽창 충격파 디스크
-            var ring = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            ring.transform.SetParent(root.transform, false);
-            Destroy(ring.GetComponent<Collider>());
-            ring.transform.localRotation = Quaternion.Euler(Random.Range(-22f, 22f), Random.Range(0f, 360f), Random.Range(-22f, 22f));
-            ConfigureUnlitRenderer(ring, GetBurstRingMaterial());
-
-            var anim = root.AddComponent<ExplosionVfxAnimator>();
-            anim.core = core.transform;
-            anim.fire = fire.transform;
-            anim.ring = ring.transform;
-            anim.baseScale = Mathf.Max(0.6f, scale);
-
-            // 4) 사방으로 튀는 불꽃 파편
-            int sparkCount = Mathf.Clamp(Mathf.RoundToInt(6 * scale), 5, 11);
-            Material sparkMat = GetSparkMaterial();
-            for (int i = 0; i < sparkCount; i++)
-            {
-                var sp = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                sp.name = "Heli_ExplosionSpark";
-                Destroy(sp.GetComponent<Collider>());
-                sp.transform.position = pos + Random.insideUnitSphere * (0.9f * scale);
-                sp.transform.localScale = new Vector3(0.24f, 0.24f, 1.35f) * Mathf.Clamp(scale * 0.7f, 0.7f, 1.5f);
-                ConfigureUnlitRenderer(sp, sparkMat);
-
-                var mover = sp.AddComponent<SparkParticleMover>();
-                Vector3 dir = Random.onUnitSphere;
-                mover.velocity = dir * Random.Range(18f, 38f) * Mathf.Clamp(scale * 0.75f, 0.8f, 1.6f);
-                mover.life = Random.Range(0.32f, 0.58f);
-            }
+            DeliveryService.Yun.HelicopterBattleEffects.Explosion(pos, scale);
 
             if (playAudio)
             {
-                Ch4SharedAssets.PlayOneShotAt(Ch4SharedAssets.GroundSlamClip, pos, Mathf.Clamp01(0.65f * scale * 0.6f), Random.Range(0.84f, 1.06f), false);
-                Ch4SharedAssets.PlayOneShotAt(Ch4SharedAssets.ShotgunBlastClip, pos, Mathf.Clamp01(0.50f * scale * 0.55f), Random.Range(0.76f, 0.96f), false);
+                DeliveryService.Yun.Audio.GameplayAudio.HelicopterBlast(pos,false);
             }
 
             // 플레이어 헬기가 폭발 근처라면 박진감 있는 카메라 충격 전달
@@ -604,6 +563,19 @@ namespace DeliveryService.Mok
                 if (mat != null) mr.sharedMaterial = mat;
                 mr.shadowCastingMode = ShadowCastingMode.Off;
                 mr.receiveShadows = false;
+            }
+
+            if (byPlayer && !missile && PlayerHelicopterController.Current != null && PlayerHelicopterController.Current.DoorGunnerMode)
+            {
+                // The visible tracer starts at the muzzle and extends only forward.
+                go.transform.localScale = new Vector3(.06f, .06f, 1.4f);
+                var visible = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                visible.name = "M2 tracer from muzzle";
+                var collider = visible.GetComponent<Collider>(); collider.enabled = false; Destroy(collider);
+                visible.transform.SetParent(go.transform, false);
+                visible.transform.localPosition = Vector3.forward * .5f;
+                var renderer = visible.GetComponent<MeshRenderer>(); renderer.sharedMaterial = mr.sharedMaterial;
+                renderer.shadowCastingMode = ShadowCastingMode.Off; renderer.receiveShadows = false; mr.enabled = false;
             }
 
             if (missile)
