@@ -11,7 +11,7 @@ namespace DeliveryService.Yun {
 public sealed class ChapterPresentation : MonoBehaviour {
  public static string CharacterLabel(string value){
   if(string.IsNullOrEmpty(value))return value;
-  return System.Text.RegularExpressions.Regex.Replace(value,@"^(실장|야마자키파 두목|야마자키파 보스|야마자키 보스)(?=$|\s*\[|:|;)",m=>m.Value=="실장"?"실장 박희연":"야마자키파 보스 윤소연");
+  return System.Text.RegularExpressions.Regex.Replace(value,@"^(실장|플레이어|야마자키파 두목|야마자키파 보스|야마자키 보스)(?=$|\s*\[|:|;)",m=>m.Value=="실장"?"실장 박희연":m.Value=="플레이어"?"나":"야마자키파 보스 윤소연");
  }
  public static string DialogueNames(string value){
   if(string.IsNullOrEmpty(value))return value;

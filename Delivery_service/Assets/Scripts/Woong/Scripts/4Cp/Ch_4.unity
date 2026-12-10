@@ -13610,7 +13610,7 @@ MonoBehaviour:
     autoAdvanceSeconds: 4.2
     beatTag: 
   postAmbushMonologueLines:
-  - speaker: "\uD50C\uB808\uC774\uC5B4"
+  - speaker: "\uB098"
     text: "\uC5B4\uB514\uC788\uB0D0.. \uBC15\uC9C4\uC6C5.."
     locationHeader: 
     autoAdvanceSeconds: 3.4
@@ -13632,7 +13632,7 @@ MonoBehaviour:
     locationHeader: "SCENE 03 \xB7 \uD68C\uB2F4\uC740 \uB05D\uB0AC\uB2E4"
     autoAdvanceSeconds: 3
     beatTag: 
-  - speaker: "\uD50C\uB808\uC774\uC5B4"
+  - speaker: "\uB098"
     text: "\uAC71\uC815\uD558\uC9C0\uB9C8 \uB108\uAC00 \uC624\uB298 \uAC08 \uC218
       \uC788\uB294 \uACF3\uC740 \uD55C \uACF3 \uBFD0\uC774\uB2C8\uAE4C."
     locationHeader: "SCENE 03 \xB7 \uD68C\uB2F4\uC740 \uB05D\uB0AC\uB2E4"
@@ -13646,7 +13646,7 @@ MonoBehaviour:
     locationHeader: "SCENE 03 \xB7 \uD68C\uB2F4\uC740 \uB05D\uB0AC\uB2E4"
     autoAdvanceSeconds: 4
     beatTag: 
-  - speaker: "\uD50C\uB808\uC774\uC5B4"
+  - speaker: "\uB098"
     text: "\uBBFC\uAE30 \uC774\uB984 \uAEBC\uB0B4\uC9C0\uB9C8. \uB2F9\uC7A5\uC774\uB77C\uB3C4
       \uC8FD\uC774\uACE0 \uC2F6\uC73C\uB2C8\uAE4C."
     locationHeader: "SCENE 03 \xB7 \uD68C\uB2F4\uC740 \uB05D\uB0AC\uB2E4"
@@ -13668,25 +13668,25 @@ MonoBehaviour:
     autoAdvanceSeconds: 3.6
     beatTag: 
   postPart2RadioLines:
-  - speaker: "\uC2E4\uC7A5 [\uBB34\uC804]"
+  - speaker: "\uC2E4\uC7A5 \uBC15\uD76C\uC5F0 [\uBB34\uC804]"
     text: "\uC548\uCABD\uC5D0\uC11C \uCD1D\uC131\uC774 \uB0AC\uC5B4. \uAD1C\uCC2E\uC544?"
     locationHeader: 
     autoAdvanceSeconds: 3.6
     beatTag: 
-  - speaker: "\uD50C\uB808\uC774\uC5B4"
+  - speaker: "\uB098"
     text: "\uC57C\uB9C8\uC790\uD0A4\uD30C \uB450\uBAA9\uC774 \uC8FD\uC5C8\uC5B4.
       \uBC15\uC9C4\uC6C5 \uADF8\uB188\uC774 \uAE30\uC5B4\uCF54 \uC77C\uC744 \uBC8C\uC600\uC5B4."
     locationHeader: 
     autoAdvanceSeconds: 4
     beatTag: 
-  - speaker: "\uC2E4\uC7A5 [\uBB34\uC804]"
+  - speaker: "\uC2E4\uC7A5 \uBC15\uD76C\uC5F0 [\uBB34\uC804]"
     text: "\uBC15\uC9C4\uC6C5\uC774 \uC804\uBD80\uD130 \uC57C\uB9C8\uC790\uD0A4\uD30C\uC5D0
       \uB300\uD55C \uBD88\uB9CC\uC744 \uC774\uC57C\uAE30\uD560 \uB54C \uC54C\uC544\uBD24\uC5B4\uC57C
       \uD588\uB294\uB370..\n\uACB0\uAD6D\u2026 \uC774\uB7F0 \uC77C\uC774 \uBC8C\uC5B4\uC84C\uAD70"
     locationHeader: 
     autoAdvanceSeconds: 3.4
     beatTag: 
-  - speaker: "\uD50C\uB808\uC774\uC5B4"
+  - speaker: "\uB098"
     text: "\uADF8\uB188\uC774 \uB4A4\uB85C \uBE60\uC838\uC11C \uB3C4\uB9DD\uCE58\uACE0
       \uC788\uC5B4. \uB530\uB77C\uAC04\uB2E4."
     locationHeader: 
@@ -13699,7 +13699,7 @@ MonoBehaviour:
     locationHeader: 
     autoAdvanceSeconds: 3.8
     beatTag: Scene04_ParkHeliTakeoff
-  - speaker: "\uD50C\uB808\uC774\uC5B4"
+  - speaker: "\uB098"
     text: "\uC548 \uB3FC\u2026 \uC5EC\uAE30\uAE4C\uC9C0 \uC654\uB294\uB370\u2026"
     locationHeader: 
     autoAdvanceSeconds: 3.4
@@ -13712,40 +13712,40 @@ MonoBehaviour:
     autoAdvanceSeconds: 3.8
     beatTag: 
   allyHeliArrivalRadioLines:
-  - speaker: "\uC2E4\uC7A5 [\uBB34\uC804]"
+  - speaker: "\uC2E4\uC7A5 \uBC15\uD76C\uC5F0 [\uBB34\uC804]"
     text: "\uD3EC\uAE30\uD558\uAE34 \uC544\uC9C1 \uC77C\uB7EC. \uC5B4\uC11C \uD0C0!"
     locationHeader: 
     autoAdvanceSeconds: 3.6
     beatTag: 
-  - speaker: "\uD50C\uB808\uC774\uC5B4"
+  - speaker: "\uB098"
     text: "\uC2E4\uC7A5\u2026? \uC774\uAC78 \uC5B4\uB5BB\uAC8C\u2026"
     locationHeader: 
     autoAdvanceSeconds: 3.2
     beatTag: 
-  - speaker: "\uC2E4\uC7A5"
+  - speaker: "\uC2E4\uC7A5 \uBC15\uD76C\uC5F0"
     text: "\uC598\uAE30\uB294 \uB098\uC911\uC5D0. \uBC15\uC9C4\uC6C5 \uC7A1\uC73C\uB7EC
       \uAC00\uC790!"
     locationHeader: 
     autoAdvanceSeconds: 3.6
     beatTag: 
   allyHeliBoardingLines:
-  - speaker: "\uC2E4\uC7A5 [\uBB34\uC804]"
+  - speaker: "\uC2E4\uC7A5 \uBC15\uD76C\uC5F0 [\uBB34\uC804]"
     text: "\uCC29\uB959\uC644\uB8CC!"
     locationHeader: 
     autoAdvanceSeconds: 3.8
     beatTag: 
-  - speaker: "\uC2E4\uC7A5"
+  - speaker: "\uC2E4\uC7A5 \uBC15\uD76C\uC5F0"
     text: "\uAF49 \uC7A1\uC544. \uC5EC\uAE30\uC11C \uBE60\uC838\uB098\uAC00\uC790!"
     locationHeader: 
     autoAdvanceSeconds: 3.2
     beatTag: 
-  - speaker: "\uD50C\uB808\uC774\uC5B4"
+  - speaker: "\uB098"
     text: "\uC55E\uC5D0 \uB0A0\uC544\uAC00\uB294 \uC800 \uD5EC\uAE30 \uB530\uB77C\uAC00!
       \uBE68\uB9AC!"
     locationHeader: 
     autoAdvanceSeconds: 3.2
     beatTag: 
-  - speaker: "\uC2E4\uC7A5"
+  - speaker: "\uC2E4\uC7A5 \uBC15\uD76C\uC5F0"
     text: "\uC54C\uC558\uC5B4. \uC870\uC885\uC740 \uB0B4\uAC00 \uD560\uAC8C. \uB10C
       \uC606\uBB38 \uAE30\uCD1D \uC7A1\uC544!"
     locationHeader: 
