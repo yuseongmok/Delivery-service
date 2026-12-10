@@ -10,11 +10,11 @@ namespace DeliveryService.Mok
         PrisonWarehouseDiversion diversion;
         public bool DiversionReady=>diversion&&diversion.ReadyToRejoin;
         public bool LeadingGuard=>busy&&keyLock.Opened&&State==Stage.Unlock;
-        public void ShowDiversionLine(string line){Say(line,5);}
+        public void ShowDiversionLine(string line,float seconds=5f){Say(line,seconds);}
         public PrisonMedicineMission previous;
         public PrisonKeysText dialogue;
         public PrisonGuard keyGuard;
-        [Min(.2f)] public float approachNoticeSeconds=1f, closeApproachNoticeSeconds=.65f;
+        [Min(.2f)] public float approachNoticeSeconds=1.45f, closeApproachNoticeSeconds=1.0f;
         public GameObject keyRing;
         public PrisonKeyLock keyLock;
         public Transform checkpoint,kitchen,loadPoint,officeDoor;
@@ -36,8 +36,9 @@ namespace DeliveryService.Mok
         public int Gathered{get;private set;}
         public int Served{get;private set;}
         public string Subtitle{get;private set;}="";
-        public Transform Target=>serving&&serving.Meal&&!serving.Carrying&&(State==Stage.Serve||State==Stage.Office)?serving.Meal.transform:LeadingGuard?Prison.introduction.mingi.transform:State==Stage.Rejoin?(keyLock.Opened?keyLock.transform:Prison.introduction.mingi.transform):State==Stage.Steal?keyGuard.transform:State==Stage.Unlock?keyLock.transform:State==Stage.Gather?supplies.FirstOrDefault(g=>g.activeSelf)?.transform:State==Stage.Cook?kitchen:State==Stage.Load?loadPoint:State==Stage.Serve?(Served<diners.Length?diners[Served].transform:officeDoor):State==Stage.Office?warden.transform:null;
-        public string Objective=>LeadingGuard?"민기가 간수를 유도하는 동안 기다리기":Failing?"창고 앞에서 다시 시도합니다":State switch{Stage.Steal=>theft && theft.Playing?"소매치기 · 소리를 내지 않고 열쇠 빼내기":"소매치기 · 간수의 움직임을 살피고 뒤에서 [F] 열쇠 살펴보기",Stage.Unlock=>"소매치기 · 소리를 내지 않고 창고 문 열기",Stage.Gather=>$"소매치기 · 피자 재료 챙기기 ({Gathered}/4)",Stage.Rejoin=>keyLock.Opened?(CanCloseStore?"증거 숨기기 · [F] 창고 문 닫기":"증거 숨기기 · 창고 문 닫기"):"골목 입구에서 민기와 합류하기",Stage.Cook=>serving?"수면제를 재료처럼 넣고 페페로니 피자 굽기":"페페로니 피자를 만들어 오븐에서 굽기",Stage.Load=>serving?"구운 피자를 접시에 담기":"구운 피자를 배식카트에 싣기",Stage.Serve=>$"피자 배식 · 지정 간수에게 전달하기 ({Served}/{diners.Length})",Stage.Office=>"간수장실 · 염윤태에게 피자 전달하기",Stage.Conversation=>"대화 중",Stage.Complete=>"소매치기 완료 · 간수장실 잠입 성공",_=>""};
+        public Transform Target=>serving&&serving.Meal&&!serving.Carrying&&(State==Stage.Serve||State==Stage.Office)?serving.Meal.transform:LeadingGuard?Prison.introduction.mingi.transform:State==Stage.Rejoin?(keyLock.Opened?keyLock.transform:Prison.introduction.mingi.transform):State==Stage.Steal?keyGuard.transform:State==Stage.Unlock?keyLock.transform:State==Stage.Gather?supplies.FirstOrDefault(g=>g.activeSelf)?.transform:State==Stage.Cook?(serving&&serving.CookTarget?serving.CookTarget:kitchen):State==Stage.Load?loadPoint:State==Stage.Serve?(Served<diners.Length?diners[Served].transform:officeDoor):State==Stage.Office?warden.transform:null;
+        public string CookMarkerLabel=>State==Stage.Cook&&serving?serving.CookMarkerLabel:null;
+        public string Objective=>LeadingGuard?"민기가 간수를 유도하는 동안 기다리기":Failing?"창고 앞에서 다시 시도합니다":State switch{Stage.Steal=>theft && theft.Playing?"소매치기 · 소리를 내지 않고 열쇠 빼내기":"소매치기 · 간수의 움직임을 살피고 뒤에서 [F] 열쇠 살펴보기",Stage.Unlock=>"소매치기 · 소리를 내지 않고 창고 문 열기",Stage.Gather=>$"소매치기 · 피자 재료 챙기기 ({Gathered}/4)",Stage.Rejoin=>keyLock.Opened?(CanCloseStore?"증거 숨기기 · [F] 창고 문 닫기":"증거 숨기기 · 창고 문 닫기"):"골목 입구에서 민기와 합류하기",Stage.Cook=>serving&&!string.IsNullOrEmpty(serving.CookObjective)?serving.CookObjective:(serving?"수면제를 재료처럼 넣고 페페로니 피자 굽기":"페페로니 피자를 만들어 오븐에서 굽기"),Stage.Load=>serving?"구운 피자를 접시에 담기":"구운 피자를 배식카트에 싣기",Stage.Serve=>$"피자 배식 · 지정 간수에게 전달하기 ({Served}/{diners.Length})",Stage.Office=>"간수장실 · 염윤태에게 피자 전달하기",Stage.Conversation=>"대화 중",Stage.Complete=>"소매치기 완료 · 간수장실 잠입 성공",_=>""};
         PrisonMission Prison=>previous.prison;
         PlayerCombat Player=>Prison.player;
         ToppingInventory Inventory=>Player.GetComponent<ToppingInventory>();
@@ -54,12 +55,14 @@ namespace DeliveryService.Mok
             if(Failing||busy)return;
             // 재료를 챙긴 뒤 창고 문을 열어 둔 채 멀어지면 들켜서 재료 챙기기 직전으로 되돌린다.
             if(State==Stage.Rejoin&&keyLock.Opened&&Vector3.Distance(Player.transform.position,keyLock.transform.position)>exposeDistance){StartCoroutine(StoreExposed());return;}
-            if(State==Stage.Rejoin&&!keyLock.Opened&&diversion&&diversion.ReadyToRejoin&&Near(Prison.introduction.mingi.transform,3)){diversion.Rejoin();State=Stage.Cook;cookingSupplies.SetActive(true);Say(dialogue.rejoined+"\n"+dialogue.cook,10);}
+            if(State==Stage.Rejoin&&!keyLock.Opened&&diversion&&diversion.ReadyToRejoin&&Near(Prison.introduction.mingi.transform,3)){diversion.Rejoin();State=Stage.Cook;cookingSupplies.SetActive(true);Say(dialogue.rejoined+"\n민기: 도우 → 소스 → 치즈 → 페퍼로니 → 수면제 순서로 올리고 오븐에 구워!",10);}
             if(SelectingKey&&Keyboard.current!=null&&Keyboard.current.fKey.wasPressedThisFrame){CancelLock();return;}
             bool danger=State==Stage.Steal&&!(theft&&theft.Playing);
             bool seen=danger&&Time.time>=detectionGraceUntil&&keyGuard.CanSee(Player);
+            float farNotice=Mathf.Max(1.35f,approachNoticeSeconds);
+            float nearNotice=Mathf.Max(.95f,closeApproachNoticeSeconds);
             float notice=State==Stage.Steal
-                ? 1f/Mathf.Max(.2f,Vector3.Distance(Player.transform.position,keyGuard.transform.position)<3f?closeApproachNoticeSeconds:approachNoticeSeconds)
+                ? 1f/Mathf.Max(.2f,Vector3.Distance(Player.transform.position,keyGuard.transform.position)<3f?nearNotice:farNotice)
                 : 1.5f;
             if(Time.time>=detectionGraceUntil)Suspicion=Mathf.Clamp01(Suspicion+Time.deltaTime*(seen?notice*GradeGaugeScale:-1));
             if(Suspicion>=1){StartCoroutine(Retry());return;}
@@ -86,7 +89,7 @@ namespace DeliveryService.Mok
             if(checkpoint>0){keyGuard.gameObject.SetActive(false);keyRing.SetActive(false);foreach(var s in supplies)s.SetActive(false);Gathered=4;State=Stage.Cook;cookingSupplies.SetActive(true);Saving.SaveStory.Place(kitchen);}
         }
 
-        public void Begin(){State=Stage.Steal;Gathered=Served=0;keyGuard.gameObject.SetActive(true);keyRing.SetActive(true);Prison.introduction.mingi.Following=true;Say(dialogue.start,10);}
+        public void Begin(){State=Stage.Steal;Gathered=Served=0;keyGuard.gameObject.SetActive(true);keyGuard.enabled=true;keyGuard.ResetWatch();keyRing.SetActive(true);Prison.introduction.mingi.Following=true;Say(dialogue.start,10);}
         public void SetTheftView(bool value){if(value)Subtitle="";else lockCancelledFrame=Time.frameCount;Lock(value);}
         public void ReportDroppedKeys(){Suspicion=.65f;detectionGraceUntil=Time.time+1.25f;keyGuard.Distract(Player.transform.position);Say(dialogue.theftDropped,4);}
         public void FinishTheft(){State=Stage.Unlock;keyRing.SetActive(false);TheftProgress=0;if(!diversion)diversion=gameObject.AddComponent<PrisonWarehouseDiversion>();diversion.BeginTalk(this);}
@@ -134,7 +137,7 @@ namespace DeliveryService.Mok
             StoryCutscene.Exit(this);Lock(false);Say(dialogue.storeRetry,6);yield return Blackout(0);busy=Failing=false;
         }
         public void TheftCaught(){if(!Failing)StartCoroutine(Retry());}
-        public bool CanSteal(){Vector3 delta=Vector3.ProjectOnPlane(Player.transform.position-keyGuard.transform.position,Vector3.up);return delta.magnitude<1.7f&&Vector3.Dot(keyGuard.transform.forward,delta.normalized)<-.35f&&!keyGuard.CanSee(Player);}
+        public bool CanSteal(){Vector3 delta=Vector3.ProjectOnPlane(Player.transform.position-keyGuard.transform.position,Vector3.up);return delta.magnitude<2.05f&&Vector3.Dot(keyGuard.transform.forward,delta.normalized)<-.25f&&!keyGuard.CanSee(Player);}
         public bool ValidPizza(Pizza pizza)=>pizza.IsBaked&&ingredients.All(i=>pizza.currentToppings.Contains(i.toppingName))&&(!serving||serving.Seasoned(pizza));
         bool Near(Transform target,float range=2.8f)=>Vector3.Distance(Player.transform.position,target.position)<range;
         public bool Interact(){

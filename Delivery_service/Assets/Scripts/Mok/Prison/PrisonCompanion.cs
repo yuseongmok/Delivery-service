@@ -12,9 +12,9 @@ namespace DeliveryService.Mok
         public bool ScriptedTravel;
         float nextPath;
         Vector3 lastPosition;
-        void OnEnable(){lastPosition=transform.position;}
+        void OnEnable(){lastPosition=transform.position;var npc=GetComponent<NPCControl>();if(npc)npc.ExternalControl=true;}
         public void ResumeFollowing(){var npc=GetComponent<NPCControl>();if(npc)npc.ExternalControl=true;ScriptedTravel=false;Following=true;nextPath=0;if(agent&&agent.enabled&&agent.isOnNavMesh){agent.ResetPath();agent.isStopped=false;agent.updatePosition=true;agent.updateRotation=true;agent.stoppingDistance=1.8f;}lastPosition=transform.position;if(animator)animator.SetFloat("MoveSpeed",0);}
-        void Start() { StoryActorFootsteps.Attach(transform, animator, null); }
+        void Start() { var npc=GetComponent<NPCControl>();if(npc)npc.ExternalControl=true; StoryActorFootsteps.Attach(transform, animator, null); }
         void Update()
         {
             if (!agent || !agent.enabled || !agent.isOnNavMesh) { if(animator)animator.SetFloat("MoveSpeed",0); lastPosition=transform.position; return; }

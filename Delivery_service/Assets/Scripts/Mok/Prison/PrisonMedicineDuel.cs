@@ -39,8 +39,8 @@ namespace DeliveryService.Mok
         Vector3 bossHome;Quaternion bossHeading;
         public bool CanInput=>Active&&!Retrying&&Time.timeScale>0;
         public int VisualDodgeSide=>dodged&&(Current==Phase.Tell||Current==Phase.Strike)?DodgeSide:Current==Phase.Tell&&Age<dodgePoseUntil?DodgeSide:0;
-        public void InitializeSearch(){boss.gameObject.SetActive(true);if(ragdoll)ragdoll.ResetBody();boss.position=bossHome;boss.rotation=bossHeading;presentation.ResetPose();crowd.gameObject.SetActive(false);}
-        void Awake(){bossHome=boss.position;bossHeading=boss.rotation;}
+        public void InitializeSearch(){boss.gameObject.SetActive(true);if(ragdoll)ragdoll.ResetBody();boss.position=bossHome;boss.rotation=bossHeading;presentation.ResetPose();PrisonDuelGear.AlignBlueArmband(boss,presentation?presentation.bossAnimator:null);PrisonDuelGear.SetBossGlovesVisible(presentation?presentation.bossAnimator:null,false);crowd.gameObject.SetActive(false);}
+        void Awake(){bossHome=boss.position;bossHeading=boss.rotation;PrisonDuelGear.AlignBlueArmband(boss,presentation?presentation.bossAnimator:null);}
         void Start(){boss.gameObject.SetActive(false);crowd.gameObject.SetActive(false);}
         public IEnumerator Run()
         {

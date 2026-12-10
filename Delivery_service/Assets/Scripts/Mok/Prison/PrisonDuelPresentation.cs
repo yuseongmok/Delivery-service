@@ -17,7 +17,7 @@ namespace DeliveryService.Mok
         Quaternion rightBasis,leftBasis;
         Transform[] bossFingers;
         Quaternion[] bossFingerRest;
-        public void Begin(){var hud=GetComponent<PrisonDuelHUD>();if(!hud)hud=gameObject.AddComponent<PrisonDuelHUD>();hud.duel=duel;if(duelAudio)duelAudio.Begin(duel);effects=GetComponent<PrisonDuelEffects>();if(!effects)effects=gameObject.AddComponent<PrisonDuelEffects>();effects.Initialize(duel,bossAnimator);sound=GetComponent<AudioSource>();if(!sound)sound=gameObject.AddComponent<AudioSource>();sound.playOnAwake=false;sound.spatialBlend=0;foreach(var a in audience)if(a)a.cullingMode=AnimatorCullingMode.AlwaysAnimate;bossAnimator.enabled=true;bossAnimator.cullingMode=AnimatorCullingMode.AlwaysAnimate;rightBasis=Basis(playerHands.rightHand);leftBasis=Basis(playerHands.leftHand);playerHands.gameObject.SetActive(false);if(bossFingers==null){bossFingers=System.Array.FindAll(bossAnimator.GetComponentsInChildren<Transform>(),t=>(t.name.Contains("Finger_")||t.name.Contains("Thumb_"))&&!t.name.Contains("end"));bossFingerRest=System.Array.ConvertAll(bossFingers,t=>t.localRotation);}}
+        public void Begin(){var hud=GetComponent<PrisonDuelHUD>();if(!hud)hud=gameObject.AddComponent<PrisonDuelHUD>();hud.duel=duel;if(duelAudio)duelAudio.Begin(duel);effects=GetComponent<PrisonDuelEffects>();if(!effects)effects=gameObject.AddComponent<PrisonDuelEffects>();effects.Initialize(duel,bossAnimator);sound=GetComponent<AudioSource>();if(!sound)sound=gameObject.AddComponent<AudioSource>();sound.playOnAwake=false;sound.spatialBlend=0;foreach(var a in audience)if(a)a.cullingMode=AnimatorCullingMode.AlwaysAnimate;bossAnimator.enabled=true;bossAnimator.cullingMode=AnimatorCullingMode.AlwaysAnimate;rightBasis=Basis(playerHands.rightHand);leftBasis=Basis(playerHands.leftHand);PrisonDuelGear.AlignBlueArmband(duel?duel.boss:null,bossAnimator);PrisonDuelGear.EnsureBossGloves(bossAnimator,true);PrisonDuelGear.EnsurePlayerGloves(playerHands,true);playerHands.gameObject.SetActive(false);if(bossFingers==null){bossFingers=System.Array.FindAll(bossAnimator.GetComponentsInChildren<Transform>(),t=>(t.name.Contains("Finger_")||t.name.Contains("Thumb_"))&&!t.name.Contains("end"));bossFingerRest=System.Array.ConvertAll(bossFingers,t=>t.localRotation);}}
         Quaternion Basis(Transform h){var child=h.childCount>0?h.GetChild(0):null;return Quaternion.Inverse(h.rotation)*Quaternion.LookRotation(child?child.position-h.position:h.up,Vector3.up);}
         public void ResetPose(){lean=hitPulse=glance=evadePulse=0;bossAnimator.enabled=true;bossAnimator.Rebind();bossAnimator.Update(0);}
         public void End(){if(duelAudio)duelAudio.Finish();if(playerHands)playerHands.gameObject.SetActive(false);if(duel.Current==PrisonMedicineDuel.Phase.Won)bossAnimator.enabled=false;}
@@ -64,12 +64,13 @@ namespace DeliveryService.Mok
         }
         void PoseHands(Camera camera,float punch)
         {
-            var h=playerHands;h.transform.rotation=camera.transform.rotation;h.transform.position+=camera.transform.TransformPoint(new Vector3(.23f,-.32f,.02f))-h.rightUpper.position;
+            var h=playerHands;h.transform.rotation=camera.transform.rotation;h.transform.position+=camera.transform.TransformPoint(new Vector3(.26f,-.42f,.02f))-h.rightUpper.position;
             for(int i=0;i<h.fingers.Length;i++)if(h.fingers[i])h.fingers[i].localRotation=h.fingerRest[i]*Quaternion.Euler(0,0,-65);
             float extension=punch*.5f;
-            float clear=Mathf.Abs(lean);float rightDrop=clear*(duel.DangerSide>0?.3f:.17f),leftDrop=clear*(duel.DangerSide<0?.3f:.17f);
-            Reach(h.rightUpper,h.rightLower,h.rightHand,camera.transform.TransformPoint(new Vector3(.24f+clear*.04f,-.1f-rightDrop,.43f+extension*1.2f-clear*.1f)),camera.transform.right);
-            Reach(h.leftUpper,h.leftLower,h.leftHand,camera.transform.TransformPoint(new Vector3(-.24f-clear*.04f,-.12f-leftDrop,.43f-clear*.1f)),-camera.transform.right);
+            float clear=Mathf.Abs(lean);float rightDrop=clear*(duel.DangerSide>0?.26f:.14f),leftDrop=clear*(duel.DangerSide<0?.26f:.14f);
+            // 가드 중에는 양손을 화면 하단 좌우로 낮춰 김정민의 어깨·팔 움직임이 잘 보이게 하고, 반격 펀치 때만 자연스럽게 올려 뻗는다.
+            Reach(h.rightUpper,h.rightLower,h.rightHand,camera.transform.TransformPoint(new Vector3(.29f+clear*.04f-punch*.08f,-.25f+punch*.15f-rightDrop,.41f+extension*1.2f-clear*.1f)),camera.transform.right);
+            Reach(h.leftUpper,h.leftLower,h.leftHand,camera.transform.TransformPoint(new Vector3(-.29f-clear*.04f,-.27f-leftDrop,.41f-clear*.1f)),-camera.transform.right);
             h.rightHand.rotation=camera.transform.rotation*Quaternion.Inverse(rightBasis);h.leftHand.rotation=camera.transform.rotation*Quaternion.Inverse(leftBasis);
             CloseFist(h.rightHand,camera.transform.forward,camera.transform.up);CloseFist(h.leftHand,camera.transform.forward,camera.transform.up);
         }

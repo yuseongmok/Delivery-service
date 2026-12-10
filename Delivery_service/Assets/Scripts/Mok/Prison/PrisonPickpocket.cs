@@ -7,10 +7,10 @@ namespace DeliveryService.Mok {
         public enum Phase { Pull, Snag, Freeze, Catch, Receive }
         [HideInInspector] public Mesh handMesh;
         public PrisonTheftHands hands;
-        public float pullDistance=650,noisySpeed=210,noiseRecovery=.45f,snagDistance=65,catchSeconds=1.25f;
+        public float pullDistance=440,noisySpeed=360,noiseRecovery=.72f,snagDistance=42,catchSeconds=2.15f;
         [Header("간수 뒤척임")]
-        public Vector2 stirInterval=new Vector2(1.8f,2.7f);
-        public float stirDuration=1.1f, reactionGrace=.22f;
+        public Vector2 stirInterval=new Vector2(3.2f,4.6f);
+        public float stirDuration=.85f, reactionGrace=.52f;
         public bool Playing{get;private set;} public float Progress{get;private set;} public float Noise{get;private set;}
         public Phase State{get;private set;} public int SnagDirection{get;private set;} public float SnagProgress{get;private set;}
         public float PhaseTime{get;private set;}
@@ -21,6 +21,15 @@ namespace DeliveryService.Mok {
         Vector2 lastMouse;AudioSource sound;Renderer[] renderers;bool[] visibility;
         public void Begin(PrisonKeysMission owner){
             if(Playing)return;mission=owner;ring=owner.keyRing.transform;ringRest=ring.localPosition;ringRotation=ring.localRotation;
+            // 씬에 기존 어려운 수치가 직렬화되어 있어도 완화된 난이도 범위를 보장한다.
+            pullDistance=Mathf.Min(pullDistance,440f);
+            noisySpeed=Mathf.Max(noisySpeed,360f);
+            noiseRecovery=Mathf.Max(noiseRecovery,.72f);
+            snagDistance=Mathf.Min(snagDistance,42f);
+            catchSeconds=Mathf.Max(catchSeconds,2.15f);
+            stirInterval=new Vector2(Mathf.Max(stirInterval.x,3.2f),Mathf.Max(stirInterval.y,4.6f));
+            stirDuration=Mathf.Min(stirDuration,.85f);
+            reactionGrace=Mathf.Max(reactionGrace,.52f);
             agent=owner.keyGuard.GetComponent<NavMeshAgent>();guardEnabled=owner.keyGuard.enabled;stopped=agent&&agent.isOnNavMesh&&agent.isStopped;
             owner.keyGuard.enabled=false;if(agent&&agent.isOnNavMesh)agent.isStopped=true;
             var animator=owner.keyGuard.GetComponentInChildren<Animator>();if(animator)animator.SetFloat("MoveSpeed",0);
@@ -45,29 +54,29 @@ namespace DeliveryService.Mok {
             if(State==Phase.Receive){if(PhaseTime>.5f)End(true);return;}
             if(State!=Phase.Freeze&&age>=nextStir){resumePhase=State;State=Phase.Freeze;PhaseTime=0;}
             var p=mission.camera.WorldToScreenPoint(ring.position);
-            if(mouse.leftButton.wasPressedThisFrame)grabbing=Vector2.Distance(pos,new Vector2(p.x,p.y))<Screen.height*.10f;
+            if(mouse.leftButton.wasPressedThisFrame)grabbing=Vector2.Distance(pos,new Vector2(p.x,p.y))<Screen.height*.15f;
             if(!mouse.leftButton.isPressed)grabbing=false;
-            bool moving=grabbing&&delta.magnitude>.5f;
+            bool moving=grabbing&&delta.magnitude>1.2f;
             if(State==Phase.Freeze){
-                if(moving&&PhaseTime>reactionGrace)AddNoise(delta.magnitude/90f);
+                if(moving&&PhaseTime>reactionGrace)AddNoise(delta.magnitude/185f);
                 if(PhaseTime>=stirDuration){State=resumePhase;PhaseTime=0;nextStir=age+Random.Range(stirInterval.x,stirInterval.y);}
             }else if(grabbing&&age>.3f){
                 float speed=delta.magnitude/Mathf.Max(.001f,Time.deltaTime);
-                if(speed>noisySpeed)AddNoise(delta.magnitude/240f);
+                if(speed>noisySpeed)AddNoise(delta.magnitude/420f);
                 if(State==Phase.Snag){
-                    if(delta.x*SnagDirection>0)SnagProgress=Mathf.Clamp01(SnagProgress+Mathf.Min(12,delta.x*SnagDirection)/snagDistance);
-                    else if(Mathf.Abs(delta.x)>1)AddNoise(Mathf.Abs(delta.x)/200f);
-                    if(delta.y>1)AddNoise(delta.y/160f);
+                    if(delta.x*SnagDirection>0)SnagProgress=Mathf.Clamp01(SnagProgress+Mathf.Min(14,delta.x*SnagDirection)/snagDistance);
+                    else if(Mathf.Abs(delta.x)>2f)AddNoise(Mathf.Abs(delta.x)/360f);
+                    if(delta.y>2f)AddNoise(delta.y/300f);
                     if(SnagProgress>=1){snags++;State=Phase.Pull;SnagProgress=0;PhaseTime=0;Sound(PrisonCookingSounds.Current?.tick,.17f);}
                 }else{
-                    Progress=Mathf.Clamp01(Progress+Mathf.Clamp(delta.y,-12,12)/pullDistance);
+                    Progress=Mathf.Clamp01(Progress+Mathf.Clamp(delta.y,-14,14)/pullDistance);
                     if((snags==0&&Progress>=firstSnag)||(snags==1&&Progress>=secondSnag)){Progress=snags==0?firstSnag:secondSnag;State=Phase.Snag;if(snags==1)SnagDirection=-SnagDirection;PhaseTime=0;Sound(PrisonCookingSounds.Current?.tick,.18f);}
                     else if(Progress>=1){State=Phase.Catch;PhaseTime=0;grabbing=false;}
                 }
             }
             if(!moving)Noise=Mathf.MoveTowards(Noise,0,Time.deltaTime*noiseRecovery);
-            if(Noise>=.6f&&warning<=0)warning=1.5f;
-            if(warning>0){warning-=Time.deltaTime;if(warning<=0&&Noise>=.35f){End(false);mission.TheftCaught();}}
+            if(Noise>=.72f&&warning<=0)warning=2.0f;
+            if(warning>0){warning-=Time.deltaTime;if(warning<=0&&Noise>=.50f){End(false);mission.TheftCaught();}}
         }
         void AddNoise(float amount){Noise=Mathf.Clamp01(Noise+amount*(mission?mission.GradeGaugeScale:1));if(Noise>=.6f&&Time.time>nextSound){audioFeedback.Jingle(.25f+Noise*.15f);nextSound=Time.time+.3f;}}
         void LateUpdate(){
@@ -88,8 +97,12 @@ namespace DeliveryService.Mok {
         }
         public void End(bool success){
             if(!Playing)return;Playing=false;if(ring){ring.localPosition=ringRest;ring.localRotation=ringRotation;}
-            if(hands)hands.gameObject.SetActive(false);if(mission.keyGuard)mission.keyGuard.enabled=guardEnabled;
-            if(agent&&agent.isOnNavMesh)agent.isStopped=stopped;
+            if(hands)hands.gameObject.SetActive(false);
+            if(mission.keyGuard){
+                mission.keyGuard.enabled=guardEnabled;
+                if(!success)mission.keyGuard.ResumePatrolAfterTheft();
+                else if(agent&&agent.isOnNavMesh)agent.isStopped=true;
+            }
             for(int i=0;i<renderers.Length;i++)if(renderers[i])renderers[i].enabled=visibility[i];
             mission.SetTheftView(false);if(success)mission.FinishTheft();
         }

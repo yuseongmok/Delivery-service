@@ -25,31 +25,79 @@ namespace DeliveryService.Mok
         bool shooting;float nextShot;
         public bool IsAggressive=>shooting;
         public int ShotsFired {get;private set;}
-        float nextThink, lastThink, yieldUntil, nextYield;
+        float nextThink, lastThink, yieldUntil, nextYield, patrolStuckTimer;
+        Vector3 lastPatrolCheckPos;
         NavMeshPath yieldPath;
         static readonly int MoveSpeed = Animator.StringToHash("MoveSpeed");
+        void EnsureRefs()
+        {
+            if (yieldPath == null) yieldPath = new NavMeshPath();
+            if (!agent) agent = GetComponent<NavMeshAgent>();
+            if (!npc) npc = GetComponent<NPCControl>();
+            if (!animator) animator = GetComponentInChildren<Animator>();
+        }
+        void OnEnable()
+        {
+            EnsureRefs();
+            if (npc) npc.ExternalControl = true;
+            patrolStuckTimer = 0f;
+            lastPatrolCheckPos = transform.position;
+            nextThink = Time.time;
+            lastThink = Time.time;
+        }
         void Start()
         {
-            yieldPath = new NavMeshPath();
-            agent = GetComponent<NavMeshAgent>(); npc = GetComponent<NPCControl>();
-            animator = GetComponentInChildren<Animator>(); npc.ExternalControl = true;
-            agent.speed = Random.Range(1.65f, 1.95f); agent.stoppingDistance = .25f;
-            nextThink = Time.time + Random.Range(0f, .2f); lastThink = Time.time;
+            EnsureRefs();
+            if (npc) npc.ExternalControl = true;
+            if (agent)
+            {
+                agent.speed = Random.Range(1.65f, 1.95f);
+                agent.stoppingDistance = .25f;
+                agent.isStopped = false;
+            }
+            patrolStuckTimer = 0f;
+            lastPatrolCheckPos = transform.position;
+            nextThink = Time.time + Random.Range(0f, .15f); lastThink = Time.time;
         }
-        public void ResetWatch() { shooting=false;Suspicion=0;distractedUntil=0;waitUntil=0;yieldUntil=0;nextShot=Time.time+1;if(npc)npc.ExternalControl=true;if(agent&&agent.enabled&&agent.isOnNavMesh){agent.ResetPath();agent.isStopped=false;} }
+        public void ResetWatch()
+        {
+            EnsureRefs();
+            shooting=false;Suspicion=0;distractedUntil=0;waitUntil=0;yieldUntil=0;patrolStuckTimer=0;
+            lastPatrolCheckPos=transform.position;nextShot=Time.time+1;nextThink=Time.time;
+            if(npc)npc.ExternalControl=true;
+            if(agent&&agent.enabled&&agent.isOnNavMesh){agent.ResetPath();agent.isStopped=false;}
+        }
+        public void ResumePatrolAfterTheft()
+        {
+            EnsureRefs();
+            waitUntil=0;yieldUntil=0;patrolStuckTimer=0;lastPatrolCheckPos=transform.position;nextThink=Time.time;
+            if(npc)npc.ExternalControl=true;
+            if(agent&&agent.enabled&&agent.isOnNavMesh){agent.ResetPath();agent.isStopped=false;}
+        }
         public void Distract(Vector3 point) { distraction = point; distractedUntil = Time.time + distractionSeconds; Suspicion = 0; }
+        Vector3 SamplePatrolPoint(Vector3 raw)
+        {
+            if (agent && NavMesh.SamplePosition(raw, out var hit, 2.5f, agent.areaMask)) return hit.position;
+            return raw;
+        }
         void Update()
         {
+            EnsureRefs();
             var mission = PrisonMission.Current;
             if (!mission || !agent || !agent.isOnNavMesh || mission.Failing) return;
-            if (npc.IsKnockedDown || npc.IsDead) return;
+            if (npc && (npc.IsKnockedDown || npc.IsDead)) return;
             if(Time.timeScale<=0)return;
+            // 다른 NPC 스크립트(ResetForNewDay 등)가 제어권을 가져가 제자리에 멈추는 현상을 방지한다.
+            if (npc && !npc.ExternalControl) npc.ExternalControl = true;
             if(shooting){PursueAndShoot(mission.player);return;}
             if (animator) animator.SetFloat(MoveSpeed, agent.velocity.magnitude, .15f, Time.deltaTime);
             // 배식 대상은 카트를 피해서 상호작용 범위 밖으로 이동하지 않는다.
             if(receivingMeal){if(agent.hasPath)agent.ResetPath();agent.isStopped=true;Face(mission.player.transform.position);return;}
             if (holdPost && Time.time >= distractedUntil && (transform.position-postPosition).sqrMagnitude < .5f)
                 transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.Euler(0,postYaw+Mathf.Sin(Time.time*.35f+GetInstanceID()%20)*40,0),35*Time.deltaTime);
+            // 순찰 대기 중에는 다음 순찰 지점 쪽으로 자연스럽게 시선을 돌린다.
+            if (!holdPost && Time.time >= distractedUntil && route != null && route.Length > 0 && Time.time < waitUntil && route[waypoint])
+                Face(route[waypoint].position);
             if (Time.time < nextThink) return;
             float elapsed = Mathf.Min(.4f, Time.time-lastThink); lastThink=Time.time; nextThink=Time.time+.2f;
             if(mission.InConversation){agent.isStopped=true;Suspicion=0;return;}
@@ -58,21 +106,71 @@ namespace DeliveryService.Mok
             if (Time.time<yieldUntil) return;
             if (Time.time < distractedUntil)
             {
-                if ((!agent.hasPath || (agent.destination-distraction).sqrMagnitude>.1f) && PrisonTraffic.PathBudget()) agent.SetDestination(distraction);
+                patrolStuckTimer = 0f;
+                Vector3 dGoal = SamplePatrolPoint(distraction);
+                if ((!agent.hasPath || (agent.destination-dGoal).sqrMagnitude>.25f) && (!agent.hasPath || PrisonTraffic.PathBudget())) agent.SetDestination(dGoal);
                 if (agent.remainingDistance < 1) Face(distraction);
             }
             else if (holdPost)
             {
+                patrolStuckTimer = 0f;
                 if ((transform.position-postPosition).sqrMagnitude>.3f)
                 { if ((!agent.hasPath || (agent.destination-postPosition).sqrMagnitude>.1f) && PrisonTraffic.PathBudget())agent.SetDestination(postPosition); }
                 else { if(agent.hasPath)agent.ResetPath();agent.isStopped=true; }
             }
-            else if (route.Length > 0 && Time.time >= waitUntil)
+            else if (route != null && route.Length > 0 && Time.time >= waitUntil)
             {
-                // 일반 NPC 초기화나 카트 회피가 남긴 경로를 지정 순찰 경로로 되돌린다.
-                if (!agent.pathPending && (!agent.hasPath || (agent.destination-route[waypoint].position).sqrMagnitude>.25f) && PrisonTraffic.PathBudget()) agent.SetDestination(route[waypoint].position);
-                if (agent.hasPath && !agent.pathPending && agent.remainingDistance < .5f)
-                { agent.ResetPath(); waypoint = (waypoint + 1) % route.Length; waitUntil = Time.time + Random.Range(1f, 3f); }
+                if (!route[waypoint]) waypoint = (waypoint + 1) % route.Length;
+                if (route[waypoint])
+                {
+                    Vector3 goal = SamplePatrolPoint(route[waypoint].position);
+                    float flatDist = Vector3.ProjectOnPlane(goal - transform.position, Vector3.up).magnitude;
+                    bool arrived = flatDist < .72f || (agent.hasPath && !agent.pathPending && agent.remainingDistance <= Mathf.Max(.65f, agent.stoppingDistance + .35f));
+
+                    if (arrived)
+                    {
+                        agent.ResetPath();
+                        waypoint = (waypoint + 1) % route.Length;
+                        waitUntil = Time.time + Random.Range(.9f, 2.2f);
+                        patrolStuckTimer = 0f;
+                        lastPatrolCheckPos = transform.position;
+                    }
+                    else
+                    {
+                        bool needsPath = !agent.hasPath
+                            || agent.pathStatus == NavMeshPathStatus.PathInvalid
+                            || (agent.destination - goal).sqrMagnitude > .45f;
+                        // 경로가 아예 없는 정지 상태에서는 PathBudget 기아로 영구 정지하지 않도록 즉시 경로를 재설정한다.
+                        if (!agent.pathPending && needsPath && (!agent.hasPath || PrisonTraffic.PathBudget()))
+                        {
+                            agent.isStopped = false;
+                            agent.SetDestination(goal);
+                        }
+
+                        // 순찰 중 장애물/부분 경로 등으로 1.8초 이상 움직이지 못하면 즉시 다음 웨이포인트로 전환해 멈춤 버그를 해소한다.
+                        float moved = Vector3.ProjectOnPlane(transform.position - lastPatrolCheckPos, Vector3.up).magnitude;
+                        lastPatrolCheckPos = transform.position;
+                        if (!agent.pathPending && moved < .06f && agent.velocity.sqrMagnitude < .04f)
+                        {
+                            patrolStuckTimer += elapsed;
+                            if (patrolStuckTimer >= 1.8f)
+                            {
+                                patrolStuckTimer = 0f;
+                                agent.ResetPath();
+                                if (route.Length > 1) waypoint = (waypoint + 1) % route.Length;
+                                if (route[waypoint])
+                                {
+                                    agent.isStopped = false;
+                                    agent.SetDestination(SamplePatrolPoint(route[waypoint].position));
+                                }
+                            }
+                        }
+                        else
+                        {
+                            patrolStuckTimer = 0f;
+                        }
+                    }
+                }
             }
             bool trespassing = infirmaryWatch && (mission.State == PrisonMission.Phase.Infirmary || mission.State == PrisonMission.Phase.Talk || mission.State == PrisonMission.Phase.Return)
                 && restrictedArea.Contains(mission.player.transform.position);

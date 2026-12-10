@@ -146,7 +146,19 @@ namespace DeliveryService.Mok {
             if(!target){if(previous)navigation.StopGuidance();previous=null;return;}
             if(previous!=target){previous=target;route.Reset();place.entrance=target;place.mapAnchor=target;navigation.SelectPlace(place);}
             var feet=mission.player.transform.position;feet.y=mission.player.GetComponent<CharacterController>().bounds.min.y+.1f;
-            var guide=route.Marker(feet,target.position,false);if(keys.State==PrisonKeysMission.Stage.Serve)guide=PrisonMealCart.ClearancePoint(guide);StoryTargetDiamond.Place(marker,mission.player.View,guide+Vector3.up,feet,keys.serving&&keys.serving.Meal&&target==keys.serving.Meal.transform?"피자":target.name,Vector3.Distance(mission.player.transform.position,target.position));
+            bool inKitchenCook=keys.State==PrisonKeysMission.Stage.Cook&&keys.kitchen&&Vector3.Distance(feet,keys.kitchen.position)<9.5f;
+            Vector3 diamondWorld;
+            string markerTitle;
+            if(inKitchenCook){
+                diamondWorld=target.position+Vector3.up*.45f;
+                markerTitle=!string.IsNullOrEmpty(keys.CookMarkerLabel)?keys.CookMarkerLabel:target.name;
+            }else{
+                var guide=route.Marker(feet,keys.State==PrisonKeysMission.Stage.Cook&&keys.kitchen?keys.kitchen.position:target.position,false);
+                if(keys.State==PrisonKeysMission.Stage.Serve)guide=PrisonMealCart.ClearancePoint(guide);
+                diamondWorld=guide+Vector3.up;
+                markerTitle=keys.State==PrisonKeysMission.Stage.Cook?"주방으로 이동 (페페로니 피자 만들기)":(keys.serving&&keys.serving.Meal&&target==keys.serving.Meal.transform?"피자":target.name);
+            }
+            StoryTargetDiamond.Place(marker,mission.player.View,diamondWorld,feet,markerTitle,Vector3.Distance(mission.player.transform.position,target.position));
             if(Vector3.Distance(feet,target.position)<3&&!keys.LeadingGuard&&keys.State!=PrisonKeysMission.Stage.Steal&&keys.State!=PrisonKeysMission.Stage.Rejoin)objective.text+="\n[F] 상호작용";
         }
     }
