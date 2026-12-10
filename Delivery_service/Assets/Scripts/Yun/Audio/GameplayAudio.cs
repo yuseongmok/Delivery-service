@@ -34,6 +34,10 @@ namespace DeliveryService.Yun.Audio
             if(phase == YamajakiCaptivityMission.Phase.Chase) return SoundId.CaptivityTension;
             return SoundId.CaptivityTension;
         }
+        static SoundHandle carriedHelicopterScore=SoundHandle.Invalid;
+        public static void CarryHelicopterScore(SoundHandle handle){carriedHelicopterScore.Stop();carriedHelicopterScore=handle;}
+        public static void FadeHelicopterScoreIntoCrash(){if(AudioManager.Instance&&carriedHelicopterScore.IsValid){var handle=carriedHelicopterScore;carriedHelicopterScore=SoundHandle.Invalid;AudioManager.Instance.StartCoroutine(FadeCrashScore(handle));}}
+        static System.Collections.IEnumerator FadeCrashScore(SoundHandle handle){for(float age=0;age<6;age+=Time.deltaTime){handle.SetVolume(1-Mathf.SmoothStep(0,1,age/6));yield return null;}handle.Stop();}
         public static SoundHandle StartHelicopterMusic() => AudioManager.Instance ? AudioManager.Instance.Play(SoundId.HelicopterBossMusic) : SoundHandle.Invalid;
         static float nextHelicopterHit, nextHelicopterBuilding, nextHelicopterMissile;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -80,6 +84,7 @@ namespace DeliveryService.Yun.Audio
 
         private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
+            if(scene.name!="Helicopter"&&scene.name!="GameEnding"){carriedHelicopterScore.Stop();carriedHelicopterScore=SoundHandle.Invalid;}
             foreach (GameObject root in scene.GetRootGameObjects())
             {
                 foreach (Oven target in root.GetComponentsInChildren<Oven>(true)) Attach(target);

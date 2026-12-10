@@ -506,6 +506,7 @@ namespace DeliveryService.Mok
         {
             missileWarningLabel = patternName;
             missileWarningTimer = 3.0f;
+            if(DoorGunnerMode) NotifyDoorMissile(patternName);
         }
 
         public void NotifyHitConfirmed(bool fromMissile = false)

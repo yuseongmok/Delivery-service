@@ -116,7 +116,7 @@ namespace DeliveryService.Woong.Helicopter
 
         private void Update()
         {
-            if (enemyHeli != null && enemyHeli.IsDead) gunnerMusic.Stop();
+
             if (suppressSweepTimer > 0f)
             {
                 suppressSweepTimer -= Time.unscaledDeltaTime;
@@ -348,7 +348,7 @@ namespace DeliveryService.Woong.Helicopter
             Cursor.visible = false;
 
             enemyHeli.StartEscapeSequence(playerHeli);
-            hud.ShowCenterBanner("박진웅 헬기 격추전 시작!  ([우클릭] 락온 유도 미사일 · [F] 플레어)", 3.2f);
+            hud.ShowCombatRadio("박진웅이 미사일을 쏘면 F를 눌러 플레어를 쏴! 기총으로 요격해도 돼!",6f,true);
         }
 
         private IEnumerator MonitorBossFightLoop()
@@ -361,6 +361,7 @@ namespace DeliveryService.Woong.Helicopter
                 // The ending owns the defeated helicopter before the legacy ocean crash starts.
                 if (enemyHeli.IsDead && Application.CanStreamedLevelBeLoaded("GameEnding"))
                 {
+                    CarryScoreIntoEnding();
                     playerHeli.ControlsLocked = true;
                     enemyHeli.enabled = false;
                     hud.SetObjective("격추 성공", "");
@@ -542,23 +543,23 @@ namespace DeliveryService.Woong.Helicopter
 
         private void HandleMissileIntercepted()
         {
-            hud?.ShowCenterBanner("미사일 공중 요격!", 1.25f);
+            hud?.ShowCombatRadio("좋아, 미사일을 맞혔어! 계속 쏴!",3f);
         }
 
         private void HandlePlayerMissileSalvoFired(int missileCount)
         {
-            hud?.ShowCenterBanner($"락온 유도 미사일 {missileCount}연발 발사!", 1.35f);
+            
         }
 
         private void HandleFlareDeployed(int divertedCount)
         {
             if (divertedCount > 0)
             {
-                hud?.ShowCenterBanner($"플레어 교란 성공! ({divertedCount}발 무력화 · 총열 냉각 & 락온 2배!)", 1.9f);
+                hud?.ShowCombatRadio("플레어에 속았어! 지금이야, 쏴!",3f);
             }
             else
             {
-                hud?.ShowCenterBanner("플레어 전개!", 1.1f);
+                
             }
         }
 

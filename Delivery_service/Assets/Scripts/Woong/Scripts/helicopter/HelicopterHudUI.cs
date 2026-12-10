@@ -14,7 +14,7 @@ namespace DeliveryService.Woong.Helicopter
     /// 2번째 사진(CompactHUD / StoryObjectiveCard)과 동일한 둥근 다크 슬레이트 카드,
     /// 오렌지 아이콘·슬림 게이지 바, 크림색 BMJUA 주아체 스타일로 통일한다.
     /// </summary>
-    public sealed class HelicopterHudUI : MonoBehaviour
+    public sealed partial class HelicopterHudUI : MonoBehaviour
     {
         private static readonly Color CardBg = new Color(0.055f, 0.10f, 0.15f, 0.86f);
         private static readonly Color CardBgDark = new Color(0.035f, 0.065f, 0.09f, 0.88f);
@@ -186,6 +186,7 @@ namespace DeliveryService.Woong.Helicopter
 
         public void ShowCenterBanner(string message, float seconds = 2.2f)
         {
+            if (playerHeli != null && playerHeli.DoorGunnerMode) return;
             if (centerBannerRoot == null || centerBannerText == null) return;
             centerBannerText.text = message;
             centerBannerRoot.SetActive(true);
@@ -1085,7 +1086,7 @@ namespace DeliveryService.Woong.Helicopter
                 warningBannerText.text = $"타겟 이탈 ({playerHeli.CurrentEnemyDist:0}m)  ·  {playerHeli.EscapeCountdown:0.0}초 안에 거리를 좁히세요!";
                 warningBannerText.color = Cream;
             }
-            else if (playerHeli.MissileWarningTimer > 0f && Mathf.Sin(Time.unscaledTime * 15f) > -0.2f)
+            else if (!playerHeli.DoorGunnerMode && playerHeli.MissileWarningTimer > 0f && Mathf.Sin(Time.unscaledTime * 15f) > -0.2f)
             {
                 warningBannerRoot.SetActive(true);
                 warningBannerBg.color = new Color(0.42f, 0.05f, 0.05f, 0.92f);

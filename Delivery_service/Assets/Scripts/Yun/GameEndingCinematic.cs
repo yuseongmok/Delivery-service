@@ -60,7 +60,7 @@ namespace DeliveryService.Yun {
   if(!accepted)Debug.LogError("[StoryTransition] Unable to start transition to "+scene);
   return accepted;
  }
- public void BeginFilm(){routine=StartCoroutine(Film());}
+ public void BeginFilm(){GameplayAudio.FadeHelicopterScoreIntoCrash();routine=StartCoroutine(Film());}
  // Called by the actual boss victory branch before the coastal scene is loaded.
  public static IEnumerator PursueDisabledHelicopter(EnemyHelicopterAI enemy,PlayerHelicopterController player,MonoBehaviour hud){
   enemy.StopAllCoroutines();enemy.enabled=false;player.ControlsLocked=true;player.enabled=false;if(player.doorStation)player.doorStation.gameObject.SetActive(false);

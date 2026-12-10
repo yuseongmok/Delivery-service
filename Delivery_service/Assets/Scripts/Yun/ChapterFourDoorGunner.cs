@@ -23,6 +23,7 @@ public sealed partial class PlayerHelicopterController {
  bool groundSweep;Vector3 groundCenter;float sweepAngle,sweepClock;
  public void BeginGroundSweep(Vector3 center){groundSweep=true;groundCenter=center;sweepAngle=currentYaw;sweepClock=0;doorYaw=0;doorPitch=28;}
  public void EndGroundSweep(){groundSweep=false;}
+ void NotifyDoorMissile(string pattern){var hud=Object.FindFirstObjectByType<DeliveryService.Woong.Helicopter.HelicopterHudUI>();if(!hud)return;string line=pattern.Contains("부채")?"넓게 퍼져 온다! F로 플레어를 쏘거나 기총으로 막아!":pattern.Contains("급강하")?"위에서 내려온다! 미사일을 봐!":pattern.Contains("포위")?"양쪽에서 온다! 플레어 준비해!":"미사일 온다! F로 플레어를 쏴!";hud.ShowCombatRadio(line,4f);}
  void EnsureDoorGun(){
   if(doorGun||!helicopterCamera)return;
   if(!doorStation)doorStation=transform.Find("Door gun station");
@@ -62,10 +63,10 @@ public sealed partial class PlayerHelicopterController {
   helicopterCamera.nearClipPlane=.04f;
   doorStation.localRotation=Quaternion.Euler(0,90,doorBank*.5f);
   doorRecoil=Mathf.MoveTowards(doorRecoil,0,Time.deltaTime*6.5f);
-  float tremor=Mathf.Sin(Time.time*37)*.0015f;
+  float tremor=(Mathf.Sin(Time.time*37)+.3f*Mathf.Sin(Time.time*53))*.0025f;
   var head=doorStation.TransformPoint(new Vector3(0,.62f,-.25f));
   helicopterCamera.transform.SetPositionAndRotation(head+doorStation.up*(tremor+Mathf.Sin(Time.time*2.2f)*.004f)+doorStation.right*Mathf.Sin(Time.time*1.3f)*.003f,
-   doorStation.rotation*Quaternion.Euler(doorPitch-doorRecoil*.7f,doorYaw,Mathf.Sin(Time.time*.9f)*.28f));
+   doorStation.rotation*Quaternion.Euler(doorPitch-doorRecoil*.7f,doorYaw,Mathf.Sin(Time.time*.9f)*.4f+doorBank*.15f));
   float blast=Mathf.Clamp01(cameraShakePower);float phase=Time.time*47;
   helicopterCamera.transform.position+=doorStation.TransformDirection(new Vector3(Mathf.Sin(phase)*.065f,Mathf.Sin(phase*1.37f)*.085f,0))*blast;
   helicopterCamera.transform.rotation*=Quaternion.Euler(Mathf.Sin(phase*1.1f)*1.25f*blast,Mathf.Cos(phase*.83f)*.65f*blast,Mathf.Sin(phase*.7f)*.8f*blast);
@@ -122,6 +123,16 @@ public sealed partial class HelicopterMissionDirector {
   enemyHeli.PrepareForAirborneArrival(combat,heading);body.isKinematic=wasKinematic;playerHeli.enabled=true;if(playerRotorAudio)playerRotorAudio.spatialBlend=0;
   yield return line;
  }
- void OnDisable(){gunnerMusic.Stop();}
+ bool scoreHandedToEnding;
+ void CarryScoreIntoEnding(){if(scoreHandedToEnding)return;scoreHandedToEnding=true;GameplayAudio.CarryHelicopterScore(gunnerMusic);}
+ void OnDisable(){if(!scoreHandedToEnding)gunnerMusic.Stop();}
+}
+}
+
+namespace DeliveryService.Woong.Helicopter {
+public sealed partial class HelicopterHudUI {
+ float nextCombatRadio;Coroutine combatRadio;
+ public void ShowCombatRadio(string text,float seconds=4,bool important=false){if(IsCutscenePlaying||!isActiveAndEnabled||(!important&&Time.time<nextCombatRadio))return;nextCombatRadio=Time.time+seconds+4;if(combatRadio!=null)StopCoroutine(combatRadio);combatRadio=StartCoroutine(CombatRadio(text,seconds));}
+ IEnumerator CombatRadio(string text,float seconds){subtitleRoot.SetActive(true);controlsHintRoot.SetActive(false);speakerText.gameObject.SetActive(false);bodyText.supportRichText=true;bodyText.color=Color.white;DeliveryService.Mok.StorySpeakerColors.ApplySize(bodyText);bodyText.text=DeliveryService.Mok.StorySpeakerColors.Format("실장: "+text);for(float age=0;age<seconds;age+=Time.deltaTime){if(IsCutscenePlaying){combatRadio=null;yield break;}yield return null;}subtitleRoot.SetActive(false);combatRadio=null;}
 }
 }
