@@ -64,7 +64,8 @@ namespace DeliveryService.Yun
             // Rest Mingi's hand ahead of the player's shoulder, below the sightline.
             // A literal shoulder-bone target puts the curled hand directly inside the lens.
             if(supportShoulderGrip)supportShoulderGrip.position=body.position+Vector3.up*1.23f+body.forward*.28f+body.right*.08f;
-            var eye=body.position+Vector3.up*1.65f+body.right*.3f;
+            float shoulderOffset=HasVehicleAssault && body.position.z<18 ? .1f : .3f;
+            var eye=body.position+Vector3.up*1.65f+body.right*shoulderOffset;
             float bob=Mathf.Sin(Time.time*7)*.012f*Mathf.Clamp01(alleyPlayer.walkSpeed);
             farewellMovingShot.SetPositionAndRotation(eye+Vector3.up*bob,body.rotation*Quaternion.Euler(18,-55,0));
             alleyActiveShot=farewellMovingShot;

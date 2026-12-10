@@ -122,14 +122,22 @@ namespace DeliveryService.Yun
         public float dialogueDistance = 2.1f;
         public bool DialogueCameraClear { get; private set; }
 
+        Phase framedPhase;
         void FrameSpeaker(string line)
         {
             if (!conversationCamera) return;
+            // Mounted injury / empty-belt dialogue keeps the authored first-person shot.
+            // A reverse shot would place the camera inside the player's crate emplacement.
+            if(VehicleClimaxRunning && State==Phase.Defending)return;
             if(alleyFilm && alleyActiveShot){Shot(alleyActiveShot);return;}
             if(framingPursuitOrder && pursuitOrderShot){Shot(pursuitOrderShot);return;}
-            framedDialogue=line;
+
             bool isPlayer = line.TrimStart().StartsWith("플레이어:");
             var mingi = line.Contains("차문석:") && arrivalCha ? arrivalCha : line.StartsWith("박진웅:") && arrivalPark ? arrivalPark : previous.chapter.mingiActor;
+            var speaker = isPlayer ? player.transform : mingi.transform;
+            if(State==Phase.Call && dialogueSpeaker==speaker && framedPhase==State)return;
+            if(isPlayer && State==Phase.Call){var toward=Vector3.ProjectOnPlane(mingi.transform.position-player.transform.position,Vector3.up);if(toward.sqrMagnitude>.01f)player.transform.rotation=Quaternion.LookRotation(toward);}
+            framedDialogue=line;framedPhase=State;
             var avatar = player.GetComponentInChildren<PlayerAvatar>(true);
             Animator animator = isPlayer ? (avatar ? avatar.animator : null) : (mingi ? mingi.animator : null);
             dialogueSpeaker = isPlayer ? player.transform : mingi.transform;
@@ -196,6 +204,7 @@ namespace DeliveryService.Yun
             if(!insideBattleCover)insideBattleCover=transform.Find("Yun 플레이어 매장 엄폐물");
             if(outsideBattleCover)outsideBattleCover.gameObject.SetActive(visible);
             if(insideBattleCover)insideBattleCover.gameObject.SetActive(visible);
+            if(m2Base)m2Base.gameObject.SetActive(visible);
         }
         void SetEntranceClosed(float amount)
         {
@@ -335,10 +344,12 @@ namespace DeliveryService.Yun
         }
         void Update()
         {
+            TickCaptivityScore();
             // 부축 중에는 Inspector의 손 위치 값을 매 프레임 다시 적용해 플레이 중 조절할 수 있게 한다.
             var supported = previous && previous.chapter ? previous.chapter.mingiActor : null;
             if (supportShoulderGrip && supported && supported.rightContact == supportShoulderGrip) PlaceSupportGrips(supported);
-            if (State == Phase.Idle || Time.timeScale <= 0) return;
+            if(Time.timeScale<=0){PauseVehicleAssault();return;}
+            if (State == Phase.Idle) return;
             prompt.text = "";
             if (busy) return;
             if(State==Phase.MingiWounded){
@@ -358,6 +369,8 @@ namespace DeliveryService.Yun
             if (State == Phase.Defending)
             {
                 TickHeavyDefense();
+                TickVehicleAssault();
+                if(busy||State!=Phase.Defending)return;
                 KeepPlayerInside();
                 TickBattle();
                 if(State!=Phase.Defending)return;
@@ -371,8 +384,8 @@ namespace DeliveryService.Yun
                     entry.Value.Tick(allow && !player.IsDown,player);
                 }
                 DefenseRemaining = Mathf.Max(0, DefenseRemaining-Time.deltaTime);
-                SetObjective("매장 방어 · 박진웅 일행이 도착할 때까지 버티세요.\n" + Mathf.CeilToInt(DefenseRemaining) + "초 남음 · 탄약 무제한");
-                if(DefenseRemaining<=0) { DismountM2(); State=Phase.Arrival; StartCoroutine(Arrival()); }
+                SetObjective(HasVehicleAssault ? (LastBeltActive ? "매장 방어 · 마지막 탄띠로 민기를 엄호하세요" : Elapsed>=m2UnlockSeconds ? (!M2Mounted ? "매장 방어 · M2 중기관총 탑승 [F]" : "매장 방어 · M2로 차량과 증원을 저지하세요 · 차량 격파 "+AssaultWrecks) : "매장 방어 · M107·M249로 첫 공격을 막으세요") : "매장 방어 · 박진웅 일행이 도착할 때까지 버티세요.");
+                if(DefenseRemaining<=0&&!HasVehicleAssault) { DismountM2(); State=Phase.Arrival; StartCoroutine(Arrival()); }
                 else FillAttackers();
             }
         }
@@ -613,7 +626,7 @@ namespace DeliveryService.Yun
             subtitle.text="";
             var ends=arrivalVehicles.Select(v=>v.position).ToArray();
             var center=ends.Aggregate(Vector3.zero,(a,b)=>a+b)/ends.Length+Vector3.up;
-            foreach(var offset in new[]{new Vector3(0,2,7),new Vector3(-7,2,3),new Vector3(7,2,3),new Vector3(0,2,-7)})
+            foreach(var offset in new[]{new Vector3(0,5,17),new Vector3(-15,5,8),new Vector3(15,5,8),new Vector3(0,5,-17)})
             {
                 var candidate=center+offset;
                 bool blocked=Physics.SphereCastAll(center,.18f,offset.normalized,offset.magnitude,~0,QueryTriggerInteraction.Ignore)
@@ -621,10 +634,13 @@ namespace DeliveryService.Yun
                 if(blocked)continue;
                 conversationCamera.transform.SetPositionAndRotation(candidate,Quaternion.LookRotation(center-candidate));break;
             }
-            for(int i=0;i<arrivalVehicles.Length;i++){arrivalVehicles[i].gameObject.SetActive(true);arrivalVehicles[i].position=arrivalStarts[i].position;}
+            for(int i=0;i<arrivalVehicles.Length;i++){arrivalVehicles[i].gameObject.SetActive(true);arrivalVehicles[i].SetPositionAndRotation(arrivalStarts[i].position,Quaternion.LookRotation(ends[i]-arrivalStarts[i].position));}
+            StopArrivalEngines();
+            foreach(var car in arrivalVehicles){var engine=Audio.GameplayAudio.SiegeAssaultEngine(car);engine.SetVolume(.35f);arrivalEngines.Add(engine);}
             for(float t=0;t<3&&!SkipAction();t+=Time.deltaTime)
-            { for(int i=0;i<arrivalVehicles.Length;i++) arrivalVehicles[i].position=Vector3.Lerp(arrivalStarts[i].position,ends[i],Mathf.SmoothStep(0,1,t/3)); yield return null; }
-            for(int i=0;i<arrivalVehicles.Length;i++)arrivalVehicles[i].position=ends[i];
+            { for(int i=0;i<arrivalVehicles.Length;i++) DriveSiegeCar(arrivalVehicles[i],Vector3.Lerp(arrivalStarts[i].position,ends[i],Mathf.SmoothStep(0,1,t/3))); yield return null; }
+            for(int i=0;i<arrivalVehicles.Length;i++)DriveSiegeCar(arrivalVehicles[i],ends[i]);
+            StopArrivalEngines();
             for(float t=0;t<1.2f&&!SkipAction();t+=Time.deltaTime) yield return null;
             yield return BeginRearEscape();
         }
@@ -658,6 +674,8 @@ namespace DeliveryService.Yun
         void SetObjective(string text) { objective.gameObject.SetActive(true); objective.text = text; }
         void LateUpdate()
         {
+            KeepAttackersOutside();
+            FadeVehicleExplosionLights();
             RefreshM2Hud();
             RefreshFightMarkers();
             TickFactionFight();
@@ -730,6 +748,7 @@ namespace DeliveryService.Yun
         }
         void Lock()
         {
+            if(prompt)prompt.text="";
             if (locked) return; locked = true; move = player.GetComponent<PlayerMove>(); control = move.isControllable; move.isControllable = false;
             cursor = Cursor.lockState; cursorVisible = Cursor.visible;
             foreach (var b in player.GetComponentsInChildren<MonoBehaviour>(true))
@@ -751,6 +770,8 @@ namespace DeliveryService.Yun
         }
         void OnDisable()
         {
+            StopCaptivityScore();
+            StopVehicleAssault();
             convoyEngine.Stop();
             DismountM2();
             StopFarewell();

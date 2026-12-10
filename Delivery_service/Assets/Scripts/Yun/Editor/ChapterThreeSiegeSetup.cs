@@ -21,9 +21,12 @@ namespace DeliveryService.Yun.Editor
         static ChapterThreeSiegeSetup()
         {
             EditorApplication.update+=PollHeavySetup;
+            EditorApplication.update+=PollVehicleAssaultSetup;
+            EditorApplication.update+=PollOriginalMount;
             EditorApplication.update+=PollHeavyPolish;
             EditorApplication.update+=PollHeavyGeometry;
             EditorApplication.update+=PollHeavyCheck;
+            EditorApplication.update+=PollAssaultCheck;
             EditorApplication.playModeStateChanged += state => {
                 if (!SessionState.GetBool("Yun.Siege.Test", false)) return;
                 if (state == PlayModeStateChange.EnteredPlayMode) { checks = CheckPlay(); next = EditorApplication.timeSinceStartup + 5; deadline = next + 420; EditorApplication.update += Tick; }

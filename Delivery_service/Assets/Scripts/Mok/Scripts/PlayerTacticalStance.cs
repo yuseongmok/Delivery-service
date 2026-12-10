@@ -60,7 +60,7 @@ public sealed class PlayerTacticalStance : MonoBehaviour {
         pivot.localPosition=centerLocal+Vector3.right*(safeLean*.38f);
         pivot.localRotation=Quaternion.Euler(0,0,-safeLean*12);
         bool gun=prologue||(weapon&&weapon.HasInHand&&WeaponCatalog.IsFirearm(weapon.Equipped));
-        bool aim=ready&&gun&&Mouse.current!=null&&Mouse.current.rightButton.isPressed;
+        bool aim=ready&&gun&&(!weapon||(!weapon.Reloading&&!weapon.Switching))&&Mouse.current!=null&&Mouse.current.rightButton.isPressed;
         AimAmount=Mathf.Lerp(AimAmount,aim?1:0,t);
         view.fieldOfView=Mathf.Lerp(baseFov,weapon&&weapon.Equipped==WeaponKind.M107?18f:baseFov*.72f,AimAmount);
         if(!ready){lean=0;pivot.localRotation=Quaternion.identity;pivot.localPosition=centerLocal;AimAmount=0;view.fieldOfView=baseFov;}

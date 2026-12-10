@@ -14,12 +14,25 @@ namespace DeliveryService.Yun
     {
         [Header("Shop defense encounter")]
         public GameObject battleHud, failurePanel;
+        public Text battleSubtitle;
+        public GameObject defenseWeaponHud;
+        public Text defenseWeaponSlots,defenseWeaponAmmo;
+        public Image defenseReloadFill;
+        float battleSpeechUntil;string battleSpeechLine;
+        void ShowBattleSpeech(string line,float seconds){
+            if(!battleSubtitle)return;
+            // Do not restart the same warning for each arriving vehicle.
+            if(Time.time<battleSpeechUntil&&battleSpeechLine==line)return;
+            battleSpeechLine=line;battleSubtitle.text=line;battleSpeechUntil=Time.time+seconds;
+        }
         public Text battleTitle, battleClock, battleStatus, battleWarning, failureText;
         public Image defenseFill, dangerTint;
         public Button retryButton;
         public Transform mingiBattleStand, retryStand;
         public Transform[] mingiBattlePath;
         public float maximumDefense=100, breachDamage=25, breachPreparation=9, breachGrace=8;
+        [Min(.1f)] public float vehicleBreachInterval=5, vehicleBreachDamage=8;
+        float nextBreachAllowed;
         public float distantArrival=20, sideArrival=50, finalPressure=75;
         public float DefenseIntegrity {get; private set;}
         public int PlayerKnockdowns {get; private set;}
@@ -38,6 +51,9 @@ namespace DeliveryService.Yun
 
         void InitializeBattle()
         {
+            RetreatShuttersClosed=false;player.GetComponent<PlayerWeapon>().SetSiegeLoadout(true);
+            battleSpeechUntil=0;if(battleSubtitle)battleSubtitle.text="";
+            ResetVehicleAssault();nextBreachAllowed=0;
             DismountM2();m2Heat=0;m2Overheated=false;m2Announced=false;
             DefenseIntegrity=maximumDefense;PlayerKnockdowns=0;Breaches=0;MingiShots=0;
             player.ResetAfterWaterRescue();mingiCorner=mingiBattlePath!=null && mingiBattlePath.Length>0?Enumerable.Range(0,mingiBattlePath.Length).OrderBy(i=>Vector3.Distance(previous.chapter.mingiActor.transform.position,mingiBattlePath[i].position)).First():0;
@@ -58,8 +74,10 @@ namespace DeliveryService.Yun
         public void ApplyBreach()
         {
             if(State!=Phase.Defending)return;
-            Breaches++;DefenseIntegrity=Mathf.Max(0,DefenseIntegrity-breachDamage);
-            tacticalWarning="방어선 돌파! · 매장 방어력 감소";warningUntil=Time.time+3;
+            if(HasVehicleAssault && Time.time<nextBreachAllowed)return;
+            nextBreachAllowed=Time.time+vehicleBreachInterval;
+            Breaches++;DefenseIntegrity=Mathf.Max(0,DefenseIntegrity-(HasVehicleAssault?vehicleBreachDamage:breachDamage));
+            tacticalWarning="집중 사격! · 매장 방어력 감소";warningUntil=Time.time+3;
             GameplayAudio.ShopDefenseWarning();
             if(DefenseIntegrity<=0)FailDefense("매장 방어선이 무너졌습니다.");
         }
@@ -87,7 +105,7 @@ namespace DeliveryService.Yun
         }
         void TickMingi()
         {
-            var actor=previous.chapter.mingiActor;if(!actor || !mingiBattleStand)return;
+            var actor=previous.chapter.mingiActor;if(MingiWasShot||!actor || !mingiBattleStand)return;
             var agent=actor.GetComponent<NavMeshAgent>();
             if(Vector3.Distance(actor.transform.position,mingiBattleStand.position)>.65f){
                 // Interior furniture is not represented by the outdoor navmesh.
@@ -120,21 +138,29 @@ namespace DeliveryService.Yun
         }
         void RefreshBattlePresentation()
         {
-            bool active=State==Phase.Defending;
+            bool active=State==Phase.Defending&&!busy;
+            var weapon=player?player.GetComponent<PlayerWeapon>():null;
+            if(defenseWeaponHud)defenseWeaponHud.SetActive(active&&!M2Mounted&&weapon&&weapon.HasInHand);
+            if(weapon&&active&&!M2Mounted){
+                if(defenseWeaponSlots)defenseWeaponSlots.text=(weapon.Equipped==WeaponKind.M107?"<color=#FFAA55>1  M107</color>    2  M249":"1  M107    <color=#FFAA55>2  M249</color>")+"\n휠 아래: 교체 · R: 장전";
+                if(defenseWeaponAmmo)defenseWeaponAmmo.text=weapon.Switching?"무기 교체 중":weapon.Reloading?"장전 중…":$"{weapon.Ammo} / {weapon.MagazineSize}   ·   예비 무제한";
+                if(defenseReloadFill){defenseReloadFill.gameObject.SetActive(weapon.Reloading);defenseReloadFill.fillAmount=weapon.ReloadProgress;}
+            }
+            if(battleSubtitle){battleSubtitle.gameObject.SetActive(active&&Time.time<battleSpeechUntil);if(!active)battleSpeechUntil=0;}
             if(battleHud)battleHud.SetActive(active || State==Phase.Failed);
             if(!active && State!=Phase.Failed)return;
             if(Time.timeScale<=0)battleMusic.SetVolume(0);
             if(battleTitle)battleTitle.text=State==Phase.Failed?"매장 방어 실패":"매장 방어";
-            if(battleClock)battleClock.text=$"{Mathf.CeilToInt(DefenseRemaining)/60:00}:{Mathf.CeilToInt(DefenseRemaining)%60:00}";
+            if(battleClock)battleClock.text=HasVehicleAssault?(LastBeltActive?"마지막 탄띠":Elapsed<m2UnlockSeconds?"정면 방어":!M2Mounted?"M2 중기관총 탑승 [F]":$"차량 격파 {AssaultWrecks} / {assaultVehicles.Length}"):$"{Mathf.CeilToInt(DefenseRemaining)/60:00}:{Mathf.CeilToInt(DefenseRemaining)%60:00}";
             if(battleStatus)battleStatus.text=$"방어력 {Mathf.CeilToInt(DefenseIntegrity)} / {Mathf.CeilToInt(maximumDefense)}    피격 {PlayerKnockdowns} / {PlayerHitLimit}";
-            if(defenseFill){defenseFill.fillAmount=DefenseIntegrity/Mathf.Max(1,maximumDefense);defenseFill.color=DefenseIntegrity<=35?new Color(1,.23f,.15f):new Color(.1f,.75f,.78f);}
+            if(defenseFill){defenseFill.fillAmount=DefenseIntegrity/Mathf.Max(1,maximumDefense);defenseFill.color=DefenseIntegrity<=35?new Color(1,.23f,.15f):new Color(1,.55f,.2f);}
             float worst=pressure.Count>0?pressure.Values.Max():0;
-            string imminent=worst>=breachGrace?$"진입 준비 중! · {Mathf.Max(1,Mathf.CeilToInt(breachGrace+(Elapsed>=finalPressure?breachPreparation*.75f:breachPreparation)-worst))}초 안에 가까운 적을 처치하세요":"";
-            if(battleWarning)battleWarning.text=State==Phase.Failed?"":Time.time<warningUntil?tacticalWarning:imminent.Length>0?imminent:MingiReloading?"민기 재장전 중 · 측면을 지원하세요":"1 M107 · 2 M249 · 엄폐하며 진입을 저지하세요";
-            if(dangerTint)dangerTint.color=new Color(.8f,.06f,.02f,active && (DefenseIntegrity<=35 || worst>=breachGrace)?(.035f+.025f*Mathf.Sin(Time.time*7)):0);
+            string imminent=worst>=breachGrace?$"정면 사격 압박! · {Mathf.Max(1,Mathf.CeilToInt(breachGrace+(Elapsed>=finalPressure?breachPreparation*.75f:breachPreparation)-worst))}초 안에 가까운 적을 처치하세요":"";
+            if(battleWarning)battleWarning.text=State==Phase.Failed?"":Time.time<warningUntil?tacticalWarning:imminent.Length>0?imminent:MingiReloading?"민기 재장전 중 · 측면을 지원하세요":"1 M107 · 2 M249 / 적의 진입 저지";
+            if(dangerTint)dangerTint.color=new Color(.8f,.06f,.02f,Mathf.Max(active && (DefenseIntegrity<=35 || worst>=breachGrace)?(.035f+.025f*Mathf.Sin(Time.time*7)):0,active?Mathf.Max(0,.18f-(Time.time-m2HitAt)*.6f):0));
             if(retryButton)retryButton.interactable=!player.IsDown;
             if(State==Phase.Failed && move)move.isControllable=false;
-            if(active && previous.chapter.mingiActor && mingiPistol && mingiBattleStand && Vector3.Distance(previous.chapter.mingiActor.transform.position,mingiBattleStand.position)<.7f){
+            if(active && !MingiWasShot && previous.chapter.mingiActor && mingiPistol && mingiBattleStand && Vector3.Distance(previous.chapter.mingiActor.transform.position,mingiBattleStand.position)<.7f){
                 var enemy=coverActors.Where(p=>p.Key && p.Key.Health>0 && p.Value).OrderByDescending(p=>p.Value.SideGuard).FirstOrDefault().Key;
                 if(enemy)ArmedHandPose.Apply(previous.chapter.mingiActor.animator,mingiPistol.transform,enemy.transform.position+Vector3.up*1.4f,!MingiReloading,false);
             }
@@ -142,7 +168,7 @@ namespace DeliveryService.Yun
         public void FailDefense(string reason)
         {
             if(State!=Phase.Defending)return;
-            DismountM2();State=Phase.Failed;FailureReason=reason;busy=true;
+            PauseVehicleAssault();DismountM2();State=Phase.Failed;FailureReason=reason;busy=true;
             foreach(var actor in coverActors.Values)if(actor){actor.Stop();actor.enabled=false;}
             StopBattlePresentation();Lock();Cursor.lockState=CursorLockMode.None;Cursor.visible=true;
             if(failureText)failureText.text=reason+"\n총격전 시작부터 다시 도전할 수 있습니다.";
@@ -166,6 +192,9 @@ namespace DeliveryService.Yun
         }
         void StopBattlePresentation()
         {
+            if(player)player.GetComponent<PlayerWeapon>()?.SetSiegeLoadout(false);
+            if(defenseWeaponHud)defenseWeaponHud.SetActive(false);
+            if(battleSubtitle)battleSubtitle.gameObject.SetActive(false);
             battleMusic.Stop();battleMusic=SoundHandle.Invalid;
             if(battleHud)battleHud.SetActive(false);if(dangerTint)dangerTint.color=Color.clear;
             if(previous && previous.chapter && previous.chapter.mingiActor){var actor=previous.chapter.mingiActor;actor.walkSpeed=0;var agent=actor.GetComponent<NavMeshAgent>();if(agent && agent.enabled && agent.isOnNavMesh)agent.isStopped=true;}

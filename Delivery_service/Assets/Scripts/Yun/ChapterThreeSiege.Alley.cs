@@ -116,6 +116,7 @@ namespace DeliveryService.Yun
         }
         IEnumerator SupportAndSeparate()
         {
+            StopAlleyPursuers();
             State=Phase.SupportingMingi;Lock();skip.Skipping=false;alleyFilm=true;
             // The F press which starts helping must not also skip the cinematic.
             yield return null;
@@ -143,7 +144,15 @@ namespace DeliveryService.Yun
             // The attacker sees the pair from the front entrance, never appearing at the rear door.
             pursuitGuards[0].lookTarget=actor.transform;pursuitGuards[0].lookWeight=1;
             yield return Dialogue(pursuitLines,false,false);subtitle.text="";
-            // Elide the indoor carry; retain the established short rear-alley sequence.
+            if(HasVehicleAssault&&supportedShopRoute!=null&&supportedShopRoute.Length>0){
+                for(int i=0;i<supportedShopRoute.Length;i++){var waypoint=supportedShopRoute[i];if(!waypoint)continue;yield return WalkSupported(waypoint.position,i<supportedShopRoute.Length-1);}
+                var closed=previous.backDoorLeaf.localRotation;var open=Quaternion.Euler(0,previous.backDoorOpenYaw,0);
+                Audio.GameplayAudio.RearEscapeDoor(escapeDoorHandle.position);
+                for(float t=0;t<.9f&&!SkipAction();t+=Time.deltaTime){previous.backDoorLeaf.localRotation=Quaternion.Slerp(closed,open,Mathf.SmoothStep(0,1,t/.9f));yield return null;}
+                previous.backDoorLeaf.localRotation=open;EscapeDoorOpen=true;
+                yield return WalkSupported(injuryPoint.position);
+            }
+            // Preserve the established exterior framing before the iron-gate cinematic.
             var indoorFade=previous.chapter.blackout;var indoorColor=indoorFade?indoorFade.color:Color.clear;
             stagingFadeOriginal=indoorColor;stagingFade=true;
             for(float t=0;t<.2f&&!skip.Skipping;t+=Time.deltaTime){if(indoorFade)indoorFade.color=Color.Lerp(indoorColor,Color.black,t/.2f);yield return null;}
@@ -156,7 +165,7 @@ namespace DeliveryService.Yun
             yield return null;
             for(float t=0;t<.2f&&!skip.Skipping;t+=Time.deltaTime){if(indoorFade)indoorFade.color=Color.Lerp(Color.black,indoorColor,t/.2f);yield return null;}
             if(indoorFade)indoorFade.color=indoorColor;stagingFade=false;
-            alleyPursuitRoutine=StartCoroutine(PursueFromFront());
+            // Pursuit resumes with the separately staged iron-gate cast, not through the shop walls.
             yield return WalkSupported(actor.transform.position+Vector3.forward*(woundedWalkSpeed*supportTravelSeconds));
             // Elide the long alley under a short fade, then show only the final steps.
             var fade=previous.chapter.blackout;var fadeColor=fade?fade.color:Color.clear;
@@ -182,7 +191,7 @@ namespace DeliveryService.Yun
             yield return Release();busy=false;onRearEscapeComplete?.Invoke();onGateSeparationComplete?.Invoke();
         }
         IEnumerator GateFarewell(){yield return FirstPersonGateFarewell();}
-        IEnumerator WalkSupported(Vector3 goal)
+        IEnumerator WalkSupported(Vector3 goal,bool continueWalking=false)
         {
             var actor=previous.chapter.mingiActor;
             float walked=0;
@@ -194,15 +203,15 @@ namespace DeliveryService.Yun
                 float moved=Vector3.Distance(before,actor.transform.position);walked+=moved;
                 if(moved>0){
                     if(!farewellFootstep.IsPlaying)farewellFootstep=Audio.GameplayAudio.FarewellTrack(Audio.SoundId.FarewellFootstep);
-                    farewellFootstep.SetVolume(Mathf.Clamp01(walked/.15f)*Mathf.Clamp01(Vector3.Distance(actor.transform.position,goal)/.35f));
+                    farewellFootstep.SetVolume(continueWalking?1:Mathf.Clamp01(walked/.15f)*Mathf.Clamp01(Vector3.Distance(actor.transform.position,goal)/.35f));
                 }
                 else farewellFootstep.SetVolume(0);
                 actor.walkSpeed=woundedWalkSpeed;alleyPlayer.walkSpeed=woundedWalkSpeed;
                 alleyPlayer.transform.SetPositionAndRotation(actor.transform.position+actor.transform.right*.62f,actor.transform.rotation);
                 WarpAlleyPlayer(alleyPlayer.transform.position,alleyPlayer.transform.rotation);yield return null;
             }
-            actor.transform.position=goal;actor.walkSpeed=0;alleyPlayer.walkSpeed=0;
-            farewellFootstep.Stop();
+            actor.transform.position=goal;
+            if(!continueWalking){actor.walkSpeed=0;alleyPlayer.walkSpeed=0;farewellFootstep.Stop();}
             alleyPlayer.transform.SetPositionAndRotation(goal+actor.transform.right*.62f,actor.transform.rotation);
         }
         IEnumerator AdvanceAlleyPursuer(AftermathActor guard,int index)

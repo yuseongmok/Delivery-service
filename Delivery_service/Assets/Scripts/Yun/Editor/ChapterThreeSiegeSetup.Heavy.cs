@@ -9,6 +9,85 @@ using UnityEngine;
 using UnityEngine.UI;
 namespace DeliveryService.Yun.Editor {
 public static partial class ChapterThreeSiegeSetup {
+    public static void InspectM2Original(){
+        var prefab=AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Low Poly Weapons VOL.1/Prefabs/M2_50cal.prefab");
+        var go=UnityEngine.Object.Instantiate(prefab);
+        var lines=go.GetComponentsInChildren<MeshFilter>(true).Select(f=>f.name+" mesh="+f.sharedMesh.name+" local="+f.sharedMesh.bounds+" world="+f.GetComponent<Renderer>().bounds);
+        File.WriteAllLines("Logs/m2-original-inspection.txt",lines);
+        UnityEngine.Object.DestroyImmediate(go);
+    }
+    static void PollOriginalMount(){
+        if(!EditorApplication.isPlaying&&!EditorApplication.isPlayingOrWillChangePlaymode&&!EditorApplication.isCompiling&&!EditorApplication.isUpdating&&File.Exists("Logs/defense-props-apply.txt")){
+            File.Delete("Logs/defense-props-apply.txt");
+            var scene=UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+            if(scene.path!="Assets/Scenes/YamajakiChapter.unity")return;
+            EditorSceneManager.SaveScene(scene,"Logs/Yamajaki-user-defense-layout-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".unity",true);
+            var m=UnityEngine.Object.FindFirstObjectByType<ChapterThreeSiege>();
+            var cover=m.transform.Find("Yun 플레이어 매장 엄폐물");
+            var outside=m.transform.Find("Yun 매장 외부 총격전 엄폐물");
+            var roots=new[]{m.m2Base,cover,outside};var active=roots.Select(t=>t.gameObject.activeSelf).ToArray();
+            var transforms=roots.SelectMany(t=>t.GetComponentsInChildren<Transform>(true)).Distinct().ToArray();
+            var positions=transforms.Select(t=>t.position).ToArray();var scales=transforms.Select(t=>t.localScale).ToArray();var rotations=transforms.Select(t=>t.rotation).ToArray();
+            var toggle=typeof(ChapterThreeSiege).GetMethod("SetBattleCoverVisible",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);
+            try{
+                foreach(bool visible in new[]{false,true,false}){toggle.Invoke(m,new object[]{visible});if(roots.Any(t=>t.gameObject.activeSelf!=visible))throw new Exception("Defense visibility mismatch");}
+                for(int i=0;i<transforms.Length;i++)if(transforms[i].position!=positions[i]||transforms[i].localScale!=scales[i]||transforms[i].rotation!=rotations[i])throw new Exception("User layout changed");
+                File.WriteAllText("Logs/defense-props-result.txt","PASS hidden before defense; visible with defense cover; hidden on rear escape. User positions, rotations and scales preserved. M2="+m.m2Base.position);
+            }finally{for(int i=0;i<roots.Length;i++)roots[i].gameObject.SetActive(active[i]);}
+            EditorSceneManager.MarkSceneDirty(scene);EditorSceneManager.SaveScene(scene);
+        }
+        if(!EditorApplication.isPlaying&&!EditorApplication.isPlayingOrWillChangePlaymode&&!EditorApplication.isCompiling&&!EditorApplication.isUpdating&&File.Exists("Logs/defense-props-inspect.txt")){
+            File.Delete("Logs/defense-props-inspect.txt");
+            var m=UnityEngine.Object.FindFirstObjectByType<ChapterThreeSiege>();
+            string Path(Transform t)=>t.parent?Path(t.parent)+"/"+t.name:t.name;
+            File.WriteAllLines("Logs/defense-props-inspection.txt",UnityEngine.Object.FindObjectsByType<Transform>(FindObjectsInactive.Include,FindObjectsSortMode.None).Where(t=>t.gameObject.scene==m.gameObject.scene&&(Vector3.Distance(t.position,m.m2Base.position)<3||Selection.transforms.Contains(t))).Select(t=>t.GetInstanceID()+" | "+Path(t)+" | "+t.position+" | active="+t.gameObject.activeSelf));
+        }
+        if(!EditorApplication.isPlaying&&!EditorApplication.isPlayingOrWillChangePlaymode&&!EditorApplication.isCompiling&&!EditorApplication.isUpdating&&File.Exists("Logs/m2-audio-root.txt")){
+            File.Delete("Logs/m2-audio-root.txt");
+            var scene=UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+            if(scene.path!="Assets/Scenes/YamajakiChapter.unity")return;
+            EditorSceneManager.SaveScene(scene,"Logs/Yamajaki-before-audio-root-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".unity",true);
+            foreach(var audio in UnityEngine.Object.FindObjectsByType<DeliveryService.Yun.Audio.AudioManager>(FindObjectsInactive.Include,FindObjectsSortMode.None))if(audio.gameObject.scene==scene){audio.transform.SetParent(null,true);audio.gameObject.SetActive(true);EditorUtility.SetDirty(audio);}
+            EditorSceneManager.MarkSceneDirty(scene);EditorSceneManager.SaveScene(scene);
+            var m=UnityEngine.Object.FindFirstObjectByType<ChapterThreeSiege>();
+            var go=new GameObject("M2 review camera");var camera=go.AddComponent<Camera>();camera.transform.position=m.m2Base.position+new Vector3(1.5f,1.4f,2.1f);camera.transform.LookAt(m.m2Base.position+Vector3.up*.3f);camera.fieldOfView=42;
+            var rt=new RenderTexture(1280,720,24);camera.targetTexture=rt;camera.Render();var prior=RenderTexture.active;RenderTexture.active=rt;var tex=new Texture2D(1280,720,TextureFormat.RGB24,false);tex.ReadPixels(new Rect(0,0,1280,720),0,0);tex.Apply();File.WriteAllBytes("Logs/m2-original-preview.png",tex.EncodeToPNG());RenderTexture.active=prior;camera.targetTexture=null;UnityEngine.Object.DestroyImmediate(tex);UnityEngine.Object.DestroyImmediate(rt);UnityEngine.Object.DestroyImmediate(go);
+        }
+        if(EditorApplication.isCompiling||EditorApplication.isUpdating||EditorApplication.isPlayingOrWillChangePlaymode||!File.Exists("Logs/m2-original-apply.txt"))return;
+        File.Delete("Logs/m2-original-apply.txt");
+        try{ApplyOriginalMount();File.WriteAllText("Logs/m2-original-result.txt","PASS original tripod saved; yaw/pitch separated; score entries verified");}catch(Exception e){File.WriteAllText("Logs/m2-original-result.txt",e.ToString());Debug.LogException(e);}
+    }
+    public static void ApplyOriginalMount(){
+        var scene=UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+        if(scene.path!="Assets/Scenes/YamajakiChapter.unity")throw new Exception("Open YamajakiChapter before applying; no other scene changed.");
+        EditorSceneManager.SaveScene(scene,"Logs/Yamajaki-before-original-mount-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".unity",true);
+        var m=UnityEngine.Object.FindFirstObjectByType<ChapterThreeSiege>();
+        if(!m||!m.m2Base)throw new Exception("Missing saved M2 emplacement");
+        var old=m.m2Base.Find("Original M2 tripod");if(old)throw new Exception("Already installed");
+        var root=(GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Low Poly Weapons VOL.1/Prefabs/M2_50cal.prefab"),m.m2Base);
+        PrefabUtility.UnpackPrefabInstance(root,PrefabUnpackMode.Completely,InteractionMode.AutomatedAction);
+        root.name="Original M2 tripod";root.transform.localPosition=Vector3.zero;root.transform.localRotation=Quaternion.identity;root.transform.localScale=Vector3.one*.87417847f;
+        var stand=root.GetComponentsInChildren<MeshFilter>(true).Single(f=>f.name=="M2");
+        var swivel=root.GetComponentsInChildren<Transform>(true).Single(t=>t.name=="1");
+        var gun=root.GetComponentsInChildren<Transform>(true).Single(t=>t.name=="Gun");
+        var standRenderer=stand.GetComponent<Renderer>();root.transform.position+=Vector3.up*(m.m2Base.position.y-standRenderer.bounds.min.y);
+        foreach(var camera in root.GetComponentsInChildren<Camera>(true))UnityEngine.Object.DestroyImmediate(camera.gameObject);
+        foreach(var c in root.GetComponentsInChildren<Collider>(true))UnityEngine.Object.DestroyImmediate(c);
+        var previousGun=m.m2Pitch.Find("M2 receiver and barrel");if(previousGun)UnityEngine.Object.DestroyImmediate(previousGun.gameObject);
+        foreach(var t in m.m2Base.GetComponentsInChildren<Transform>(true).Where(t=>t.name=="Mount post"||t.name.StartsWith("Tripod leg ")).ToArray())UnityEngine.Object.DestroyImmediate(t.gameObject);
+        var gunPosition=gun.position;var swivelPosition=swivel.position;
+        m.m2Yaw.SetPositionAndRotation(swivelPosition,Quaternion.Euler(0,180,0));
+        m.m2Pitch.SetPositionAndRotation(gunPosition,m.m2Yaw.rotation);
+        gun.SetParent(m.m2Pitch,true);swivel.SetParent(m.m2Yaw,true);
+        var b=gun.GetComponent<Renderer>().bounds;
+        m.m2Muzzle.position=new Vector3(gun.position.x,gun.position.y+.025f,b.min.z-.015f);
+        m.m2Muzzle.rotation=m.m2Yaw.rotation;
+        var library=AssetDatabase.LoadAssetAtPath<DeliveryService.Yun.Audio.SoundLibrary>("Assets/Scripts/Yun/SoundLibrary.asset");
+        foreach(var id in new[]{DeliveryService.Yun.Audio.SoundId.CaptivityTension,DeliveryService.Yun.Audio.SoundId.CaptivityEscape,DeliveryService.Yun.Audio.SoundId.CaptivityReturn})if(!library.TryGetEntry(id,out var entry)||!entry.PickClip())throw new Exception("Missing score: "+id);
+        EditorUtility.SetDirty(m);EditorSceneManager.MarkSceneDirty(scene);EditorSceneManager.SaveScene(scene);AssetDatabase.SaveAssets();
+        File.WriteAllText("Logs/m2-original-layout.txt","stand="+standRenderer.bounds+" yaw="+m.m2Yaw.position+" gun="+b+" muzzle="+m.m2Muzzle.position);
+        Selection.activeGameObject=m.m2Base.gameObject;SceneView.lastActiveSceneView?.Frame(new Bounds(m.m2Yaw.position,Vector3.one*2.3f),false);
+    }
     static void PollHeavySetup(){
         if(EditorApplication.isCompiling||EditorApplication.isUpdating||EditorApplication.isPlayingOrWillChangePlaymode||!File.Exists("Logs/heavy-setup.txt"))return;
         File.Delete("Logs/heavy-setup.txt");

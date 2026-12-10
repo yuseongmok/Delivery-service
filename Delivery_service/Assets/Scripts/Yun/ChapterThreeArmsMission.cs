@@ -34,7 +34,7 @@ namespace DeliveryService.Yun
         public int FragmentCount => ((fragmentMask & 1) != 0 ? 1 : 0) + ((fragmentMask & 2) != 0 ? 1 : 0) + ((fragmentMask & 4) != 0 ? 1 : 0);
         public static bool HasPurchasedWeapon => purchasedWeapon.HasValue;
         public static WeaponKind? PurchasedWeapon => purchasedWeapon;
-        public static bool Owns(WeaponKind kind) => (purchasedWeapon.HasValue && purchasedWeapon.Value == kind)||kind==WeaponKind.M2_50cal&&HasM2;
+        public static bool Owns(WeaponKind kind) => (purchasedWeapon.HasValue && purchasedWeapon.Value == kind)||HasM2&&(kind==WeaponKind.M107||kind==WeaponKind.M249||kind==WeaponKind.M2_50cal);
         public bool InvoiceAssembled => assembled;
         readonly List<int> assemblyOrder = new List<int>();
         public string[] fragmentTexts = { "318-", "B", "DS-" };
@@ -113,7 +113,7 @@ namespace DeliveryService.Yun
         [Header("Dialogue (F: next / Space: skip this conversation)")]
         [TextArea(2, 5)] public string[] greeting = {
             "무기상: 실장이 보냈지? 지갑 넣어. 요 며칠 사람 하나 모자라서 내가 더 손해야.",
-            "플레이어: 나보고 일하라고?", "무기상: 하나 골라. 그거에 딸린 일 하나만 끝내면 딱 그 값이야." };
+            "플레이어: 나보고 일하라고?", "무기상: 도난당한 화물을 회수해 줘. 끝내면 M107, M249, M2 세 무기를 전부 주지." };
         [TextArea(2, 5)] public string[] briefing = {
             "무기상: 아까 들어온 상자 둘이 바뀌었어. 카운터에 내 전표 있을 거야.",
             "플레이어: 이런 건 우리 가게서도 맨날 하는데.", "무기상: 그럼 오늘은 틀리지 마." };
@@ -227,8 +227,8 @@ namespace DeliveryService.Yun
             if (!CanInteract() || handingOver) return;
             switch (progress)
             {
-                case Stage.Meet: Talk(greeting, () => { progress = Stage.Choose; Show(ScreenKind.Candidates); }); break;
-                case Stage.Choose: Show(ScreenKind.Candidates); break;
+                case Stage.Meet: Talk(greeting, () => { progress = Stage.Choose; ChooseGatling(); }); break;
+                case Stage.Choose: ChooseGatling(); break;
                 case Stage.Carry: StartCoroutine(Handover()); break;
                 case Stage.Purchase: ShowPurchase(); break;
                 case Stage.Complete: Talk(new[] { "무기상: 거래는 끝났어. 물건 잘 챙겨." }, Close); break;
@@ -241,7 +241,7 @@ namespace DeliveryService.Yun
                 case Stage.CargoBattle:
                 case Stage.GatlingRetry: Talk(new[] { "무기상: 서안골목에서 반송 상자를 회수해 와." }, Close); break;
                 case Stage.GatlingReturn: StartCoroutine(ReturnGatlingCargo()); break;
-                case Stage.GatlingComplete: Talk(new[] { "무기상: M2와 선택한 무기는 매장으로 보냈어." }, Close); break;
+                case Stage.GatlingComplete: Talk(new[] { "무기상: M107, M249, M2 세 무기는 모두 매장으로 보냈어." }, Close); break;
                 default: Talk(new[] { assembled ? "무기상: 전표와 상자 표식을 끝까지 대조해 봐." : "무기상: 옆에 있는 상자들을 흔들어 봐. 찢어진 전표 조각부터 찾아야 해." }, Close); break;
             }
         }
@@ -336,7 +336,8 @@ namespace DeliveryService.Yun
         }
         public void ChooseGatling()
         {
-            if (screen != ScreenKind.Candidates || progress != Stage.Choose || Time.timeScale <= 0) return;
+            if (progress != Stage.Choose || Time.timeScale <= 0) return;
+            selectedRifle=WeaponKind.M107;
             if (!gatlingParking || !gatlingDestination) { notice.text = "배송지 연결을 확인해 주세요."; return; }
             Talk(gatlingBriefing, () => { progress = Stage.GatlingTravel; var loan=player?player.GetComponent<PlayerWeapon>():null;if(loan){loan.Equip(selectedRifle);loan.GrantMissionAmmo(selectedRifle==WeaponKind.M107?30:180);} Close(); RefreshAvailability(); });
         }
@@ -563,12 +564,12 @@ namespace DeliveryService.Yun
                 carried.transform.position = Vector3.Lerp(from, handoverRest.position, Mathf.SmoothStep(0, 1, t / .8f));
                 yield return null;
             }
-            RestoreCarried(); progress = Stage.GatlingComplete; handingOver = false;
+            RestoreCarried(); progress = Stage.GatlingComplete; handingOver = false; granted=true; selectedRifle=WeaponKind.M107;
             // 권총 구매와 같은 방식으로 보상 무기를 손에 쥐여 준다. 다음 챕터 컷신은 들고 있던 무기를 보여 준다.
             var gatlingWeapon = player ? player.GetComponent<PlayerWeapon>() : null;
             if (gatlingWeapon && WeaponCatalog.Model(WeaponKind.Gatling)) {gatlingWeapon.Equip(selectedRifle);gatlingWeapon.GrantMissionAmmo(180);}
             purchasedWeapon = selectedRifle;
-            Talk(new[] { "무기상: 본체, 거치대, 탄약까지 전부 돌아왔군.", "무기상: 약속한 무기와 M2 중기관총은 너희 매장으로 보내지.", "플레이어: 이번에는 우리가 지킬 차례야." },
+            Talk(new[] { "무기상: 본체, 거치대, 탄약까지 전부 돌아왔군.", "무기상: 약속대로 M107, M249, M2 중기관총을 모두 너희 매장으로 보내지.", "플레이어: 이번에는 우리가 지킬 차례야." },
                 () => { Close(); StorySceneFade.FadeOutAndLoad("YamajakiChapter"); });
         }
         public void PreviewSmg() { if(screen!=ScreenKind.Candidates)return;selectedRifle=WeaponKind.M249;ChooseGatling(); }
@@ -756,7 +757,7 @@ namespace DeliveryService.Yun
                 progress == Stage.CargoBattle ? "도난 화물 회수 · 조직원들을 제압하고 반출로 확보" :
                 progress == Stage.GatlingCargoReady ? "도난 화물 회수 · M2 화물 챙기기" :
                 progress == Stage.GatlingReturn ? "반송된 상자 · 무기상에게 상자 반납" :
-                progress == Stage.GatlingComplete ? "도난 화물 회수 완료 · M2와 선택 무기 확보" : "바뀐 전표 완료 · 권총 확보";
+                progress == Stage.GatlingComplete ? "도난 화물 회수 완료 · M107 · M249 · M2 확보" : "바뀐 전표 완료 · 권총 확보";
             int separator=objective.text.IndexOf(" · ",StringComparison.Ordinal);if(separator>=0)objective.text=objective.text.Substring(separator+3);
             prompt.text = "";
             if (player && (player.IsDown || PoliceControl.IsArrestInProgress) && (locked || handingOver))

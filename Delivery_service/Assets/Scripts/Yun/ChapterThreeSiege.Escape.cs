@@ -22,6 +22,18 @@ namespace DeliveryService.Yun
         public bool ShowingPursuitOrder {get;private set;}
         public int PursuersDispatched {get;private set;}
         Coroutine pursuitRoutine;
+        readonly System.Collections.Generic.List<Audio.SoundHandle> arrivalEngines=new System.Collections.Generic.List<Audio.SoundHandle>();
+        void StopArrivalEngines(){foreach(var sound in arrivalEngines)sound.Stop();arrivalEngines.Clear();}
+        void HideArrivalYamazaki(){
+            foreach(var passenger in gangPassengers??new AftermathActor[0])if(passenger)passenger.gameObject.SetActive(false);
+            foreach(var enemy in coverActors.Keys.Concat(yamajakiCrowd??new CitizenCombat[0]).Distinct())if(enemy){
+                var cover=enemy.GetComponent<SiegeCoverActor>();if(cover)cover.Stop();enemy.EndFight();enemy.gameObject.SetActive(false);
+            }
+        }
+        void EndExteriorFight(){
+            FactionFightActive=false;HideArrivalYamazaki();
+            foreach(var enemy in parkFighters??new CitizenCombat[0])if(enemy){var cover=enemy.GetComponent<SiegeCoverActor>();if(cover)cover.Stop();enemy.EndFight();}
+        }
         bool framingPursuitOrder;
         bool arrivalDialoguePaused;
         void SetArrivalDialoguePaused(bool paused){
@@ -57,6 +69,14 @@ namespace DeliveryService.Yun
         public bool ShowingFactionFight {get;private set;}
         void StartArrivalMusic(){arrivalMusic.Stop();arrivalMusic=Audio.GameplayAudio.StartShopArrivalMusic();}
 
+        [TextArea] public string[] retreatShutterLines={"플레이어: 셔터 내릴게. 민기, 조금만 버텨! 뒷문으로 나가자."};
+        public bool RetreatShuttersClosed {get;private set;}
+        IEnumerator SealRetreatShutters(){
+            yield return Dialogue(retreatShutterLines,false,false);subtitle.text="";Shot(closingShot?closingShot:shutterShot);
+            var sound=Audio.GameplayAudio.EndingTrack(Audio.SoundId.EndingShutter);
+            for(float t=0;t<1.8f&&!SkipAction();t+=Time.deltaTime){float a=Mathf.SmoothStep(0,1,t/1.8f);SetFrontClosed(a);foreach(var shutter in additionalShutters)shutter.SetClosed(a);yield return null;}
+            SetFrontClosed(1);foreach(var shutter in additionalShutters)shutter.SetClosed(1);RetreatShuttersClosed=true;sound.Stop();
+        }
         IEnumerator BeginRearEscape()
         {
             if(!arrivalCast || !arrivalPark || !arrivalCha || !escapeExit){Debug.LogError("Saved rear escape references missing",this);yield break;}
@@ -66,6 +86,7 @@ namespace DeliveryService.Yun
             if(additionalShutters.Length>0)additionalShutters[0].SetClosed(0);
             foreach(var fighter in parkFighters)if(fighter){fighter.gameObject.SetActive(true);fighter.ExternalAttackControl=true;fighter.Npc.ExternalControl=true;}
             // A skipped car approach must still initialize the next required story state.
+            HideArrivalYamazaki();
             yield return Dialogue(arrivalConfrontation,false,false);
             arrivalPark.gameObject.SetActive(false);arrivalCha.gameObject.SetActive(false);
             StartFactionFight();onParkArrived?.Invoke();onOpeningSecured?.Invoke();
@@ -73,14 +94,17 @@ namespace DeliveryService.Yun
             for(float t=0;t<factionShotSeconds&&!SkipAction();t+=Time.deltaTime)yield return null;
             ShowingFactionFight=false;conversationCamera.fieldOfView=originalCameraFov;
             arrivalPark.gameObject.SetActive(true);arrivalCha.gameObject.SetActive(true);
+            EndExteriorFight();
             yield return OrderPursuit();
+            if(MingiWasShot)yield return SealRetreatShutters();
             EndDialogueCamera();subtitle.text="";dialogueRoot.SetActive(false);
             EscapeDoorOpen=false;escapeDoorBusy=false;
             previous.backDoorLeaf.localRotation=Quaternion.Euler(0,previous.backDoorClosedYaw,0);
             escapeWaypoint=Enumerable.Range(0,mingiEscapePath.Length).OrderBy(i=>Vector3.Distance(previous.chapter.mingiActor.transform.position,mingiEscapePath[i].position)).First();
-            State=Phase.RearEscape;
-            if(shopInjuryStand){previous.chapter.mingiActor.transform.SetPositionAndRotation(shopInjuryStand.position,shopInjuryStand.rotation);previous.chapter.mingiActor.walkSpeed=0;}
-            SetObjective("뒷문 탈출 · 민기를 돌아보세요.");
+            SetBattleCoverVisible(false);
+            State=MingiWasShot?Phase.MingiWounded:Phase.RearEscape;
+            if(shopInjuryStand&&!MingiWasShot){previous.chapter.mingiActor.transform.SetPositionAndRotation(shopInjuryStand.position,shopInjuryStand.rotation);previous.chapter.mingiActor.walkSpeed=0;}
+            SetObjective(MingiWasShot?"뒷문 탈출 · 다친 민기에게 다가가 F로 부축하세요.":"뒷문 탈출 · 민기를 돌아보세요.");
             yield return Release();
             var look=player.GetComponentInChildren<CameraMove>(true);
             if(look){look.SyncViewFromTransform();look.enabled=true;look.SetControl(true);}
@@ -116,12 +140,13 @@ namespace DeliveryService.Yun
                 yield return null;
             }
             foreach(var guard in pursuitGuards){guard.forwardLean=0;guard.lookTarget=null;guard.lookWeight=0;}
-            pursuitRoutine=StartCoroutine(RunPursuers());
+            PursuersDispatched=2; // The alley cinematic owns the later pursuit; do not move this cast through shop walls.
             for(float t=0;t<1.8f&&!skip.Skipping;t+=Time.deltaTime)yield return null;
             ShowingPursuitOrder=false;
             arrivalPark.transform.rotation=oldRotation;arrivalPark.lookTarget=oldLook;arrivalPark.lookWeight=oldWeight;
             arrivalPark.rightContact=oldContact;arrivalPark.reach=oldReach;
             yield return Dialogue(escapeSignal.Skip(1).ToArray(),false,false);
+            foreach(var guard in pursuitGuards)if(guard)guard.gameObject.SetActive(false);
         }
         IEnumerator RunPursuers()
         {
@@ -158,7 +183,7 @@ namespace DeliveryService.Yun
                     coverActors[enemy]=actor;attackers.Add(enemy);replacements.Add(enemy);
                 }
             }
-            foreach(var pair in coverActors){if(!pair.Key || pair.Key.Health<=0)continue;pair.Key.Provoke(player);pair.Key.ExternalAttackControl=true;pair.Value.enabled=true;pair.Value.SideGuard=false;pair.Value.combatTarget=null;}
+            foreach(var pair in coverActors){if(!pair.Key || pair.Key.Health<=0)continue;pair.Key.gameObject.SetActive(true);pair.Key.Provoke(player);pair.Key.ExternalAttackControl=true;pair.Value.enabled=true;pair.Value.SideGuard=false;pair.Value.combatTarget=null;}
             for(int i=0;i<parkFighters.Length;i++){
                 var fighter=parkFighters[i];fighter.missionEnemy=true;fighter.usesFirearm=true;fighter.ExternalAttackControl=true;fighter.Provoke(player);
                 var actor=fighter.GetComponent<SiegeCoverActor>();actor.enabled=true;actor.cover=parkCoverPoints[i];actor.phase=i*.7f;
@@ -231,14 +256,17 @@ namespace DeliveryService.Yun
         }
         void UpdateEscapeMarker()
         {
-            if(!escapeMarker)return;bool show=(State==Phase.RearEscape||State==Phase.MingiWounded) && !dialogueRoot.activeSelf;
+            if(!escapeMarker)return;bool mountObjective=State==Phase.Defending&&Elapsed>=m2UnlockSeconds&&!M2Mounted&&!busy&&!(LastBeltActive&&M2Rounds<=0);bool show=(mountObjective||State==Phase.Weapon||State==Phase.RearEscape||State==Phase.MingiWounded) && !dialogueRoot.activeSelf;
             escapeMarker.gameObject.SetActive(show);if(!show)return;
+            if(mountObjective){StoryTargetDiamond.Place(escapeMarker,player.View,m2Base.position+Vector3.up*1.4f,player.transform.position,"M2 중기관총 · 탑승 [F]");return;}
+            if(State==Phase.Weapon){StoryTargetDiamond.Place(escapeMarker,player.View,weaponPoint.position+Vector3.up*.2f,player.transform.position,"M107 저격총 · 보관함 [F]");return;}
             bool lookAtMingi=State==Phase.RearEscape&&shopInjuryStand&&!MingiWasShot;
             var target=State==Phase.MingiWounded||lookAtMingi?previous.chapter.mingiActor.transform.position:EscapeDoorOpen?escapeExit.position:previous.mingiInside.position;
             StoryTargetDiamond.Place(escapeMarker,player.View,target+Vector3.up*1.4f,player.transform.position,State==Phase.MingiWounded?"민기 · 부축":lookAtMingi?"민기":EscapeDoorOpen?"탈출 골목":"매장 뒷문");
         }
         void StopRearEscape()
         {
+            StopArrivalEngines();
             SetArrivalDialoguePaused(false);
             if(pursuitRoutine!=null){StopCoroutine(pursuitRoutine);pursuitRoutine=null;}
             ShowingPursuitOrder=false;framingPursuitOrder=false;

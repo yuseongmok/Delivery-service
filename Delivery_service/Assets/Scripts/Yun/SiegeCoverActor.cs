@@ -43,7 +43,9 @@ public sealed class SiegeCoverActor : MonoBehaviour {
   if(FirearmBallistics.Cast(start,delta.normalized,delta.magnitude,transform,out var obstruction) && !IsPlayer(obstruction.transform))return;
   nextShot=Time.time+(opposingActor ? .32f+Random.value*.25f : 2.6f+Random.value);Shots++;
   GunshotSound.Play(gameObject,true);GunShotFeedback.Fire(gun.gun,muzzle);
-  bool hit=Random.value<(opposingActor ? .12f : .35f);var end=target+(hit?Vector3.zero:transform.right*.9f);
+  var siege=GetComponentInParent<ChapterThreeSiege>();
+  float accuracy=opposingActor?.12f:siege&&siege.M2Suppressing?siege.suppressedEnemyAccuracy:.35f;
+  bool hit=Random.value<accuracy;var end=target+(hit?Vector3.zero:transform.right*.9f);
   if(FirearmBallistics.Cast(start,(end-start).normalized,Vector3.Distance(start,end),transform,out var wall)){
    BulletImpactFeedback.Play(wall);if(!IsPlayer(wall.transform)){end=wall.point;hit=false;}
   }
@@ -56,7 +58,8 @@ public sealed class SiegeCoverActor : MonoBehaviour {
   if(combatTarget){var actor=combatTarget.GetComponentInParent<AftermathActor>();return actor && hit.IsChildOf(actor.transform);}
   return playerTarget && (hit.IsChildOf(playerTarget.transform)||(playerTarget.RiddenBike&&hit.IsChildOf(playerTarget.RiddenBike.transform)));
  }
- public bool AtCover=>cover&&Vector3.ProjectOnPlane(transform.position-cover.position,Vector3.up).magnitude<.65f;
+ Vector3 CoverPosition{get{var siege=GetComponentInParent<ChapterThreeSiege>();return siege?siege.ExteriorFiringPoint(cover.position):cover.position;}}
+ public bool AtCover=>cover&&Vector3.ProjectOnPlane(transform.position-CoverPosition,Vector3.up).magnitude<.65f;
  public bool CanFire{get;private set;}
  public bool DialoguePaused {get;set;}
  CitizenCombat combat;NavMeshAgent agent;Animator animator;GangFirearm gun;
@@ -68,7 +71,7 @@ public sealed class SiegeCoverActor : MonoBehaviour {
  void Update(){RestorePose();if(DialoguePaused){Stop();return;}if(requested&&Time.timeScale>0)Step(allow,playerTarget);}
  public void Tick(bool allowFire,PlayerCombat player){requested=true;allow=allowFire;playerTarget=player;}
  void Step(bool allowFire,PlayerCombat player){
-  activePose=true;CanFire=false;if(combat){combat.ExternalAttackControl=true;gun=GetComponent<GangFirearm>();if(gun)gun.LowerWeapon();if(combat.Health<=0||combat.Npc.IsDead||combat.Npc.IsKnockedDown){crouch=0;return;}}
+  activePose=true;CanFire=false;if(combat){combat.ExternalAttackControl=true;combat.Npc.ExternalControl=true;gun=GetComponent<GangFirearm>();if(gun)gun.LowerWeapon();if(combat.Health<=0||combat.Npc.IsDead||combat.Npc.IsKnockedDown){crouch=0;return;}}
   if(!cover)return;
   if(!AtCover){crouch=Mathf.MoveTowards(crouch,0,Time.deltaTime*4);Move();return;}
   if(agent&&agent.enabled&&agent.isOnNavMesh){agent.isStopped=true;agent.ResetPath();}Speed(0);
@@ -79,8 +82,8 @@ public sealed class SiegeCoverActor : MonoBehaviour {
   crouch=Mathf.MoveTowards(crouch,expose?0:1,Time.deltaTime*3.5f);CanFire=expose&&crouch<.08f;
   // Shooting is deferred until LateUpdate, after the standing/crouching pose.
  }
- void Move(){if(agent&&agent.enabled&&agent.isOnNavMesh){agent.isStopped=false;agent.speed=3.8f;agent.stoppingDistance=.15f;if(!agent.hasPath||Time.time>nextPath){agent.SetDestination(cover.position);nextPath=Time.time+.6f;}Speed(agent.velocity.magnitude);return;}
-  if(Time.time>nextPath){NavMesh.CalculatePath(transform.position,cover.position,NavMesh.AllAreas,path);corner=1;nextPath=Time.time+1;}
+ void Move(){if(agent&&agent.enabled&&agent.isOnNavMesh){agent.isStopped=false;agent.speed=3.8f;agent.stoppingDistance=.15f;if(!agent.hasPath||Time.time>nextPath){agent.SetDestination(CoverPosition);nextPath=Time.time+.6f;}Speed(agent.velocity.magnitude);return;}
+  if(Time.time>nextPath){NavMesh.CalculatePath(transform.position,CoverPosition,NavMesh.AllAreas,path);corner=1;nextPath=Time.time+1;}
   if(path.status!=NavMeshPathStatus.PathComplete||path.corners.Length<2){Speed(0);return;}
   while(corner<path.corners.Length-1&&Vector3.Distance(transform.position,path.corners[corner])<.2f)corner++;
   var goal=path.corners[Mathf.Min(corner,path.corners.Length-1)];var delta=Vector3.ProjectOnPlane(goal-transform.position,Vector3.up);if(delta.sqrMagnitude>.01f)transform.rotation=Quaternion.RotateTowards(transform.rotation,Quaternion.LookRotation(delta),Time.deltaTime*220);transform.position=Vector3.MoveTowards(transform.position,goal,Time.deltaTime*3);Speed(3);

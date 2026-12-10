@@ -21,7 +21,8 @@ namespace DeliveryService.Mok
             if(siege && siege.player==this && siege.State==DeliveryService.Yun.ChapterThreeSiege.Phase.Defending){
                 bool failed=siege.RegisterPlayerHit(this);BulletHitsTaken++;HitsTaken++;
                 Health=Mathf.Max(0,Mathf.CeilToInt(maximumHealth*(1f-siege.PlayerKnockdowns/(float)DeliveryService.Yun.ChapterThreeSiege.PlayerHitLimit)));
-                if(!failed)StartCoroutine(RecoverPlayer(direction,true));
+                if(!failed && siege.M2Mounted){recoveryUntil=Time.time+2.5f;siege.ReportMountedHit();}
+                else if(!failed)StartCoroutine(RecoverPlayer(direction,true));
                 return true;
             }
             BulletHitsTaken++; if (BulletHitsTaken >= 3) HitsTaken = 2; ReceivePunch(34, direction); return true;
@@ -56,7 +57,7 @@ namespace DeliveryService.Mok
             if (!CanAct || IsKicking) return false; var npc = FocusCitizen(); if (npc == null || npc.GetComponent<PrisonMissionPoint>() || npc.GetComponent<RacerNPCInteraction>()) return false;
             return npc.Pickpocket(this); // 소매치기가 안 되는 상황(스토리 모드 등)에선 F 입력을 다른 상호작용에 넘긴다.
         }
-        public bool TryKick() { if (!CanAct || IsKicking || Time.time < nextKick) return false; nextKick = Time.time + kickCooldown; var target = FocusCitizen(2); var guard = target ? target.GetComponent<VenuePatrolGuard>() : null; if (guard && guard.CanSilentStrike(this)) StartCoroutine(SilentTakedown(guard)); else StartCoroutine(Kick()); return true; }
+        public bool TryKick() { if (AttacksLocked || !CanAct || IsKicking || Time.time < nextKick) return false; nextKick = Time.time + kickCooldown; var target = FocusCitizen(2); var guard = target ? target.GetComponent<VenuePatrolGuard>() : null; if (guard && guard.CanSilentStrike(this)) StartCoroutine(SilentTakedown(guard)); else StartCoroutine(Kick()); return true; }
         IEnumerator SilentTakedown(VenuePatrolGuard guard)
         {
             IsKicking = true; bool struck = false;
@@ -74,7 +75,7 @@ namespace DeliveryService.Mok
             IsKicking = true; if (avatar == null && kickVisual != null) kickVisual.gameObject.SetActive(true); bool hit = false;
             for (float t = 0; t < PlayerAvatar.KickDuration; t += Time.deltaTime)
             {
-                if (!CanAct) break; if (avatar != null) avatar.PoseKick(t);
+                if (!CanAct || AttacksLocked) break; if (avatar != null) avatar.PoseKick(t);
                 float extension = t < .22f ? Mathf.SmoothStep(0, 1, t / .22f) : 1 - Mathf.SmoothStep(0, 1, (t - .28f) / .37f);
                 if (avatar == null && kickVisual != null) { kickVisual.localPosition = new Vector3(.18f, Mathf.Lerp(-.48f, -.22f, extension), Mathf.Lerp(.12f, .38f, extension)); kickVisual.localRotation = Quaternion.Euler(Mathf.Lerp(65, 0, extension), 0, 0); }
                 if (!hit && t >= PlayerAvatar.HitTime) { hit = true; if (CanAct) ResolveKick(); }

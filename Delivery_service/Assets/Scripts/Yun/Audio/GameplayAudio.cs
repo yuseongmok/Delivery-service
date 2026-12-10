@@ -26,8 +26,20 @@ namespace DeliveryService.Yun.Audio
         public static SoundHandle FarewellSound(SoundId id, Vector3 position) => AudioManager.Instance ? AudioManager.Instance.PlayAt(id, position) : SoundHandle.Invalid;
         // Cinematic score and subjective heartbeat use the library's 2D placement.
         public static SoundHandle FarewellTrack(SoundId id) => AudioManager.Instance ? AudioManager.Instance.Play(id) : SoundHandle.Invalid;
+        public static SoundHandle CaptivityScore(SoundId id) => AudioManager.Instance ? AudioManager.Instance.Play(id) : SoundHandle.Invalid;
+        public static SoundId CaptivityScoreFor(YamajakiCaptivityMission.Phase phase, bool siegePreparing)
+        {
+            if(siegePreparing) return SoundId.CaptivityReturn;
+            if(phase == YamajakiCaptivityMission.Phase.BackDoor || phase == YamajakiCaptivityMission.Phase.Complete) return SoundId.CaptivityTension;
+            if(phase == YamajakiCaptivityMission.Phase.Chase) return SoundId.CaptivityTension;
+            return SoundId.CaptivityTension;
+        }
         public static SoundHandle StartShopDefenseMusic() => AudioManager.Instance ? AudioManager.Instance.Play(SoundId.ShopDefenseMusic) : SoundHandle.Invalid;
         public static SoundHandle StartShopArrivalMusic() => AudioManager.Instance ? AudioManager.Instance.Play(SoundId.ShopArrivalMusic) : SoundHandle.Invalid;
+        public static SoundHandle SiegeAssaultEngine(Transform car)=>AudioManager.Instance?AudioManager.Instance.PlayFollow(SoundId.VehicleEngineLoop,car):SoundHandle.Invalid;
+        public static void SiegeVehicleExplosion(Vector3 at){if(AudioManager.Instance)AudioManager.Instance.PlayAt(SoundId.SiegeVehicleExplosion,at);}
+        public static void SiegeEmptyBelt(){if(AudioManager.Instance)AudioManager.Instance.Play(SoundId.FarewellDryFire);}
+        public static void M107Shot(){if(AudioManager.Instance)AudioManager.Instance.Play(SoundId.FarewellFinalShot);}
         public static void SiegeM2Shot(GameObject host) => GunshotSound.Play(host,false,.78f);
         public static SoundHandle SiegeConvoyEngine(Vector3 at) => AudioManager.Instance ? AudioManager.Instance.PlayAt(SoundId.VehicleEngineLoop,at) : SoundHandle.Invalid;
         public static void ShopDefenseWarning(){if(AudioManager.Instance)AudioManager.Instance.Play(SoundId.ShopDefenseWarning);}
