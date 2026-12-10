@@ -13735,7 +13735,7 @@ MonoBehaviour:
     autoAdvanceSeconds: 3.8
     beatTag: 
   - speaker: "\uC2E4\uC7A5"
-    text: "\uC5B4\uC11C \uD0C0. \uC5EC\uAE30\uC11C \uBE60\uC838\uB098\uAC00\uC790!"
+    text: "\uAF49 \uC7A1\uC544. \uC5EC\uAE30\uC11C \uBE60\uC838\uB098\uAC00\uC790!"
     locationHeader: 
     autoAdvanceSeconds: 3.2
     beatTag: 
@@ -25696,6 +25696,72 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 4855171815356469705, guid: aebf5f94e64b2da4bb6b7d2ef386e75a, type: 3}
   m_PrefabInstance: {fileID: 280165412}
   m_PrefabAsset: {fileID: 0}
+--- !u!1 &280789780
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 280789783}
+  - component: {fileID: 280789782}
+  - component: {fileID: 280789781}
+  m_Layer: 0
+  m_Name: Chapter presentation
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &280789781
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 280789780}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 172515602e62fb746b5d573b38a5fe58, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.RenderPipelines.Core.Runtime::UnityEngine.Rendering.Volume
+  m_IsGlobal: 1
+  priority: 10
+  blendDistance: 0
+  weight: 1
+  sharedProfile: {fileID: 11400000, guid: 180a85d9eeb651346b36bf85e0ae6aa4, type: 2}
+--- !u!114 &280789782
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 280789780}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ba784e1c0cd0ccc448b4a5d1bd2cdc4b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::DeliveryService.Yun.ChapterPresentation
+  grade: {fileID: 280789781}
+  dayProfile: {fileID: 11400000, guid: 180a85d9eeb651346b36bf85e0ae6aa4, type: 2}
+  nightProfile: {fileID: 11400000, guid: 1e196f16abd1fc84b9aa047acba9f6ad, type: 2}
+  gameplayCrosshairs: []
+--- !u!4 &280789783
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 280789780}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1001 &280846294
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -100345,8 +100411,8 @@ MonoBehaviour:
   m_VolumeTrigger: {fileID: 0}
   m_VolumeFrameworkUpdateModeOption: 0
   m_RenderPostProcessing: 1
-  m_Antialiasing: 1
-  m_AntialiasingQuality: 2
+  m_Antialiasing: 2
+  m_AntialiasingQuality: 1
   m_StopNaN: 0
   m_Dithering: 0
   m_ClearDepth: 1
@@ -185932,3 +185998,4 @@ SceneRoots:
   - {fileID: 311852624}
   - {fileID: 755881453}
   - {fileID: 1907526091}
+  - {fileID: 280789783}

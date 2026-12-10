@@ -530,7 +530,7 @@ public class ChiefPhoneCallEvent : MonoBehaviour
             ringPromptRoot.SetActive(true);
             if (ringPromptText != null)
             {
-                ringPromptText.text = $"[F]  {callerDisplayName}의 전화 받기";
+                ringPromptText.text = $"[F]  {DeliveryService.Yun.ChapterPresentation.CharacterLabel(callerDisplayName)}의 전화 받기";
             }
         }
     }
@@ -727,7 +727,7 @@ public class ChiefPhoneCallEvent : MonoBehaviour
         if (subtitleSpeakerText != null)
         {
             string label = string.IsNullOrWhiteSpace(line.speakerLabel) ? DefaultSpeakerLabel(line.speaker) : line.speakerLabel;
-            subtitleSpeakerText.text = label;
+            subtitleSpeakerText.text = DeliveryService.Yun.ChapterPresentation.CharacterLabel(label);
             subtitleSpeakerText.color = SpeakerColor(line.speaker, label);
         }
 
@@ -1228,7 +1228,7 @@ public class ChiefPhoneCallEvent : MonoBehaviour
         if (phoneScreenOverlay == null) return;
 
         if (phoneScreenStatusText != null) phoneScreenStatusText.text = isInCall ? "음성 통화" : "전화 수신 중";
-        if (phoneScreenCallerText != null) phoneScreenCallerText.text = callerDisplayName;
+        if (phoneScreenCallerText != null) phoneScreenCallerText.text = DeliveryService.Yun.ChapterPresentation.CharacterLabel(callerDisplayName);
         if (phoneScreenSubText != null) phoneScreenSubText.text = isInCall ? "통화 중  00:00" : "발신자 확인됨";
 
         if (phoneScreenButtonBg != null)
@@ -1478,7 +1478,7 @@ public class ChiefPhoneCallEvent : MonoBehaviour
         var badgeText = CreatePhoneLabel(badge, "Initial", font, "실", 0f, 0f, 180f, 180f, 82, new Color(0.75f, 0.90f, 0.71f), layer);
         badgeText.alignment = TextAnchor.MiddleCenter;
 
-        phoneScreenCallerText = CreatePhoneLabel(phoneScreenOverlay, "Caller", font, callerDisplayName, 40f, 415f, 460f, 76f, 56, Color.white, layer);
+        phoneScreenCallerText = CreatePhoneLabel(phoneScreenOverlay, "Caller", font, DeliveryService.Yun.ChapterPresentation.CharacterLabel(callerDisplayName), 40f, 415f, 460f, 76f, 56, Color.white, layer);
         phoneScreenCallerText.alignment = TextAnchor.MiddleCenter;
 
         phoneScreenSubText = CreatePhoneLabel(phoneScreenOverlay, "Sub", font, "발신자 확인됨", 40f, 500f, 460f, 46f, 28, new Color(0.75f, 0.84f, 0.86f), layer);

@@ -41,7 +41,7 @@ namespace DeliveryService.Yun {
  }
  [TextArea] public string[] parkLines={"박진웅: 하하..이런다고 니 친구가 살아돌아오진 않아","박진웅: 돈은 얼마든지 주고 조직에 한자리 내어주지 다시 돌아와라"};
  [TextArea] public string graveLine="플레이어: 거기선 평범하게 살아…";
- public const string DefaultCredits="프로그래밍\n이민기\n박진웅\n염윤태\n유승목\n\n기획\n염윤태\n유승목\n\n시네마틱\n유승목\n\n\n출연\n\n최형욱 / 영감죄수역\n\n김평오 / 박진웅오른팔역\n\n김정민 / 운동장의 주먹역\n\n이현우 / 야마자키파 간부역\n\n염윤태 / 간수장역\n\n박진웅 / 박진웅역\n\n이민기 / 이민기역\n\n\n작중 희생된 이민기를 추모하며..\n플레이 해주셔서 감사합니다.";
+ public const string DefaultCredits="프로그래밍\n이민기\n박진웅\n염윤태\n유승목\n\n기획\n염윤태\n유승목\n\n시네마틱\n유승목\n\n\n출연\n\n최형욱 / 영감죄수역\n\n김평오 / 박진웅오른팔역\n\n김정민 / 운동장의 주먹역\n\n이현우 / 야마자키파 간부역\n\n염윤태 / 간수장역\n\n박진웅 / 박진웅역\n\n이민기 / 이민기역\n\n박희연 / 실장역\n\n윤소연 / 야마자키파 보스역\n\n\n작중 희생된 이민기를 추모하며..\n플레이 해주셔서 감사합니다.";
  [TextArea(8,40)]public string creditText=DefaultCredits;
  public float creditsSeconds=58;public bool Finished{get;private set;}public bool Preview;public string Stage{get;private set;}
  SoundHandle birds=SoundHandle.Invalid,fireSound=SoundHandle.Invalid,steps=SoundHandle.Invalid;

@@ -5,6 +5,7 @@ using UnityEngine.InputSystem;
 namespace DeliveryService.Woong.Ch4 {
 // Chapter 3 weapons retain the Chapter 4 damage, mission-lock and hit-confirmation pipeline.
 public sealed partial class Ch4PlayerWeaponController {
+ bool UseRealtimeWeaponClock => AllowUnscaledSlowMoFire || (Ch4CombatCoordinator.Instance != null && Ch4CombatCoordinator.Instance.BulletTimeActive);
  Texture2D sniperMask;
  void OnDestroy(){if(sniperMask)Destroy(sniperMask);}
  void DrawSniperScope(){
@@ -47,7 +48,7 @@ public sealed partial class Ch4PlayerWeaponController {
  IEnumerator ReloadRifle(){
   IsReloading=true;ReloadProgress=0;var kind=SelectedWeapon;float duration=kind==WeaponKind.M107?2.2f:3.1f;
   if(SuppliedAudio.Current!=null&&SuppliedAudio.Current.reload!=null)Ch4SharedAssets.PlayOneShotAt(SuppliedAudio.Current.reload,transform.position,.65f,1f,false);
-  float t=0;while(t<duration){if(Time.timeScale>0&&!Ch4SharedAssets.IsBlockingOverlayOpen()&&!WeaponsLocked&&!motor.ControlLocked)t+=AllowUnscaledSlowMoFire?Time.unscaledDeltaTime:Time.deltaTime;ReloadProgress=Mathf.Clamp01(t/duration);yield return null;}
+  float t=0;while(t<duration){if(Time.timeScale>0&&!Ch4SharedAssets.IsBlockingOverlayOpen()&&!WeaponsLocked&&!motor.ControlLocked)t+=UseRealtimeWeaponClock?Time.unscaledDeltaTime:Time.deltaTime;ReloadProgress=Mathf.Clamp01(t/duration);yield return null;}
   if(kind==WeaponKind.M107)rifleAmmo=10;else machineAmmo=100;IsReloading=false;ReloadProgress=0;
  }
  void FireRifle(float now){

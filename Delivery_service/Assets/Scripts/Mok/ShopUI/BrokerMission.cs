@@ -108,7 +108,7 @@ public sealed class BrokerMission : MonoBehaviour {
  }
  void UpdateMarker(){
   var target=State==Phase.Escape?exit:broker;
-  marker.gameObject.SetActive(true);StoryTargetDiamond.Place(marker,player.View,target.position+Vector3.up*1.8f,player.transform.position,State==Phase.Escape?"탈출":"실장");
+  marker.gameObject.SetActive(true);StoryTargetDiamond.Place(marker,player.View,target.position+Vector3.up*1.8f,player.transform.position,State==Phase.Escape?"탈출":"실장 박희연");
  }
 }
 }

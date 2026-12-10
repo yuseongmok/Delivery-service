@@ -688,10 +688,10 @@ namespace DeliveryService.Woong.Helicopter
             crossRt.sizeDelta = new Vector2(48f, 48f);
             crosshairRoot = crossRt.gameObject;
             crosshairLines.Clear();
-            crosshairLines.Add(CreateReticleLine(crossRt, new Vector2(-16f, 0f), new Vector2(14f, 3f)));
-            crosshairLines.Add(CreateReticleLine(crossRt, new Vector2(16f, 0f), new Vector2(14f, 3f)));
-            crosshairLines.Add(CreateReticleLine(crossRt, new Vector2(0f, 16f), new Vector2(3f, 14f)));
-            crosshairLines.Add(CreateReticleLine(crossRt, new Vector2(0f, -16f), new Vector2(3f, 14f)));
+            crosshairLines.Add(CreateReticleLine(crossRt, new Vector2(-7f, 0f), new Vector2(7f, 2f)));
+            crosshairLines.Add(CreateReticleLine(crossRt, new Vector2(7f, 0f), new Vector2(7f, 2f)));
+            crosshairLines.Add(CreateReticleLine(crossRt, new Vector2(0f, 7f), new Vector2(2f, 7f)));
+            crosshairLines.Add(CreateReticleLine(crossRt, new Vector2(0f, -7f), new Vector2(2f, 7f)));
 
             var hitRt = MakeRect(parent, "Hitmarker", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
             hitRt.sizeDelta = new Vector2(24f, 24f);

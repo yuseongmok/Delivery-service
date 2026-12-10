@@ -312,7 +312,7 @@ namespace DeliveryService.Woong.Ch4
             allyHeliBoardingLines = new[]
             {
                 new Ch4DialogueLine("상황", "확보한 착륙 구역에 헬기가 내려온다. 플레이어가 탑승한다.", "", 3.8f),
-                new Ch4DialogueLine("실장", "어서 타. 여기서 빠져나가자!", "", 3.2f),
+                new Ch4DialogueLine("실장", "꽉 잡아. 여기서 빠져나가자!", "", 3.2f),
                 new Ch4DialogueLine("플레이어", "아니. 저 헬기 따라가.", "", 3.2f),
                 new Ch4DialogueLine("실장", "알았어. 조종은 내가 할게. 넌 옆문 기총 잡아!", "", 3.8f)
             };

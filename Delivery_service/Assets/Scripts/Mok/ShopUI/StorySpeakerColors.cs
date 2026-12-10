@@ -9,7 +9,7 @@ public sealed class StorySpeakerColors : MonoBehaviour {
  void Awake(){label=GetComponent<Text>();label.supportRichText=true;label.color=Color.white;}
  public static string Format(string source){
   if(string.IsNullOrWhiteSpace(source))return "";
-  string color="FFF0D4";var lines=source.Split('\n');
+  source=DeliveryService.Yun.ChapterPresentation.DialogueNames(source); string color="FFF0D4";var lines=source.Split('\n');
   for(int i=0;i<lines.Length;i++){
    string s=lines[i];if(s.StartsWith("나:")||s.StartsWith("플레이어:"))color="9DDAFF";
    else if(s.StartsWith("민기:")||s.StartsWith("공범:"))color="FFD18B";
@@ -17,7 +17,7 @@ public sealed class StorySpeakerColors : MonoBehaviour {
    else if(s.StartsWith("박진웅:"))color="F3A6A3";
    else if(s.StartsWith("연락책:"))color="C7B8E5";
    else if(s.StartsWith("정비사:"))color="C0DCA3";
-   else if(s.StartsWith("실장:"))color="BFE5B5";
+   else if(s.StartsWith("실장 박희연")||s.StartsWith("실장:"))color="BFE5B5";
    else if(s.StartsWith("경비:"))color="FFCA83";
    else if(s.StartsWith("조직원:")||s.StartsWith("경찰:"))color="FFACA0";
    else if(s.StartsWith("최형욱:"))color="A6E5DF";
@@ -54,7 +54,7 @@ public sealed class StorySpeakerColors : MonoBehaviour {
   }
   subtitles.RemoveWhere(t=>!t);tmpSubtitles.RemoveWhere(t=>!t);
   foreach(var t in subtitles){ApplySize(t);if(!t.GetComponent<StorySpeakerColors>())t.gameObject.AddComponent<StorySpeakerColors>();}
-  foreach(var t in tmpSubtitles){var scaler=t.GetComponentInParent<CanvasScaler>();float y=scaler&&scaler.uiScaleMode==CanvasScaler.ScaleMode.ScaleWithScreenSize?scaler.referenceResolution.y:1080;t.enableAutoSizing=false;t.fontSize=30*y/1080;var formatted=Format(t.text);if(formatted.StartsWith("<color=#")&&ColorUtility.TryParseHtmlString(formatted.Substring(7,7),out var color))t.color=color;}
+  foreach(var t in tmpSubtitles){var scaler=t.GetComponentInParent<CanvasScaler>();float y=scaler&&scaler.uiScaleMode==CanvasScaler.ScaleMode.ScaleWithScreenSize?scaler.referenceResolution.y:1080;t.enableAutoSizing=false;t.fontSize=30*y/1080;t.text=DeliveryService.Yun.ChapterPresentation.DialogueNames(t.text);var formatted=Format(t.text);if(formatted.StartsWith("<color=#")&&ColorUtility.TryParseHtmlString(formatted.Substring(7,7),out var color))t.color=color;}
  }
 }
 }

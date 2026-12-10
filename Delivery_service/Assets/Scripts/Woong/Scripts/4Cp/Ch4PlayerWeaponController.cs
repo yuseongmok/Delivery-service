@@ -283,7 +283,7 @@ namespace DeliveryService.Woong.Ch4
         {
             if (Time.timeScale <= 0f || Ch4SharedAssets.IsBlockingOverlayOpen()) return;
 
-            float dt = AllowUnscaledSlowMoFire ? Time.unscaledDeltaTime : Time.deltaTime;
+            float dt = UseRealtimeWeaponClock ? Time.unscaledDeltaTime : Time.deltaTime;
             weaponClock += dt;
             float now = weaponClock;
 
@@ -454,11 +454,11 @@ namespace DeliveryService.Woong.Ch4
 
             if (SelectedWeapon == WeaponKind.Gatling)
             {
-                Ch4BulletTracer.SpawnGatling(start, end, AllowUnscaledSlowMoFire);
+                Ch4BulletTracer.SpawnGatling(start, end, UseRealtimeWeaponClock);
             }
             else
             {
-                Ch4BulletTracer.SpawnPistol(start, end, AllowUnscaledSlowMoFire);
+                Ch4BulletTracer.SpawnPistol(start, end, UseRealtimeWeaponClock);
             }
 
             if (heldModel != null)

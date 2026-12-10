@@ -141,7 +141,7 @@ public sealed class StoryPhoneApp : MonoBehaviour {
   int count=MessagesMode?(inbox?.Messages.Count??0):VisibleMissionCount;
   Selection=Mathf.Clamp(Selection,0,Mathf.Max(0,count-1));int first=Mathf.Max(0,Selection-rows.Length+1);
   for(int i=0;i<rows.Length;i++){int index=first+i;cards[i].gameObject.SetActive(!Detail&&index<count);if(index>=count)continue;cards[i].color=index==Selection?new Color(1,.76f,.43f):Color.white;
-   if(MessagesMode){var msg=inbox.Messages[index];rows[i].supportRichText=true;rows[i].text="<size=22>"+msg.sender+"  ·  "+(msg.read?"읽음":"새 문자")+"</size>\n"+msg.title+"\n<size=20>"+(msg.read?"읽음":"● 안읽음")+" · "+(msg.localConversation?"대화":"문자")+"</size>";rows[i].color=msg.read?new Color(.30f,.36f,.40f):new Color(.07f,.13f,.20f);}
+   if(MessagesMode){var msg=inbox.Messages[index];rows[i].supportRichText=true;rows[i].text="<size=22>"+DeliveryService.Yun.ChapterPresentation.CharacterLabel(msg.sender)+"  ·  "+(msg.read?"읽음":"새 문자")+"</size>\n"+msg.title+"\n<size=20>"+(msg.read?"읽음":"● 안읽음")+" · "+(msg.localConversation?"대화":"문자")+"</size>";rows[i].color=msg.read?new Color(.30f,.36f,.40f):new Color(.07f,.13f,.20f);}
    else if(plan.missions[index].id=="finale"){rows[i].text=plan.missions[index].title+"\n"+FinaleStatus();}
    else if(plan.missions[index].id=="mechanic"){rows[i].text=plan.missions[index].title+"\n"+MechanicStatus();}
    else if(plan.missions[index].id=="backdoor"){rows[i].text=plan.missions[index].title+"\n"+BackdoorStatus();}
@@ -151,7 +151,7 @@ public sealed class StoryPhoneApp : MonoBehaviour {
   for(int i=0;i<rows.Length;i++){int index=first+i;if(index>=count)continue;rows[i].supportRichText=true;if(!MessagesMode){bool done=Finished(index);rows[i].text="<size=20>"+(done?"완료한 미션":"현재 이야기")+"</size>\n"+plan.missions[index].title+"\n<size=20>"+(done?"완료한 결과 보기":ListStatus(index))+"</size>";rows[i].color=done?new Color(.18f,.42f,.34f):new Color(.1f,.17f,.21f);if(done)cards[i].color=index==Selection?new Color(.72f,.86f,.79f):new Color(.85f,.91f,.87f);}}
   if(!Detail){body.text=count==0?(MessagesMode?"아직 도착한 문자가 없습니다.":"진행 중인 첫 배달을 마치면 다음 미션이 열립니다."):MessagesMode?"최근 연락부터 표시됩니다.\n"+(Selection+1)+" / "+count:"완료 "+System.Linq.Enumerable.Count(System.Linq.Enumerable.Range(0,count),Finished)+"개   ·   선택 "+(Selection+1)+" / "+count+"\n방향키로 선택 · Enter로 목표 확인";return;}
   if(count==0)return;
-  if(MessagesMode){var msg=displayedMessage??inbox.Messages[Selection];heading.text=msg.sender+" · "+(msg.localConversation?"대화 기록":msg.read?"읽음":"안읽음");body.text="<size=22><color=#597077>"+(msg.localConversation?"대화 기록":"문자 메시지")+"</color></size>\n\n<b>"+msg.title+"</b>\n\n"+msg.body;action.text=msg.missionUpdate?"미션 확인":"";return;}
+  if(MessagesMode){var msg=displayedMessage??inbox.Messages[Selection];heading.text=DeliveryService.Yun.ChapterPresentation.CharacterLabel(msg.sender)+" · "+(msg.localConversation?"대화 기록":msg.read?"읽음":"안읽음");body.text="<size=22><color=#597077>"+(msg.localConversation?"대화 기록":"문자 메시지")+"</color></size>\n\n<b>"+msg.title+"</b>\n\n"+msg.body;action.text=msg.missionUpdate?"미션 확인":"";return;}
   body.supportRichText=true;body.fontSize=25;body.lineSpacing=1.12f;body.resizeTextForBestFit=true;body.resizeTextMinSize=21;body.resizeTextMaxSize=25;
   var selected=plan.missions[Selection];heading.text=(Finished(Selection)?"완료  ·  ":"")+selected.title;body.text=StoryMissionBrief.Detail(selected,Finished(Selection));
   if(Finished(Selection)){action.text="완료한 미션";action.transform.parent.gameObject.SetActive(false);return;}
