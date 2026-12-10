@@ -55,7 +55,7 @@ namespace DeliveryService.Yun
         public Text escapeMarker;
         public UnityEvent onRearEscapeComplete;
         [TextArea] public string[] arrivalConfrontation={
-            "야마자키파 간부 차문석: 뭐야.. 지원을 불렀어? 야 쟤들도 쏴버려!",
+            "야마자키파 간부 이현우: 뭐야.. 지원을 불렀어? 야 쟤들도 쏴버려!",
             "박진웅: 야마자키파 놈들이다! 결국 저쪽에 붙었나.",
             "박진웅: 길부터 열어. 안에 있는 두 놈 놓치지 마!"};
         [TextArea] public string[] escapeSignal={"박진웅: 야 너네는 두 놈 도망가는거 추격해","민기: 지금이야 뒷문으로!"};

@@ -107,7 +107,7 @@ namespace DeliveryService.Yun.Editor
                 }
                 m.arrivalPark=Leader("박진웅","Assets/Synty/PolygonCity/Prefabs/Characters/Character_BusinessMan_Suit.prefab",new Vector3(18,.08f,-5),Vector3.left);
                 // Preserve the established Cha character and rig from the kidnapping scene.
-                m.arrivalCha=UnityEngine.Object.Instantiate(m.previous.boss,root);m.arrivalCha.name="차문석 · 매장 앞";
+                m.arrivalCha=UnityEngine.Object.Instantiate(m.previous.boss,root);m.arrivalCha.name="이현우 · 매장 앞";
                 m.arrivalCha.transform.SetPositionAndRotation(new Vector3(5,.08f,-10),Quaternion.LookRotation(Vector3.right));
                 m.arrivalCha.gameObject.SetActive(true);m.arrivalCha.reach=0;m.arrivalCha.seated=0;m.arrivalCha.walkSpeed=0;m.arrivalCha.leftContact=null;m.arrivalCha.rightContact=null;m.arrivalCha.lookTarget=null;
                 m.parkFighters=new CitizenCombat[3];m.parkCoverPoints=new Transform[3];

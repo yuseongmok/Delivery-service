@@ -103,10 +103,14 @@ namespace DeliveryService.Mok
             return false;
         }
 
+        bool ParkFight => mission.aftermath && mission.aftermath.parkSequence && mission.aftermath.parkSequence.Current >= ParkEscapeSequence.Beat.LookBack && mission.aftermath.parkSequence.Current <= ParkEscapeSequence.Beat.Defend;
+
         bool FindHiddenSpawn(Transform post, out Vector3 point)
         {
             var path = new NavMeshPath();
-            for (int i = 0; i < 49; i++)
+            // 공원 총격전은 화면 밖 자리를 찾다 건물 뒤로 넘어가지 않게, 공원 앞 거점 4m 안에서만 바로 생성한다.
+            bool park = ParkFight;
+            for (int i = 0; i < (park ? 17 : 49); i++)
             {
                 var candidate = post.position;
                 if (i > 0)
@@ -115,7 +119,7 @@ namespace DeliveryService.Mok
                     candidate += new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * (2 + ((i - 1) / 8) * 2);
                 }
 
-                if (!NavMesh.SamplePosition(candidate, out var hit, 1.5f, NavMesh.AllAreas) || Mathf.Abs(hit.position.y - post.position.y) > 1.5f || Vector3.Distance(hit.position, mission.Player.transform.position) < 6 || !SpawnOutsideView(hit.position))
+                if (!NavMesh.SamplePosition(candidate, out var hit, 1.5f, NavMesh.AllAreas) || Mathf.Abs(hit.position.y - post.position.y) > 1.5f || Vector3.Distance(hit.position, mission.Player.transform.position) < 6 || !park && !SpawnOutsideView(hit.position))
                 {
                     continue;
                 }
@@ -167,7 +171,7 @@ namespace DeliveryService.Mok
                 e.punchCooldown = 2.1f;
                 e.Provoke(mission.Player);
                 enemies.Add(e);
-                if (mission.aftermath && mission.aftermath.parkSequence && mission.aftermath.parkSequence.Current >= ParkEscapeSequence.Beat.LookBack && mission.aftermath.parkSequence.Current <= ParkEscapeSequence.Beat.Defend)
+                if (ParkFight)
                 {
                     mission.aftermath.parkSequence.PrepareParkEnemy(e);
                 }

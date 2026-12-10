@@ -188,7 +188,7 @@ namespace DeliveryService.Mok
             // 의자와 밧줄
             var chair = Prop(room, Generic + "Props/SM_Gen_Prop_Chair_01.prefab", new Vector3(-3.5f, 0, -2.5f), 0, .95f, "결박 의자");
             Prop(room, Generic + "Props/SM_Gen_Prop_Rope_Knot_01.prefab", new Vector3(-3.1f, 0, -2.9f), 30, .12f, "풀린 밧줄 매듭");
-            m.chairSeat = Point(room, "의자 자리 • 정면 차문석", new Vector3(-3.5f, 0, -2.45f), 0);
+            m.chairSeat = Point(room, "의자 자리 • 정면 이현우", new Vector3(-3.5f, 0, -2.45f), 0);
             m.stealthStart = Point(room, "잠입 시작점 • 의자 옆", new Vector3(-3.0f, 0, -1.9f), 15);
 
             BuildCover(room);
@@ -256,23 +256,23 @@ namespace DeliveryService.Mok
             var l = g.AddComponent<Light>(); l.type = LightType.Point; l.color = color; l.intensity = intensity; l.range = range; l.shadows = LightShadows.Soft;
         }
 
-        // ───────── 인물: 차문석(간부)과 부하 ─────────
+        // ───────── 인물: 이현우(간부)과 부하 ─────────
         static void BuildActors(Transform root, YamajakiCaptivityMission m, ChpaterYamajaki chapter)
         {
             var room = m.roomRoot.transform;
             var controller = chapter.attacker ? chapter.attacker.runtimeAnimatorController : null;
-            m.bossStand = Point(room, "차문석 추궁 자리", new Vector3(-3.5f, 0, -1.05f), 180);
-            m.bossDoorway = Point(room, "차문석 문 앞", new Vector3(5.6f, 0, -2.4f), 90);
-            m.bossGone = Point(room, "차문석 복도 끝", new Vector3(7.6f, 0, -2.4f), 90);
+            m.bossStand = Point(room, "이현우 추궁 자리", new Vector3(-3.5f, 0, -1.05f), 180);
+            m.bossDoorway = Point(room, "이현우 문 앞", new Vector3(5.6f, 0, -2.4f), 90);
+            m.bossGone = Point(room, "이현우 복도 끝", new Vector3(7.6f, 0, -2.4f), 90);
             m.guardOutside = Point(room, "부하 복도 대기", new Vector3(7.4f, 0, -2.4f), 270);
             m.guardReport = Point(room, "부하 보고 자리", new Vector3(-1.7f, 0, -1.6f), 250);
             m.guardPost = Point(room, "부하 감시 자리 • 문 옆", new Vector3(4.2f, 0, -2.7f), 270);
             m.guardRadioFacing = Point(room, "무전 받을 때 바라보는 방향 (문 쪽)", new Vector3(4.2f, 0, -2.7f), 100);
 
             // 인물은 방 밖(셔터 밖 추격)에도 나오므로 방이 아니라 미션 루트 아래에 둔다.
-            m.boss = Actor(root, "야마자키파 간부 차문석", Heist + "Characters/SM_Chr_Male_SuitVest_01.prefab", "Character_Male_SuitVest_01", controller, m.bossStand,
+            m.boss = Actor(root, "야마자키파 간부 이현우", Heist + "Characters/SM_Chr_Male_SuitVest_01.prefab", "Character_Male_SuitVest_01", controller, m.bossStand,
                 Generic + "Characters/Attachments/SM_Gen_Chr_Attach_Sunglasses_01.prefab", false);
-            m.guard = Actor(root, "차문석의 부하", Heist + "Characters/SM_Chr_Male_SuitVest_01.prefab", "Character_Male_Overall_01", controller, m.guardOutside,
+            m.guard = Actor(root, "이현우의 부하", Heist + "Characters/SM_Chr_Male_SuitVest_01.prefab", "Character_Male_Overall_01", controller, m.guardOutside,
                 Generic + "Characters/Attachments/SM_Gen_Chr_Attach_Beanie_01.prefab", true);
             var walkie = Prop(m.guard.transform, Heist + "Items/SM_Item_WalkieTalkie_01.prefab", new Vector3(.16f, 1.58f, .1f), 0, .2f, "무전기 • 귀에 대는 자리");
             if (walkie) { foreach (var c in walkie.GetComponentsInChildren<Collider>()) UnityEngine.Object.DestroyImmediate(c); m.walkieTalkie = walkie.transform; }
@@ -359,7 +359,7 @@ namespace DeliveryService.Mok
             m.headlights = new Light[2];
             for (int i = 0; i < 2; i++)
             {
-                var g = new GameObject("차문석 차량 헤드라이트 " + (i + 1)); g.transform.SetParent(outside, false); g.transform.position = car + new Vector3(-.65f + i * 1.3f, 0, 0);
+                var g = new GameObject("이현우 차량 헤드라이트 " + (i + 1)); g.transform.SetParent(outside, false); g.transform.position = car + new Vector3(-.65f + i * 1.3f, 0, 0);
                 var l = g.AddComponent<Light>(); l.type = LightType.Spot; l.color = new Color(1f, .96f, .85f); l.range = 26; l.spotAngle = 42; l.innerSpotAngle = 20; l.intensity = 0; l.shadows = LightShadows.None; l.enabled = false; // 플레이어 몸이 빛을 가리지 않게 그림자는 끈다
                 m.headlights[i] = l;
             }

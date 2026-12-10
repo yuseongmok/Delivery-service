@@ -1,4 +1,4 @@
-﻿using System.Collections;using System.Collections.Generic;using UnityEngine;using UnityEngine.AI;
+﻿﻿using System.Collections;using System.Collections.Generic;using UnityEngine;using UnityEngine.AI;
 namespace DeliveryService.Mok {
 // 교통사고는 사망 이벤트를 보내지 않는다. 회복까지 차량의 물리 접촉도 임시로 끈다.
 public sealed class TrafficKnockout:MonoBehaviour {
@@ -11,7 +11,8 @@ public sealed class TrafficKnockout:MonoBehaviour {
  // 조직원 등 미션 적을 치는 건 신고 대상이 아니다. 일반 시민을 쳤을 때만 경찰이 출동한다.
  public static bool ReportsAccident(NPCControl target){if(!target)return false;var combat=target.GetComponent<CitizenCombat>();return !(combat&&combat.missionEnemy)&&!target.GetComponent<RobberAI>()&&!target.GetComponent<SlumRobberCombat>()&&!target.GetComponent<PoliceControl>();}
  public static bool TryHit(NPCControl target,Vector3 direction,float speed,Transform vehicle){
-  if(!target||target.IsDead||speed<1)return false;
+  // 레이서가 쓰러지면 레이스·대화 진행이 끊기므로 차·오토바이에 치이지 않는다.
+  if(!target||target.IsDead||speed<1||target.GetComponent<RacerNPCInteraction>())return false;
   var effect=target.GetComponent<TrafficKnockout>()??target.gameObject.AddComponent<TrafficKnockout>();
   if(effect.Protected){effect.IgnoreVehicle(vehicle);return false;}
   return effect.Begin(direction,speed,vehicle);

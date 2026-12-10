@@ -96,6 +96,7 @@ namespace DeliveryService.Mok
         private float entered;
         private float nextWave;
         private float nextAmmo;
+        private int startAmmo;
         private int waypoint;
         private bool injured;
         internal bool Injured => injured;
@@ -198,6 +199,7 @@ namespace DeliveryService.Mok
             var weapon = Player.GetComponent<PlayerWeapon>();
             weapon.Equip(WeaponKind.Pistol);
             weapon.GrantMissionAmmo(90);
+            startAmmo = weapon.Ammo;
             pistol.gameObject.SetActive(false);
             chapter.StartParkEscape();
             Set(Beat.Run);
@@ -647,6 +649,9 @@ namespace DeliveryService.Mok
             engagementReady = false;
             skippingCutscene = false;
             M.PlacePlayer(park);
+            // 포위당해 다시 시작하면 권총 탄약도 처음 주웠을 때로 되돌린다.
+            Player.GetComponent<PlayerWeapon>().SetMissionAmmo(startAmmo);
+            nextAmmo = 0;
             BeginLookBack();
             yield return new WaitForSecondsRealtime(.6f);
             if (label)

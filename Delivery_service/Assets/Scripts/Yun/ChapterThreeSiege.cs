@@ -133,7 +133,7 @@ namespace DeliveryService.Yun
             if(framingPursuitOrder && pursuitOrderShot){Shot(pursuitOrderShot);return;}
 
             bool isPlayer = line.TrimStart().StartsWith("플레이어:");
-            var mingi = line.Contains("차문석:") && arrivalCha ? arrivalCha : line.StartsWith("박진웅:") && arrivalPark ? arrivalPark : previous.chapter.mingiActor;
+            var mingi = line.Contains("이현우:") && arrivalCha ? arrivalCha : line.StartsWith("박진웅:") && arrivalPark ? arrivalPark : previous.chapter.mingiActor;
             var speaker = isPlayer ? player.transform : mingi.transform;
             if(State==Phase.Call && dialogueSpeaker==speaker && framedPhase==State)return;
             if(isPlayer && State==Phase.Call){var toward=Vector3.ProjectOnPlane(mingi.transform.position-player.transform.position,Vector3.up);if(toward.sqrMagnitude>.01f)player.transform.rotation=Quaternion.LookRotation(toward);}

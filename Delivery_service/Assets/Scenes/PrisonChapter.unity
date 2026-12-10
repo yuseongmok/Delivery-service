@@ -12593,6 +12593,7 @@ GameObject:
   - component: {fileID: 36794204}
   - component: {fileID: 36794203}
   - component: {fileID: 36794202}
+  - component: {fileID: 36794205}
   m_Layer: 0
   m_Name: Visits roof
   m_TagString: Untagged
@@ -12693,6 +12694,22 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 36794200}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!208 &36794205
+NavMeshObstacle:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 36794200}
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Shape: 1
+  m_Extents: {x: 0.5, y: 0.995, z: 0.5}
+  m_MoveThreshold: 0.1
+  m_Carve: 1
+  m_CarveOnlyStationary: 1
+  m_Center: {x: 0, y: 0, z: 0}
+  m_TimeToStationary: 0.5
 --- !u!1 &36867546
 GameObject:
   m_ObjectHideFlags: 0
@@ -37600,6 +37617,7 @@ GameObject:
   - component: {fileID: 120053170}
   - component: {fileID: 120053169}
   - component: {fileID: 120053168}
+  - component: {fileID: 120053171}
   m_Layer: 0
   m_Name: Gallery roof
   m_TagString: Untagged
@@ -37700,6 +37718,22 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 120053166}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!208 &120053171
+NavMeshObstacle:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 120053166}
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Shape: 1
+  m_Extents: {x: 0.5, y: 1.535, z: 0.5}
+  m_MoveThreshold: 0.1
+  m_Carve: 1
+  m_CarveOnlyStationary: 1
+  m_Center: {x: 0, y: 0, z: 0}
+  m_TimeToStationary: 0.5
 --- !u!1 &120236751
 GameObject:
   m_ObjectHideFlags: 0
@@ -116938,6 +116972,7 @@ GameObject:
   - component: {fileID: 384373345}
   - component: {fileID: 384373344}
   - component: {fileID: 384373343}
+  - component: {fileID: 384373346}
   m_Layer: 0
   m_Name: Security roof
   m_TagString: Untagged
@@ -117038,6 +117073,22 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 384373341}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!208 &384373346
+NavMeshObstacle:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 384373341}
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Shape: 1
+  m_Extents: {x: 0.5, y: 0.995, z: 0.5}
+  m_MoveThreshold: 0.1
+  m_Carve: 1
+  m_CarveOnlyStationary: 1
+  m_Center: {x: 0, y: 0, z: 0}
+  m_TimeToStationary: 0.5
 --- !u!1 &384600677
 GameObject:
   m_ObjectHideFlags: 0
@@ -140495,6 +140546,7 @@ GameObject:
   - component: {fileID: 467296367}
   - component: {fileID: 467296366}
   - component: {fileID: 467296365}
+  - component: {fileID: 467296368}
   m_Layer: 0
   m_Name: Dining roof
   m_TagString: Untagged
@@ -140585,7 +140637,7 @@ BoxCollider:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Size: {x: 1, y: 1, z: 1}
+  m_Size: {x: 1, y: 3.61, z: 1}
   m_Center: {x: 0, y: 0, z: 0}
 --- !u!33 &467296367
 MeshFilter:
@@ -140595,6 +140647,22 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 467296363}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!208 &467296368
+NavMeshObstacle:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 467296363}
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Shape: 1
+  m_Extents: {x: 0.5, y: 1.12, z: 0.5}
+  m_MoveThreshold: 0.1
+  m_Carve: 1
+  m_CarveOnlyStationary: 1
+  m_Center: {x: 0, y: 0, z: 0}
+  m_TimeToStationary: 0.5
 --- !u!1 &467381291
 GameObject:
   m_ObjectHideFlags: 0
@@ -205010,6 +205078,7 @@ GameObject:
   - component: {fileID: 674800651}
   - component: {fileID: 674800650}
   - component: {fileID: 674800649}
+  - component: {fileID: 674800652}
   m_Layer: 0
   m_Name: Gallery roof
   m_TagString: Untagged
@@ -205110,6 +205179,22 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 674800647}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!208 &674800652
+NavMeshObstacle:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 674800647}
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Shape: 1
+  m_Extents: {x: 0.5, y: 1.535, z: 0.5}
+  m_MoveThreshold: 0.1
+  m_Carve: 1
+  m_CarveOnlyStationary: 1
+  m_Center: {x: 0, y: 0, z: 0}
+  m_TimeToStationary: 0.5
 --- !u!1 &675056901
 GameObject:
   m_ObjectHideFlags: 0
@@ -293525,6 +293610,7 @@ GameObject:
   - component: {fileID: 963615367}
   - component: {fileID: 963615366}
   - component: {fileID: 963615365}
+  - component: {fileID: 963615368}
   m_Layer: 0
   m_Name: Workshop roof
   m_TagString: Untagged
@@ -293625,6 +293711,22 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 963615363}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!208 &963615368
+NavMeshObstacle:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 963615363}
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Shape: 1
+  m_Extents: {x: 0.5, y: 1.22, z: 0.5}
+  m_MoveThreshold: 0.1
+  m_Carve: 1
+  m_CarveOnlyStationary: 1
+  m_Center: {x: 0, y: 0, z: 0}
+  m_TimeToStationary: 0.5
 --- !u!1 &964074852
 GameObject:
   m_ObjectHideFlags: 0
@@ -327656,6 +327758,7 @@ GameObject:
   - component: {fileID: 1089828733}
   - component: {fileID: 1089828732}
   - component: {fileID: 1089828731}
+  - component: {fileID: 1089828734}
   m_Layer: 0
   m_Name: Maintenance roof
   m_TagString: Untagged
@@ -327746,7 +327849,7 @@ BoxCollider:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Size: {x: 1, y: 1, z: 1}
+  m_Size: {x: 1, y: 3.61, z: 1}
   m_Center: {x: 0, y: 0, z: 0}
 --- !u!33 &1089828733
 MeshFilter:
@@ -327756,6 +327859,22 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1089828729}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!208 &1089828734
+NavMeshObstacle:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1089828729}
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Shape: 1
+  m_Extents: {x: 0.5, y: 1.12, z: 0.5}
+  m_MoveThreshold: 0.1
+  m_Carve: 1
+  m_CarveOnlyStationary: 1
+  m_Center: {x: 0, y: 0, z: 0}
+  m_TimeToStationary: 0.5
 --- !u!1 &1089964983
 GameObject:
   m_ObjectHideFlags: 0
@@ -356942,6 +357061,7 @@ GameObject:
   - component: {fileID: 1185341991}
   - component: {fileID: 1185341990}
   - component: {fileID: 1185341989}
+  - component: {fileID: 1185341992}
   m_Layer: 0
   m_Name: Warden office ceiling
   m_TagString: Untagged
@@ -357042,6 +357162,22 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1185341987}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!208 &1185341992
+NavMeshObstacle:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1185341987}
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Shape: 1
+  m_Extents: {x: 0.5, y: 0.995, z: 0.5}
+  m_MoveThreshold: 0.1
+  m_Carve: 1
+  m_CarveOnlyStationary: 1
+  m_Center: {x: 0, y: 0, z: 0}
+  m_TimeToStationary: 0.5
 --- !u!1 &1185424400
 GameObject:
   m_ObjectHideFlags: 0
@@ -399908,6 +400044,7 @@ GameObject:
   - component: {fileID: 1320834949}
   - component: {fileID: 1320834948}
   - component: {fileID: 1320834947}
+  - component: {fileID: 1320834950}
   m_Layer: 0
   m_Name: Infirmary roof
   m_TagString: Untagged
@@ -400008,6 +400145,22 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1320834945}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!208 &1320834950
+NavMeshObstacle:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1320834945}
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Shape: 1
+  m_Extents: {x: 0.5, y: 0.995, z: 0.5}
+  m_MoveThreshold: 0.1
+  m_Carve: 1
+  m_CarveOnlyStationary: 1
+  m_Center: {x: 0, y: 0, z: 0}
+  m_TimeToStationary: 0.5
 --- !u!1 &1320842089
 GameObject:
   m_ObjectHideFlags: 0
@@ -511338,6 +511491,7 @@ GameObject:
   - component: {fileID: 1695560370}
   - component: {fileID: 1695560369}
   - component: {fileID: 1695560368}
+  - component: {fileID: 1695560371}
   m_Layer: 0
   m_Name: Skylight cap
   m_TagString: Untagged
@@ -511438,6 +511592,22 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1695560366}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!208 &1695560371
+NavMeshObstacle:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1695560366}
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Shape: 1
+  m_Extents: {x: 0.5, y: 1.535, z: 0.5}
+  m_MoveThreshold: 0.1
+  m_Carve: 1
+  m_CarveOnlyStationary: 1
+  m_Center: {x: 0, y: 0, z: 0}
+  m_TimeToStationary: 0.5
 --- !u!1 &1695633179
 GameObject:
   m_ObjectHideFlags: 0

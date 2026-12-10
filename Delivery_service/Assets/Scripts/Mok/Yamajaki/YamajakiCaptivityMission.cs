@@ -39,7 +39,7 @@ namespace DeliveryService.Mok
 
         [Header("납치실")]
         public GameObject roomRoot;
-        [Tooltip("의자에 앉은 플레이어 자리. 방향은 정면(차문석 쪽)")]
+        [Tooltip("의자에 앉은 플레이어 자리. 방향은 정면(이현우 쪽)")]
         public Transform chairSeat;
         [Tooltip("잠입 시작 자리(일어선 자리)")]
         public Transform stealthStart;
@@ -53,7 +53,7 @@ namespace DeliveryService.Mok
         public Transform switchButton;
         [Min(.5f)] public float switchReach = 1.8f;
 
-        [Header("차문석")]
+        [Header("이현우")]
         public AftermathActor boss;
         public Transform bossStand, bossDoorway, bossGone;
 
@@ -126,17 +126,17 @@ namespace DeliveryService.Mok
         [Min(.5f)] public float lineSeconds = 3.2f;
         public Line[] interrogation =
         {
-            new Line("야마자키파 간부 차문석: 어이, 우리 금고를 잘도 털었겠다."),
-            new Line("야마자키파 간부 차문석: 돈은 어디 있지? 순순히 말하면 안 아프게 죽여 주지."),
+            new Line("야마자키파 간부 이현우: 어이, 우리 금고를 잘도 털었겠다."),
+            new Line("야마자키파 간부 이현우: 돈은 어디 있지? 순순히 말하면 안 아프게 죽여 주지."),
             new Line("플레이어: ...박진웅한테 물어봐."),
-            new Line("차문석: 그놈이 시켰다는 건 이미 알고 있지. 그래서 네 손은 깨끗하다는 거냐?"),
+            new Line("이현우: 그놈이 시켰다는 건 이미 알고 있지. 그래서 네 손은 깨끗하다는 거냐?"),
             new Line("플레이어: 우리도 속았어. 일을 끝내자마자 없애려 했다고."),
-            new Line("차문석: 그건 너네 사정이고. 돈부터 내놔."),
+            new Line("이현우: 그건 너네 사정이고. 돈부터 내놔."),
         };
         public Line[] report =
         {
             new Line("부하: 가게 확인했습니다. 다른 놈은 안에 있습니다."),
-            new Line("차문석: 내가 갈 때까지 지켜봐. 뒷문도 놓치지 말고."),
+            new Line("이현우: 내가 갈 때까지 지켜봐. 뒷문도 놓치지 말고."),
         };
         public Line[] standUp = { new Line("부하: 서. 차 오면 바로 나갈 거야.") };
         [TextArea(1, 2)] public string caughtLine = "부하: 너 어디 가?";
@@ -147,7 +147,7 @@ namespace DeliveryService.Mok
             new Line("민기: 열어 놨는데?"),
             new Line("플레이어: 손을 못 써. 좀 열어."),
         };
-        public Line[] untie = { new Line("플레이어: 차문석이 여기로 오고 있어.") };
+        public Line[] untie = { new Line("플레이어: 이현우이 여기로 오고 있어.") };
 
         [Header("다음 장면")]
         [Tooltip("민기와 매장에서 포위되는 장면(피날레)을 연결한다.")]
@@ -332,7 +332,7 @@ namespace DeliveryService.Mok
             if (boss && guard) { boss.lookTarget = Head(guard); boss.lookWeight = .7f; }
             yield return Lines(report, guard ? Head(guard) : null);
 
-            // 차문석은 부하 한 명에게 플레이어를 넘기고 매장으로 떠난다.
+            // 이현우은 부하 한 명에게 플레이어를 넘기고 매장으로 떠난다.
             if (boss) { boss.lookTarget = null; boss.lookWeight = 0; }
             if (!skip.Skipping)
             {

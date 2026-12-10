@@ -55,7 +55,10 @@ public sealed class CitizenCombat : MonoBehaviour {
         if(usesFirearm&&!GetComponent<GangFirearm>())gameObject.AddComponent<GangFirearm>();
         target=player;npc.ExternalControl=true;agent.areaMask=NavMesh.AllAreas;agent.speed=chaseSpeed;agent.stoppingDistance=combatSpacing;nextPunch=Time.time+.5f;
     }
+    // 레이서를 때리면 레이스·대화 진행이 끊기므로 레이서는 맞지 않는다.
+    bool IsRacer=>GetComponent<RacerNPCInteraction>()!=null;
     public bool ReceiveKick(PlayerCombat player,Vector3 direction,int damage) {
+        if(IsRacer)return false;
         var prisonGuard=GetComponent<PrisonGuard>();if(prisonGuard){prisonGuard.Attacked(player);return true;}
         if(ParkEscapeSequence.Protects(this)){return ReceiveProtectedHit(direction);}
         if(!GetComponent<StunStars>())gameObject.AddComponent<StunStars>();
@@ -71,6 +74,7 @@ public sealed class CitizenCombat : MonoBehaviour {
     // 이 이상의 피해는 3챕터 가게 총격전의 '두 발에 쓰러짐' 규칙을 건너뛴다.
     public const int Lethal = 999;
     public bool ReceiveBullet(PlayerCombat player,Vector3 direction,int damage){
+        if(IsRacer)return false;
         var prisonGuard=GetComponent<PrisonGuard>();if(prisonGuard){prisonGuard.Attacked(player);return true;}
         if(ParkEscapeSequence.Protects(this)){return ReceiveProtectedHit(direction);}
         if(player==null||damage<=0||Health<=0||npc.IsDead)return false;

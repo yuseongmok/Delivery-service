@@ -45,7 +45,7 @@ namespace DeliveryService.Yun.Editor
                 var source=File.ReadAllText("C:/Users/q2244/Downloads/3챕터 스크립트 수정본.txt");
                 int start=source.IndexOf("피날레 -",StringComparison.Ordinal);Require(start>=0,"Source finale section found");
                 var lines=source.Substring(start).Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries)
-                    .Select(s=>s.Trim()).Where(s=>System.Text.RegularExpressions.Regex.IsMatch(s,@"^(플레이어|민기|박진웅|실장|조직원|야마자키파 간부 차문석).*:")).ToArray();
+                    .Select(s=>s.Trim()).Where(s=>System.Text.RegularExpressions.Regex.IsMatch(s,@"^(플레이어|민기|박진웅|실장|조직원|야마자키파 간부 이현우).*:")).ToArray();
                 Require(lines.Length==29 && lines[10]=="민기: 그래 준비해!","Expected source boundaries and line count");
                 const string path="Assets/Scenes/YamajakiChapter.unity";
                 var scene=EditorSceneManager.OpenScene(path);
@@ -772,8 +772,8 @@ namespace DeliveryService.Yun.Editor
                 new YamajakiCaptivityMission.Line("플레이어: 나야! 빨리 문 좀 열어줘! 야마자키파의 습격이야!"),
                 new YamajakiCaptivityMission.Line("민기: 뭐라고?!") };
             m.previous.untie = new[] {
-                new YamajakiCaptivityMission.Line("플레이어: 차문석이 여기로 오고 있어."),
-                new YamajakiCaptivityMission.Line("민기: 그게 무슨 소리야! 차문석이 여기로 왜 와!"),
+                new YamajakiCaptivityMission.Line("플레이어: 이현우이 여기로 오고 있어."),
+                new YamajakiCaptivityMission.Line("민기: 그게 무슨 소리야! 이현우이 여기로 왜 와!"),
                 new YamajakiCaptivityMission.Line("플레이어: 자세한 건 나중에 설명할게, 일단 싸움에 대비해!"),
                 new YamajakiCaptivityMission.Line("민기: ㅁ...") };
             EditorUtility.SetDirty(m.previous);

@@ -44,6 +44,7 @@ public sealed class PlayerWeapon : MonoBehaviour {
   if(!MoneyManager.Instance.SpendMoney(WeaponCatalog.Prices[i]))return false;
   Equip(kind);return true;}
  // 미션 지급 탄약은 상점 결제와 분리한다.
+ public void SetMissionAmmo(int amount){if(Equipped==WeaponKind.Pistol)Ammo=Mathf.Clamp(amount,0,999);}
  public void GrantMissionAmmo(int amount){if(SiegeLoadout&&SiegeGun(Equipped))return;if(WeaponCatalog.IsFirearm(Equipped))Ammo=Mathf.Clamp(Ammo+Mathf.Max(0,amount),0,999);}
  public bool BuyAmmo(){if(Equipped!=WeaponKind.Pistol||Ammo>989||MoneyManager.Instance==null||!MoneyManager.Instance.SpendMoney(3000))return false;Ammo+=10;return true;}
  public void Equip(WeaponKind kind){if(SiegeLoadout&&SiegeGun(Equipped))magazines[Equipped]=Ammo;reloadUntil=0;pendingWeapon=WeaponKind.None;if(kind==WeaponKind.None)switchUntil=0;reloadMagRest.Clear();attackVersion++;animationEnd=0;if(Thrown!=null)Destroy(Thrown.gameObject);Thrown=null;if(held!=null)Destroy(held.gameObject);Equipped=kind;Ammo=SiegeLoadout&&SiegeGun(kind)?(magazines.TryGetValue(kind,out var saved)?saved:(kind==WeaponKind.M107?10:100)):0;nextAttack=Time.time+.25f;
